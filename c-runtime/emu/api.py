@@ -65,6 +65,12 @@ def engines():
         elif prof.get("family") == "rp2":      # M4 (39.1): Renode 1.17 chưa có RP2040/RP2350
             out[b] = {"emulator": None, "available": False, "features": [],
                       "reason": "Pico chỉ hỗ trợ Mô phỏng nhanh trong M4; Firmware thật thuộc M4b"}
+        elif prof.get("family") == "stm32h7":  # M6 (41.9): Renode có STM32H743 nhưng chưa có HAL/CMSIS H7 để build
+            out[b] = {"emulator": "renode", "available": False, "features": FEATURES["renode"],
+                      "reason": "Chưa có HAL STM32H7 (cần chủ dự án đồng ý tải) — tạm chỉ Mô phỏng nhanh."}
+        elif prof.get("family") == "stm32h5":  # M6 (41.9): Renode 1.17 không có platform H5
+            out[b] = {"emulator": None, "available": False, "features": [],
+                      "reason": "Renode 1.17 chưa hỗ trợ STM32H5 — chỉ Mô phỏng nhanh ở M6."}
     return out
 
 

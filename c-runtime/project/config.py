@@ -159,7 +159,7 @@ def _pin_signals(profile, pin):
             sig.append(("gpio_out", None))
         sig += [("gpio_in", None), ("exti", None)]
     for f in funcs:
-        if re.fullmatch(r"ADC\d?_(IN|CH)\d+", f):
+        if re.fullmatch(r"ADC\d?_(INP|IN|CH)\d+", f):                # M6: H7 dùng ADC1_INPn
             sig.append(("adc", f))
         elif re.fullmatch(r"TIM\d+_CH\dN?", f) and not f.endswith("N"):
             sig.append(("pwm", f))
