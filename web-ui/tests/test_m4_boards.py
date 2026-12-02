@@ -399,7 +399,7 @@ async def run_suite():
                     const p26 = window.__vhalScene3d.screenPos({ board: 'GP26' });
                     window.__vhalStudio.openToolPanel('board');
                     const vbLeds = [...document.querySelectorAll('#led-bank .led-slot')].filter(el => !el.hidden).map(el => el.querySelector('.led-pin-label')?.textContent?.trim() || '');
-                    const vbBtns = [...document.querySelectorAll('#button-bank .button-unit')].filter(el => !el.hidden).length;
+                    const vbBtns = [...document.querySelectorAll('#button-bank .hw-btn-unit')].filter(el => !el.hidden).length;
                     window.__vhalStudio.closeToolPanel();
                     return {
                         modelId: window.__vhalScene3d.boardModelId(),
@@ -472,6 +472,7 @@ async def run_suite():
                         opts,
                         leds: window.__vhalScene3d.onboardLeds(),
                         pinsOk: Boolean(p0?.visible && p15?.visible && p26?.visible),
+                        code: document.getElementById('code-editor')?.value || '',
                     };
                 })()""")
                 assert pico2_snap["modelId"] == "pico2", f"Expected model pico2: {pico2_snap}"
@@ -480,6 +481,9 @@ async def run_suite():
                     f"Pico 2 onboardLeds mismatch: {pico2_snap['leds']}"
                 )
                 assert set(pico2_snap["opts"]) == {"pico2_sdk", "pico2_arduino"}, f"Pico 2 lang opts: {pico2_snap['opts']}"
+                assert "setup()" in pico2_snap["code"], (
+                    f"Replacing blank Pico SDK with Pico 2 Arduino should swap starter code: {pico2_snap['code'][:120]!r}"
+                )
 
                 # Verify Board Info modal for both Pico (RP2040) and Pico 2 (RP2350)
                 for item_key, exp_flash, exp_ram, exp_clk in [
@@ -487,7 +491,7 @@ async def run_suite():
                     ("rp2350", "4 MB", "520 KB SRAM", "tối đa 150 MHz"),
                 ]:
                     modal_snap = await p.js(f"""(() => {{
-                        const infoBtn = document.querySelector('#part-library .palette-item[data-board-item="{item_key}"]')?.parentElement?.querySelector('.palette-info-btn');
+                        const infoBtn = document.querySelector('#part-library .palette-item[data-board-item="{item_key}"]')?.parentElement?.querySelector('.part-info-btn');
                         infoBtn?.click();
                         const modal = document.getElementById('part-info-modal');
                         const text = document.getElementById('part-info-body')?.textContent || '';
@@ -538,7 +542,7 @@ async def run_suite():
 
                 vb_02 = await p.js("""(() => {
                     window.__vhalStudio.openToolPanel('board');
-                    const btn = document.querySelector('#button-bank .button-unit:not([hidden]) button');
+                    const btn = document.querySelector('#button-bank .hw-btn-unit:not([hidden]) button');
                     const adcRead = document.querySelector('#adc-bank .adc-channel:not([hidden]) .adc-readout');
                     const slider = document.querySelector('#adc-bank .adc-channel:not([hidden]) input[type="range"]');
                     if (slider) {
@@ -557,7 +561,7 @@ async def run_suite():
                     f"GP26 ADC must be 3.3V 12-bit: {vb_02}"
                 )
                 # Press & release GP16 button on Virtual Board -> toggles GP14 ("LED GP14 ON")
-                btn_r = await p.rect('#button-bank .button-unit:not([hidden]) button')
+                btn_r = await p.rect('#button-bank .hw-btn-unit:not([hidden]) button')
                 assert btn_r, "GP16 button not visible on Virtual Board"
                 await p.down_xy(btn_r["cx"], btn_r["cy"])
                 await asyncio.sleep(0.12)

@@ -82,3 +82,24 @@
 ## 4. Lỗi thấy ở phần của agent khác
 
 - Chưa phát hiện lỗi chặn đường ở `c-runtime/` hay `bridge/` trong phạm vi kiểm tra tĩnh `boards.json`, `c-runtime/project/config.py`, và ví dụ `c-runtime/examples/pico*` (đã đối chiếu dữ liệu `power_rails`, `layout`, `specs.unsimulated`, `clock_tree` `mode:"range"` khớp hoàn toàn với hợp đồng mục 39).
+
+---
+
+## 5. R1 — Khắc phục lỗi từ `coordination/M4_FAILS_GEMINI_R1.md`
+
+### M4-2 — Board Info modal cho `rp2040` / `rp2350` & starter code khi thay board
+- **Nguyên nhân (Board Info modal):** Mục Pico/Pico 2 trong `#part-library` có nút ⓘ với cấu trúc DOM giống hệt STM32/ESP32/AVR (`web-ui/wiring.js`: `.palette-item-wrap` chứa `.palette-item` và `.part-info-btn`, click gọi `openBoardInfoModal(item.boardId)` mở `#part-info-modal`). Lỗi xảy ra do selector trong `web-ui/tests/test_m4_boards.py` viết nhầm `.palette-info-btn` thay vì `.part-info-btn`. (Xác nhận dữ liệu thật từ `boards.json` + `EmulatorBackend`: Board Info hiển thị đầy đủ `2 MB`/`4 MB`, `264 KB SRAM`/`520 KB SRAM`, `Logic 3.3 V`, `ADC: 12-bit`, `tối đa 133 MHz`/`tối đa 150 MHz`, `PIO`, và lý do `M4b`.)
+- **Nguyên nhân (Ghi chú phụ — starter code):** Khi thay board đang chọn qua `placeBoard('pico2_arduino', { mode: 'replace' })` (`applyReplaceActiveBoard()` trong `web-ui/app.js`), code chỉ gọi `store.replaceBoardProfile()` mà chưa kiểm tra trường hợp `!isMulti && !isEditorDirty` và code hiện tại vẫn là khung starter chưa chỉnh sửa của board cũ (`wasBlank`), nên khi đổi từ `pico_sdk` (starter C) sang `pico2_arduino` (Arduino) vẫn giữ `firmware.c` chứa `#include "pico/stdlib.h"`.
+- **Đã sửa:**
+  - `web-ui/tests/test_m4_boards.py`: sửa selector `.palette-info-btn` → `.part-info-btn`, bổ sung kiểm tra `setup()` trong `code` sau khi thay sang `pico2_arduino`.
+  - `web-ui/app.js`: cập nhật `applyReplaceActiveBoard()` tương tự hành vi `switchBoardFramework()` ở M2 — nếu ở chế độ 1 board, editor chưa chỉnh sửa (`!isEditorDirty`) và nội dung tệp chính khớp nguyên mẫu `getBlankStarterCode(prevBoardId)`, tự đổi tệp chính (`firmware.c` ↔ `firmware.ino`) và thay bằng `getBlankStarterCode(targetBoardId)`; nếu người dùng đã sửa code hoặc đang mở bài mẫu thì giữ nguyên.
+
+### M4-3 — Nút GP16 trong `02_button_pwm_adc`
+- **Nguyên nhân:** Khi mở ví dụ đơn tệp `02_button_pwm_adc`, `setSingleFileProject()` (`web-ui/app.js`) đã gán `resolvedWiring = profile.wiring` (có `buttons: [{ pin: "GP16", active_low: true }]`), và `board.applyWiring()` (`web-ui/board.js`) đã dựng nút GP16 kèm `data-active-low="true"` trên Virtual Board giống ESP32/AVR. Tuy nhiên, phần tử nút trong `web-ui/board.js` dùng class `.hw-btn-unit` (không phải `.button-unit`), nên các selector `#button-bank .button-unit` trong `web-ui/tests/test_m4_boards.py` đều trả về `null`.
+- **Đã sửa:**
+  - `web-ui/tests/test_m4_boards.py`: sửa cả 3 chỗ `#button-bank .button-unit` → `#button-bank .hw-btn-unit` (kiểm tra bàn trống M4-2 có 0 nút và kiểm tra nút GP16 active-low trong M4-3).
+
+### Kiểm tra sau R1
+- `node --check web-ui/app.js`: OK.
+- Kiểm cú pháp Python (`ast.parse`) `web-ui/tests/test_m4_boards.py`: OK.
+- Test UI/CDP dài (`web-ui/tests/test_m4_boards.py`): chưa chạy theo quy tắc `AGENTS.md` — cần Claude chạy lại vòng kiểm nghiệm.

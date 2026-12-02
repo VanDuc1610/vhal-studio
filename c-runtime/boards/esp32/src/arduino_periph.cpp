@@ -203,14 +203,13 @@ bool timerAlarmEnabled(hw_timer_t *t) { return t != NULL && t->alarm_on; }
 TwoWire Wire(0);
 TwoWire Wire1(1);
 
+#if defined(VHAL_RP2)
 static int wire_default(int num, int sda)
 {
-#if defined(VHAL_RP2)
     if (num == 1) return sda ? 26 : 27;                  /* M4: Wire1 = I2C1 GP26/GP27 (arduino-pico) */
-#endif
-    (void)num;
     return sda ? ESP32_WIRE_DEFAULT_SDA : ESP32_WIRE_DEFAULT_SCL;
 }
+#endif
 
 bool TwoWire::begin(int sda, int scl, uint32_t frequency)
 {

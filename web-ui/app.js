@@ -8866,7 +8866,9 @@ int main(void)
     }
 
     function applyReplaceActiveBoard(targetBoardId, nextProf, targetNodeId = null) {
-      const activeNid = targetNodeId || (store?.isMultiMode?.() ? store.getActiveNodeId() : "main");
+      const isMulti = Boolean(store?.isMultiMode?.());
+      const activeNid = targetNodeId || (isMulti ? store.getActiveNodeId() : "main");
+      const prevBoardId = isMulti ? store.getNodeState(activeNid)?.boardId : selectedBoardId;
       getNodeOutputSnap(activeNid).ws2812 = null;
       board.resetOutputs({ keepWs2812: false });
       scene3d?.onHardwareState?.({ type: "reset", keepWs2812: false, node: activeNid });
@@ -8874,6 +8876,28 @@ int main(void)
       selectedBoardId = targetBoardId;
       saveBoardId(targetBoardId);
       if (boardSelect) boardSelect.value = targetBoardId;
+
+      if (!isMulti && !isEditorDirty && projectFiles.size <= 3 && prevBoardId && prevBoardId !== targetBoardId) {
+        const prevMain = mainFilePath;
+        const nextMain = getDefaultUserFile(nextProf);
+        if (prevMain && projectFiles.has(prevMain)) {
+          const prevContent = projectFiles.get(prevMain) || "";
+          const wasBlank = prevContent.trim() === getBlankStarterCode(prevBoardId).trim();
+          if (wasBlank) {
+            if (prevMain !== nextMain) {
+              projectFiles.delete(prevMain);
+              openTabs = openTabs.map((t) => (t === prevMain ? nextMain : t));
+              if (activeFilePath === prevMain) activeFilePath = nextMain;
+              mainFilePath = nextMain;
+            }
+            projectFiles.set(nextMain, getBlankStarterCode(targetBoardId));
+            setEditorCode(projectFiles.get(activeFilePath) || "", { syncProject: false });
+            renderFileTree();
+            renderEditorTabs();
+          }
+        }
+      }
+
       applyBoardProfileUI(nextProf, { skipWiring: true });
       populateExamples(getFilteredExamples(targetBoardId), { loadCode: false });
       if (labsApiSupported) refreshLabsForBoard(targetBoardId);
