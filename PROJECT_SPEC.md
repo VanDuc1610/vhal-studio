@@ -4271,58 +4271,72 @@ H2 (mục 29) làm tiếp. Tab "Cấu hình" của H2 là một mục trong "Cô
 - `coordination/m3_accept_final.py` đạt: chọn Uno trên UI thật, Run `02_button_pwm_adc` (nhấn nút, kéo biến trở → LED PWM), `04_int16` hiện cảnh báo đúng dòng, sketch quá RAM hiện dải đỏ nhưng vẫn chạy, Mega Serial1 qua G2 sang Uno (LED RX của Uno nháy).
 - Hồi quy toàn bộ không lỗi mới.
 
-## 39. Giai đoạn M4 — Raspberry Pi Pico (RP2040) và Pico 2 (RP2350) (DỰ THẢO 02/12/2026; nền: mục 12, 13, 20, 24, 26, 29, 37, 38; `EXPANSION_PHASES.md` mục 5, 6.5)
+## 39. Giai đoạn M4 — Raspberry Pi Pico (RP2040) và Pico 2 (RP2350) (CHỐT 02/12/2026; nền: mục 12, 13, 20, 24, 26, 29, 37, 38; `EXPANSION_PHASES.md` mục 5, 6.5)
 
-> **Trạng thái:** dự thảo, chờ góp ý của Codex (`bridge/REVIEW_M4_CONTRACT.md`) và Gemini (`web-ui/REVIEW_M4_CONTRACT.md`).
+> **Trạng thái:** CHỐT sau góp ý `bridge/REVIEW_M4_CONTRACT.md` (Codex) và `web-ui/REVIEW_M4_CONTRACT.md` (Gemini).
 >
-> **Mốc:** chỉ **Mô phỏng nhanh** (6.5). Firmware thật (RP2040 chưa có trong Renode 1.17; phải tự viết `.repl` hoặc dùng emulator khác) là mốc M4b riêng.
+> **Mốc:** chỉ **Mô phỏng nhanh**. Firmware thật (Renode 1.17 chưa có RP2040/RP2350) là mốc M4b riêng.
 >
-> **Công cụ:** không tải gì. Shim Pico SDK và Arduino (arduino-pico) do Claude tự viết theo API công khai. Kiểm biên dịch thật (như `avr_check` của M3) cần pico-sdk + bản Arduino-Pico — **không làm ở M4**; nếu cần, hỏi chủ dự án ở M4b.
+> **Công cụ:** không tải gì. Shim Pico SDK và Arduino (kiểu arduino-pico) do Claude tự viết theo API công khai. Không có kiểm biên dịch thật kiểu `avr_check` ở M4; nếu cần (pico-sdk + arduino-pico), hỏi chủ dự án ở M4b.
 >
-> **Thứ tự làm:** Pico (RP2040) Pico SDK → Pico Arduino → Pico 2 (RP2350) dùng chung shim.
+> **Thứ tự làm:** runtime Pico SDK → Arduino → Pico 2 (dùng chung shim, khác chip) → bridge/UI theo brief.
 
 ### 39.1 Phạm vi và định danh
 | id | Board | Chip / framework | Ghi chú |
 |---|---|---|---|
-| `pico_sdk`, `pico_arduino` | Raspberry Pi Pico (không W) | RP2040, 2 × Cortex-M0+ 133 MHz, SRAM 264 KB, flash 2 MB | LED GP25. Không có nút người dùng (nút BOOTSEL chỉ dùng lúc cấp điện). |
-| `pico2_sdk`, `pico2_arduino` | Raspberry Pi Pico 2 | RP2350A, 2 × Cortex-M33 150 MHz, SRAM 520 KB, flash 4 MB | Cùng sơ đồ chân 40 chân với Pico. LED GP25. |
+| `pico_sdk`, `pico_arduino` | Raspberry Pi Pico (không W) | RP2040, 2 × Cortex-M0+, mặc định 125 MHz (tối đa 133), SRAM 264 KB, flash 2 MB | LED GP25. Không có nút người dùng. |
+| `pico2_sdk`, `pico2_arduino` | Raspberry Pi Pico 2 | RP2350A, 2 × Cortex-M33, 150 MHz, SRAM 520 KB, flash 4 MB | Cùng sơ đồ 40 chân với Pico. LED GP25. |
 
-- **Profile:**
-  - `family: "rp2"` (mới), `chip`: `"rp2040"` | `"rp2350"`, `framework`: `"pico_sdk"` | `"arduino"`, `logic_v: 3.3`;
-  - `layout.model`: `"pico"` / `"pico2"` (cùng kích thước 21 × 51 mm, 2 hàng 20 chân, micro-USB / USB-C... theo board thật);
-  - `specs` như M2/M3 (`adc_bits: 12`).
-- **Engine:** chỉ native; `api.engines()` bản ghi `available:false` + `reason` "M4b" (như M3).
-- **Không mô phỏng ở M4:** PIO (`hardware/pio.h`), DMA, multicore (`multicore_launch_core1` báo cảnh báo và chạy core1 như một luồng — chốt ở góp ý), USB device, flash/XIP, Wi-Fi Pico W, đồng hồ RTC RP2040.
+- **Profile:** `family:"rp2"`, `chip:"rp2040"|"rp2350"`, `framework:"pico_sdk"|"arduino"`, `lang` `c` (SDK) / `cpp` (Arduino), `logic_v:3.3`, `specs` (`flash_kb`, `ram_kb`, `clock_mhz` = **tối đa** 133/150, `adc_bits:12`, `unsimulated:[...]`).
+- **Engine:** chỉ native. `api.engines()` cho từng id: `{"emulator":null,"available":false,"features":[],"reason":"Pico chỉ hỗ trợ Mô phỏng nhanh trong M4; Firmware thật thuộc M4b"}`. Bridge trả lý do này qua đường chung (không nhánh id riêng), từ chối emulator **trước** khi build. Native không chạy `avr_check`.
+- **Board mặc định khi đặt từ thư viện:** `pico_arduino` / `pico2_arduino` (như ESP32 mặc định Arduino). Đổi framework cùng chip trong Inspector / chuột phải: nhãn `"Pico SDK (C — main)"` ↔ `"Arduino (C++ — setup/loop)"`.
+- **Không mô phỏng ở M4** (ghi trong `specs.unsimulated`, hiện ở thông tin board): PIO, DMA, USB device thật, flash/XIP, Wi-Fi (Pico W), RTC RP2040, **core1**.
+- **Đa nhân (chốt):** M4 **không chạy core1**. `multicore_launch_core1(...)` và Arduino `setup1()`/`loop1()` → runtime trả cảnh báo `rp2_core1_unsupported` (có file/dòng) trong `analysis.issues` và log build; shim nhận lời gọi nhưng không chạy hàm core1; `multicore_fifo_pop_blocking` trả 0 ngay (không treo). Không dùng luồng host.
 
 ### 39.2 `boards.json` (Claude)
-- **Chân:** `GP0`–`GP22`, `GP26`–`GP28` (header). `GP23`/`GP24`/`GP29` nội bộ (SMPS, VBUS, VSYS/3) — không trong `pins`, ghi ở `LAYOUT_RESERVED`. `GP25` = LED (onboard, có trong `pins`).
-- **ADC:** `GP26`–`GP28` = ADC0–2 (12 bit, 3,3 V); ADC4 = cảm biến nhiệt trong chip (`adc_read_temp`, đọc giá trị cố định ~27 °C, đổi được qua input `temp` sau này).
-- **PWM:** mọi GPIO (8 slice × A/B; chân `n` = slice `(n >> 1) & 7`, kênh `n & 1`). Hai chân cùng slice cùng kênh → kiểm dây cảnh báo `pwm_shared`.
-- **UART:** `UART0` TX GP0/GP12/GP16, RX GP1/GP13/GP17; `UART1` TX GP4/GP8, RX GP5/GP9. Serial Monitor mặc định `UART0` GP0/GP1 (Pico SDK `stdio_uart`); Arduino `Serial` = USB CDC → vẫn hiện trên Serial Monitor (chốt ở góp ý).
-- **I2C:** `I2C0` SDA GP0/4/8/12/16/20, SCL GP1/5/9/13/17/21; `I2C1` SDA GP2/6/10/14/18/26, SCL GP3/7/11/15/19/27. Mặc định I2C0 GP4/GP5.
+- **Chân:** `pins` có `GP0`–`GP22`, `GP26`–`GP28` (header) và `GP25` (`onboard:"LED"`, không nằm trên header). `GP23`/`GP24`/`GP29` nội bộ → `LAYOUT_RESERVED`.
+- **ADC:** `GP26`–`GP28` = ADC0–2 (12 bit, tham chiếu 3,3 V). ADC4 = cảm biến nhiệt trong chip: shim trả giá trị thô ứng với 27 °C (0,706 V → 876). Không có `adc_read_temp` trong SDK thật; ví dụ đọc bằng `adc_select_input(4)` + `adc_read()`. Input `temp` cho ADC4 để sau.
+- **PWM:** mọi GPIO. RP2040: slice `(n >> 1) & 7`, kênh `n & 1`. RP2350: 12 slice, ánh xạ theo bảng chức năng GPIO trong datasheet RP2350 (Claude kiểm khi sinh). Runtime cảnh báo `pwm_shared` (level `warning`) khi hai chân dùng chung một slice: cùng kênh → chung duty; khác kênh → chung tần số/wrap. UI hiện như mọi `warning` (không thêm toast).
+- **UART:** `uarts` = `UART0` (TX GP0/12/16, RX GP1/13/17), `UART1` (TX GP4/8, RX GP5/9).
+- **I2C:** `i2cs` = `I2C0` (SDA GP0/4/8/12/16/20, SCL GP1/5/9/13/17/21), `I2C1` (SDA GP2/6/10/14/18/26, SCL GP3/7/11/15/19/27). **Không** khai báo `i2c_buses`; `wiring.i2c = {"bus":"I2C0","sda":"GP4","scl":"GP5"}`.
 - **Wiring mặc định:** `leds ["GP25","GP15","GP14","GP13"]`, `buttons [{"pin":"GP16","active_low":true}]`, `adc ["GP26","GP27"]`, I2C0 GP4/GP5, buzzer GP18, servo GP19, DHT GP20, TM1637 GP10/GP11, HC-SR04 GP6/GP7, `ws2812 {"pin":"GP22","count":8}`.
-- `layout.parts[]`: LED GP25 (`role:"gpio"`), nút BOOTSEL (`kind:"button"`, chỉ hình), USB (`variant:"micro"`), MCU (`label:"RP2040"`/`"RP2350"`), 3 chân SWD (chỉ hình).
-- **H2:** `clock_tree` `{sysclk: 125 MHz (Pico SDK mặc định) / 150 MHz (RP2350), max 133/150 MHz}`, `set_sys_clock_khz` đổi được trong dải (cảnh báo khi vượt).
+- **Chân nguồn trên header** giữ đúng silkscreen: `VBUS`, `VSYS`, `GND`, `3V3_EN`, `3V3`, `ADC_VREF`, `AGND`, `RUN`. Trường mới tùy chọn của profile **`power_rails`** `{"VBUS":"5V","VSYS":"5V","3V3":"3V3","GND":"GND","AGND":"GND"}` cho UI (3D/2D) và H1 biết chân nào là rail nào; `3V3_EN`, `ADC_VREF`, `RUN` chỉ hiển thị, không nối nguồn.
+- **`layout`:** `model` `"pico"` / `"pico2"`, `size [21.0, 51.0]`, `thickness 1.0`, `castellated:true` (trường mới tùy chọn). `J_LEFT` / `J_RIGHT` (20 × 1, bước 2,54, cách nhau 17,78 mm, `origin [1.61,1.37]` / `[19.39,1.37]`) theo thứ tự chân thật (Gemini 2.2).
+- **`layout.parts[]`:** USB `variant:"micro"`, `side:"top"` (**cả Pico và Pico 2 đều micro-USB**); LED GP25 `role:"gpio"`; BOOTSEL `kind:"button"` **không `pin`**, `color:"#f8fafc"`; MCU `variant:"qfn"`, `label:"RP2040"|"RP2350"`; SWD `kind:"swd"` (mới: 1 hàng 3 chân chỉ hình, không nối dây).
+- **H2 `clock_tree`:** `{"mode":"range","fixed":false,"sysclk":125e6|150e6,"reset_mhz":125|150,"min":{"sysclk":12e6},"max":{"sysclk":133e6|150e6}}`. `pinout.json → clock = {"sysclk_mhz": N}`. Vượt max → `errors[]` mã `clock_over` (không chặn chạy). `set_sys_clock_khz()` trong code được đo khi chạy và so với cấu hình như H2.
+- **H2 codegen:** thêm style `pico_sdk` cho `pin_defines`/codegen (`#define LED_PIN 25`, `gpio_init`/`gpio_set_dir`, `uart_init`+`gpio_set_function`, `i2c_init`). Board Arduino dùng style `arduino` với số chân = GP n.
 
 ### 39.3 Runtime — Mô phỏng nhanh (Claude)
-- **Pico SDK shim (`boards/rp2/`):** `pico/stdlib.h` (`stdio_init_all`, `sleep_ms/us`, `time_us_64`, `to_ms_since_boot`, `get_absolute_time`), `hardware/gpio.h` (init, set_dir, put/get, pull_up/down, `gpio_set_irq_enabled_with_callback`, `gpio_set_function`), `hardware/pwm.h` (slice/channel, wrap, clkdiv, level, enabled), `hardware/adc.h` (init, gpio_init, select_input, read, temp sensor), `hardware/uart.h`, `hardware/i2c.h` (blocking read/write, timeout), `hardware/spi.h` (tối thiểu), `hardware/timer.h` / `pico/time.h` (`add_repeating_timer_ms`, `add_alarm_in_ms`), `hardware/clocks.h` (`set_sys_clock_khz`, `clock_get_hz`).
-- **Arduino (arduino-pico) shim:** dùng lại lõi Arduino native (M3 đã tách `esp32_pin_name`, …) với `VHAL_RP2`: chân số = GP n, `LED_BUILTIN 25`, `A0..A2 = 26..28`, `analogReadResolution` (mặc định 10 bit như arduino-pico), `analogWrite` 8 bit, `Wire` (I2C0 GP4/5), `Wire1`, `Serial` (USB) + `Serial1` (UART0 GP0/1) + `Serial2` (UART1 GP4/5).
+- **Pico SDK shim (`boards/rp2/`):** `pico/stdlib.h` (`stdio_init_all`, `sleep_ms/us`, `time_us_32/64`, `to_ms_since_boot`, `get_absolute_time`, `tight_loop_contents`), `hardware/gpio.h` (init, set_dir, put/get, pull_up/down, `gpio_set_irq_enabled_with_callback`, `gpio_set_function`), `hardware/pwm.h`, `hardware/adc.h`, `hardware/uart.h`, `hardware/i2c.h` (blocking read/write, `_timeout_us`, trả `PICO_ERROR_GENERIC` khi NACK), `hardware/spi.h` (tối thiểu: init/write/read trả số byte, không thiết bị), `pico/time.h` (`add_repeating_timer_ms/us`, `cancel_repeating_timer`, `add_alarm_in_ms`, `cancel_alarm`), `hardware/clocks.h` (`set_sys_clock_khz` trả bool, `clock_get_hz`), `pico/multicore.h` (39.1). API PIO/DMA không có header → lỗi biên dịch rõ "chưa hỗ trợ ở M4".
+- **Console (chốt):**
+  - **SDK:** `printf`/`puts`/`getchar_timeout_us` = console. Mặc định UART0 GP0/GP1 (như `stdio_uart`). Nếu `CMakeLists.txt` có `pico_enable_stdio_usb(<t> 1)` và `pico_enable_stdio_uart(<t> 0)` → console = USB. Console phát `uart_tx` có cấu trúc (không `raw`) để chấm được.
+  - **Arduino:** `Serial` = USB console (luôn hiện trên Serial Monitor). `Serial1` = UART0 (GP0/GP1), `Serial2` = UART1 (**GP8/GP9**, như arduino-pico, tránh trùng Wire GP4/GP5). `Wire` = I2C0 GP4/GP5, `Wire1` = I2C1 GP26/GP27.
+  - USB console: `uart_tx`/`uart_rx` mang `port:"USB"`, **không** chiếm chân, **không** phát `uart_cfg`/`link_tx`, **không** phát `uart_activity` (Pico không có đèn TX/RX). UART vật lý (`Serial1/2`, `uart_*` của SDK) đi đường link mục 24 và không lẫn vào console.
+  - `wiring.serial`: SDK chọn `UART0`|`UART1`|`USB`; Arduino chỉ `USB` ở M4 (giá trị khác → cảnh báo, giữ USB). Không thêm trường port bắt buộc vào WS.
+- **Arduino (kiểu arduino-pico):** dùng lại lõi Arduino native (M3) với `VHAL_RP2`: chân số = GP n, `LED_BUILTIN 25`, `A0..A2 = 26..28`, `analogReadResolution` (mặc định 10 bit), `analogWriteResolution`/`analogWriteFreq`, `analogWrite` 8 bit, `tone`, `attachInterrupt(digitalPinToInterrupt(n))`.
+- **Import (chốt):** runtime đọc văn bản, **không chạy CMake**.
+  - Thứ tự: `vhal.json` → metadata board cụ thể (`set(PICO_BOARD pico2)` kể cả có nháy/`CACHE`, `PICO_PLATFORM rp2350*`, PlatformIO `board = rpipico|rpipico2`, FQBN `rp2040:rp2040:rpipico|rpipico2`) → dấu hiệu họ (`pico_sdk_init()`, `pico_add_extra_outputs`, `#include "pico/..."`, `ARDUINO_ARCH_RP2040`) → `board_hint` cùng họ → đoán `pico_sdk`/`pico_arduino` + `board_guess`.
+  - Bỏ comment CMake (`#`) trước khi tìm. `.ino` trơn với hint RP2 Arduino → giữ hint. `.ino` với hint RP2 SDK → dùng bản Arduino cùng chip + ghi chú. Mâu thuẫn với `vhal.json` → `board_conflict`.
+  - Nguồn biên dịch theo luật mục 13 (không đọc `add_executable`/`target_sources`); nhiều `main()` → lỗi rõ. `target_compile_definitions`/`target_include_directories` bỏ qua với ghi chú `info`; không đọc đường dẫn ngoài dự án. `.cmake` không vào dự án.
 - **Ví dụ:** 3 mỗi id: `01_blink` (GP25 + in `tick`), `02_button_pwm_adc` (nút GP16 kích thấp, biến trở GP26 → PWM GP15), `03_i2c_lm75`.
-- **Lab:** lab01–03 cho 4 id (slot như M1–M3).
-- **Import:** `CMakeLists.txt` có `pico_sdk_init()` / `pico_add_extra_outputs` → `pico_sdk` (Pico); `PICO_BOARD pico2` → `pico2_sdk`. `.ino` có `rp2040` / `#include <pico/...>` → họ `rp2`; còn lại giữ `board_hint` (38.3).
+- **Lab:** lab01–03 cho 4 id.
+- **Tests:** `check_project.py` thêm `t_m4`, `t_m4_import`, `t_m4_native`; `check_boards`, `check_labs` theo id mới.
 
 ### 39.4 Bridge (Codex)
-- Không danh sách board cứng; engine `rp2` chỉ native, từ chối emulator bằng `reason` của runtime (dùng lại đường M3).
-- Đọc `CMakeLists.txt` khi import (bridge chỉ chuyển file; nhận diện ở runtime).
-- `bridge/tests/test_phase_m4.py`: `/api/boards` 4 id + trường; engine; lab01–03 grade native; ví dụ 3/id; import CMake / `.ino`; cache phân biệt chip; Serial Monitor UART0 (SDK) / USB (Arduino).
+- Không danh sách board cứng; không nhánh `family == "rp2"`. Engine từ chối qua `reason` runtime trước build/spawn.
+- `projects.config_codegen` và endpoint cấu hình nhận thêm style `pico_sdk`.
+- Console USB: `uart_activity` chỉ phát cho TX/RX có `port` vắng hoặc `UART0`; sự kiện `port:"USB"` không tạo activity. `uart_rx` từ Serial Monitor không có port → runtime tự chuyển tới console của profile.
+- `bridge/tests/test_phase_m4.py` theo bảng mục 7 của `bridge/REVIEW_M4_CONTRACT.md` (manifest không whitelist; engine; import CMake/`.ino` và mâu thuẫn; ví dụ 12/12 chạy native; lab01–03 × 4; console SDK/Arduino; cache phân biệt chip/framework; H1/H2 codegen `pico_sdk`; core1 cảnh báo). Tách test giao thức (fake) khỏi test native thật.
 
 ### 39.5 UI (Gemini)
-- Nhóm board "Raspberry Pi Pico" (Pico, Pico 2 × SDK/Arduino); thư viện linh kiện 1 mục mỗi chip.
-- 3D Pico/Pico 2 theo `layout`; LED GP25; nút BOOTSEL chỉ hình.
-- Tên chân `GPn`, thông tin board `specs`, H2 clock đổi được trong dải.
-- Ctrl+K: `pico`, `rp2040`, `rp2350`.
-- Hook: `boardModelId()` (`pico`/`pico2`), `onboardLeds()`.
+- Nhóm `"Raspberry Pi Pico"` (`data-board-family="rp2"`) trong `#board-select`; thư viện linh kiện 2 mục `data-board-item="rp2040"|"rp2350"`; `visualparts` `rpi_pico` → `pico_arduino` (ẩn mục trang trí trùng).
+- Tổng quát hóa đổi framework cùng chip (thay khóa cứng `family === "esp32"`): theo `(family, chip)` có ≥ 2 profile khác `framework`; giữ id/alias M2 cũ, thêm `[data-board-lang-select]`.
+- Starter code SDK (`#include "pico/stdlib.h"`, `stdio_init_all()`); `parseArduinoPinToken` nhận `GPn`; code mẫu linh kiện trên board SDK: không chèn snippet STM32 (hiện ghi chú tham khảo).
+- 3D: `castellated`, `kind:"swd"`, MCU `variant:"qfn"`, BOOTSEL chỉ hình, nhãn silkscreen không đè SWD. Rail nguồn đọc `profile.power_rails` (không hardcode `VBUS`/`VSYS`).
+- H2: sửa `isFixedClock` (chỉ cố định khi `fixed === true`); form **dải** khi `clock_tree.mode === "range"` (`#cfg-clock-sysclk-mhz`, `#btn-cfg-clock-apply-mhz`, preset 48/125/133 hoặc 48/125/150, lỗi `clock_over`); mặc định clock lấy từ `clock_tree`, không gán 16 MHz; nhóm "Onboard" cho `GP25`; nhận tín hiệu `PWMn_A/B`.
+- Thông tin board: `specs` + `specs.unsimulated` + lý do M4b; Ctrl+K: `pico`, `pico2`, `rp2040`, `rp2350`, `raspberry`; node id `pico_1` / `pico2_1`.
+- Hook: `boardModelId()` (`pico`/`pico2`), `onboardLeds()` (1 phần tử GP25). Selector nghiệm thu theo mục 6 của `web-ui/REVIEW_M4_CONTRACT.md`.
 - `web-ui/tests/test_m4_boards.py`.
 
 ### 39.6 Đóng khi
-- Runtime `check_boards` / `check_labs` / `check_project` (`t_m4`) xanh; bridge pytest xanh; UI `test_m4_boards.py` xanh; `coordination/m4_accept_final.py` đạt; hồi quy toàn bộ không lỗi mới.
+- Runtime `check_boards` / `check_labs` / `check_project` (`t_m4*`) xanh; bridge pytest xanh; UI `test_m4_boards.py` xanh; `coordination/m4_accept_final.py` đạt; hồi quy toàn bộ không lỗi mới.
