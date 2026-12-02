@@ -103,3 +103,46 @@
 - `bridge\.venv\Scripts\python.exe -m py_compile web-ui/tests/test_m5_boards.py`: **ĐẠT**.
 - Test đơn vị Node trên `web-ui/projectStore.js` với `c-runtime/boards/boards.json` (23 board, mọi chân, mọi `preferredKind`): `PA12` → `PA12 · FDCAN1 TX`, `PA11` → `PA11 · FDCAN1 RX`, `PA2` G474 → `PA2 · LPUART1 TX`, `PA2` G071 → `PA2 · USART2 TX`, 0 chuỗi `object`, `can_xcvr` auto-wire → `PA12`/`PA11`.
 - `web-ui/tests/test_m5_boards.py` (test CDP Chrome dài): **chưa chạy — cần Claude chạy lại** theo quy tắc `AGENTS.md` mục 5.
+
+---
+
+## 6. Vòng sửa R2 (theo `coordination/M5_FAILS_GEMINI_R2.md`)
+
+### Nguyên nhân gốc (đã tái hiện 1-1 bằng test Node trên `ProjectStore` + `WiringEditor` với `boards.json`)
+1. **Lý do ra đúng `PA12` / `PB1` trên `nucleo_g474re` + `01_blink`:**
+   - Khi mở board `nucleo_g474re` (cũng như `nucleo_g431rb`, `nucleo_l476rg`, `nucleo_f446re`, `esp32_*`), bảng đấu dây mặc định `board.wiring` có sẵn 30 kết nối mẫu, trong đó chiếm toàn bộ chân CAN RX của mọi bộ điều khiển (`PA11` bị `servo`, `PB8`/`PB9` bị `I2C1`, `PB12`/`PB13` bị `hcsr04`, `PA15` bị `rgb`, `PB4` bị `buzzer`, `PA8` bị `leds`, `PB3` bị `buttons`).
+   - Hàm `pickPair` cũ trong `web-ui/wiring.js:_autoWireDraft` yêu cầu cả TX lẫn RX đều không nằm trong `used`. Do đó cả `pickPair(true)` lẫn `pickPair(false)` đều trả `null`, khiến `_autoWireDraft` rơi xuống vòng fallback `_firstFreePinForNeed` (không biết `profile.cans`) và nhặt 2 chân GPIO trống đầu tiên là `PA12` và `PB1`.
+2. **Hai lỗ hổng liên quan trong UI:**
+   - `ProjectStore.addInstance('can_xcvr')` (không truyền `pins`, dùng chung cho Part Library / Ctrl+K / Nhân bản) trước đây chưa gán cặp chân CAN mặc định từ `profile.cans`.
+   - `ProjectStore.setInstancePinsBatch()` trước đây chỉ ghi vào `inst.draft` rồi gọi `_tryPromoteDraft()`, nên khi linh kiện đã được nối (`inst.slot !== null`, ví dụ bấm nút `⚡ Tự nối tín hiệu` trong Inspector để sửa cặp chân lệch `PA12`/`PB1`) thì lệnh không cập nhật `vhal.wiring`.
+
+### Thay đổi đã thực hiện (chỉ trong `web-ui/`)
+1. **`web-ui/projectStore.js`:**
+   - Thêm 3 phương thức dùng chung ngay cạnh `getCanPinLabels()`:
+     - `findCanControllerForPair(txd, rxd, prof)`: kiểm tra cặp `(txd, rxd)` có thuộc **cùng một** bộ CAN trong `prof.cans` không.
+     - `isValidCanPinPair(inst, targetNodeId)`: kiểm tra chân hiện tại của `can_xcvr` có hợp lệ cùng bộ điều khiển trên node tương ứng không.
+     - `pickCanPinPair(inst, targetNodeId)`: chọn cặp `{ txd, rxd, controller }` luôn cùng một bộ điều khiển từ `prof.cans`:
+       - Nếu `curTxd` thuộc bộ X nhưng `curRxd` không thuộc RX của X (hoặc ngược lại, hoặc 1 chân không phải chân CAN) → coi như chưa nối và chọn lại cặp mới.
+       - Nếu đã nối đúng cặp cùng bộ X mà chưa trùng controller với `can_xcvr` khác → giữ nguyên.
+       - Xếp hạng ứng viên theo ưu tiên: (1) controller chưa dùng bởi `can_xcvr` khác → (2) không đụng chân của `can_xcvr` khác → (3) ít va chạm nhất với chân đang dùng bởi linh kiện khác (`used`) → (4) thứ tự controller (`FDCAN1` → `FDCAN2` → `FDCAN3`) → (5) cặp theo chỉ số (`tx[0]/rx[0]`, VD `PA12`/`PA11`). Luôn trả về cặp cùng bộ điều khiển, không bao giờ rơi sang chân GPIO thường khi board có `cans`.
+   - Cập nhật `addInstance()`: với `can_xcvr` không truyền `pins` (ở chế độ 1 board, hoặc chế độ nhiều board có chỉ định `node`), tự gán cặp mặc định từ `pickCanPinPair()` (`PA12`/`PA11` cho transceiver 1, `PB13`/`PB12` cho transceiver 2 trên G474/F446; trên board không có CAN như G071 giữ draft trống). Giữ draft ở chế độ nhiều board chưa chọn node để tương thích hoàn toàn với G3 (`test_g3_bus.py`).
+   - Cập nhật `setInstancePinsBatch()`: hỗ trợ cập nhật trực tiếp vào `vhal.wiring` trong 1 bước Undo/Redo nguyên tử cả khi instance đã promote (`inst.slot !== null`).
+2. **`web-ui/wiring.js`:**
+   - `_autoWireDraft()`: đọc đúng `liveInst` và `profile` theo node (hỗ trợ cả đa board); với `can_xcvr` khi `profile.cans` không rỗng thì dùng `this.store.pickCanPinPair(liveInst, nid)` và `setInstancePinsBatch(...)`, không rơi xuống `_firstFreePinForNeed`.
+   - Hàng bảng Đấu dây: hiển thị nút `Tự nối tín hiệu` (`data-wiring-action="autowire-${inst.id}"`) khi `isDraft || canNeedsFix` (cho phép bấm sửa 1 lần ngay cả khi `can_xcvr` đang bị nối lệch chân).
+3. **`web-ui/app.js`:**
+   - Nút Inspector `⚡ Tự nối tín hiệu`: truyền `store.getInstance(selInst.id) || selInst` và gắn `data-inspector-action="autowire"`.
+4. **`web-ui/tests/test_m5_boards.py`:**
+   - Cập nhật **M5-6**: chờ render đầy đủ Inspector & hàng Wiring; kiểm tra đồng thời 3 đường người dùng: (a) `addInstance('can_xcvr')` mặc định → `PA12`/`PA11`, (b) gỡ `rxd` thành draft → chờ và bấm nút `button[data-wiring-action="autowire-<id>"]` → `PA12`/`PA11`, (c) nối sai `rxd = PB1` → bấm nút Inspector `button[data-inspector-action="autowire"]` → sửa lại đúng `PA12`/`PA11`.
+
+### Kiểm tra sau R2
+- `node --check web-ui/projectStore.js web-ui/wiring.js web-ui/app.js` + `py_compile web-ui/tests/test_m5_boards.py`: **ĐẠT (0 lỗi)**.
+- Test đơn vị Node ngắn (21/21 ca đạt):
+  - `nucleo_g474re`, `nucleo_g431rb`, `nucleo_l476rg`, `nucleo_f446re` (cả bảng dây mặc định `01_blink` lẫn dự án trống): `addInstance('can_xcvr')` và `_autoWireDraft` đều ra `PA12`/`PA11`.
+  - Transceiver thứ 2 (`addInstance` & `duplicateInstance`) trên G474/F446 → `PB13`/`PB12` (`FDCAN2`/`CAN2`).
+  - Sửa cặp lệch trên instance đã nối (`PA12`/`PB1`, `PB1`/`PA11`, `PA12`/`PB12` khác bộ) + Undo/Redo nguyên tử → sửa về `PA12`/`PA11`.
+  - Nối dở hợp lệ (`txd=PB13`) → hoàn thiện `PB13`/`PB12`; nối dở không hợp lệ (`txd=PB1`) → bỏ qua và chọn `PA12`/`PA11`.
+  - Toàn bộ 12 board có `cans` trong `boards.json` (cả mặc định lẫn trống): 100% ra cặp cùng bộ điều khiển.
+  - Board không có CAN (`nucleo_g071rb`): giữ draft trống, không gán chân GPIO bừa.
+  - Chế độ đa board (`nucleo_f446re` + `nucleo_g474re`): giữ draft khi chưa chỉ định node (tương thích G3), `_autoWireDraft` nối `PA12`/`PA11` trên node đang chọn.
+- `web-ui/tests/test_m5_boards.py` (test CDP Chrome dài): **chưa chạy — cần Claude chạy lại** theo quy tắc `AGENTS.md` mục 5.

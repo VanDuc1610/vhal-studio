@@ -672,11 +672,27 @@ async def run_suite():
                 await stop_if_running(p)
                 await select_board_via_dropdown(p, "nucleo_g474re")
 
-                can_snap = await p.js("""(() => {
+                inst_id = await p.js("""(() => {
                     const st = window.__vhalStore;
                     const inst = st.addInstance('can_xcvr');
                     st.selectInstance(inst.id);
                     window.__vhalStudio.openRightDrawer('inspector');
+                    window.__vhalStudio.openToolPanel('wiring');
+                    return inst.id;
+                })()""")
+                await p.wait_for(
+                    f"Boolean(document.querySelector('[data-inspector-pin=\"txd\"]') && document.querySelector('.wiring-row[data-inst-id=\"{inst_id}\"]'))",
+                    timeout=8.0,
+                )
+
+                # Inspect default addInstance assignment + Inspector/Wiring labels, then test draft auto-wire button
+                can_init = await p.js(f"""(() => {{
+                    const st = window.__vhalStore;
+                    const id = {json.dumps(inst_id)};
+                    const cur = st.getInstance(id);
+                    const afterAddTx = st.getInstancePinValue(cur, 'txd') || '';
+                    const afterAddRx = st.getInstancePinValue(cur, 'rxd') || '';
+
                     const inspRoles = [...document.querySelectorAll('[data-inspector-pin]')].map(el => el.dataset.inspectorPin);
                     const txdSel = document.querySelector('[data-inspector-pin="txd"]');
                     const rxdSel = document.querySelector('[data-inspector-pin="rxd"]');
@@ -685,33 +701,60 @@ async def run_suite():
                     const pa15Opt = txdSel ? [...txdSel.options].find(o => o.value === 'PA15')?.textContent?.trim() || '' : '';
                     const pa11Opt = rxdSel ? [...rxdSel.options].find(o => o.value === 'PA11')?.textContent?.trim() || '' : '';
 
-                    window.__vhalStudio.openToolPanel('wiring');
-                    const wireRow = document.querySelector(`.wiring-row[data-inst-id="${inst.id}"]`);
+                    const wireRow = document.querySelector(`.wiring-row[data-inst-id="${{id}}"]`);
                     const wireRoles = wireRow ? [...wireRow.querySelectorAll('select[data-pin-role]')].map(el => el.dataset.pinRole) : [];
                     const wirePa12 = wireRow ? [...(wireRow.querySelector('select[data-pin-role="txd"]')?.options || [])].find(o => o.value === 'PA12')?.textContent?.trim() || '' : '';
-                    const autoBtn = wireRow?.querySelector('button[data-wiring-action*="autowire"], button.btn-autowire');
+
+                    // Unwire rxd to make draft so Wiring table 'Tự nối tín hiệu' button renders
+                    st.setInstancePin(id, 'rxd', '');
+                    return {{
+                        afterAddTx, afterAddRx,
+                        inspRoles, wireRoles,
+                        pa12Opt, pb13Opt, pa15Opt, pa11Opt, wirePa12,
+                    }};
+                }})()""")
+
+                auto_btn_sel = f'.wiring-row[data-inst-id="{inst_id}"] button[data-wiring-action="autowire-{inst_id}"]'
+                await p.wait_for(f"Boolean(document.querySelector({json.dumps(auto_btn_sel)}))", timeout=8.0)
+
+                can_after = await p.js(f"""(() => {{
+                    const st = window.__vhalStore;
+                    const id = {json.dumps(inst_id)};
+                    const autoBtn = document.querySelector({json.dumps(auto_btn_sel)});
                     autoBtn?.click();
-                    const afterAutoTx = st.getInstancePinValue(st.getInstance(inst.id), 'txd') || '';
-                    const afterAutoRx = st.getInstancePinValue(st.getInstance(inst.id), 'rxd') || '';
+                    const afterAutoTx = st.getInstancePinValue(st.getInstance(id), 'txd') || '';
+                    const afterAutoRx = st.getInstancePinValue(st.getInstance(id), 'rxd') || '';
+
+                    // Miswire rxd to non-CAN PB1, then click Inspector '⚡ Tự nối tín hiệu' to verify mismatch repair
+                    st.setInstancePin(id, 'rxd', 'PB1');
+                    const badRx = st.getInstancePinValue(st.getInstance(id), 'rxd') || '';
+                    const inspAutoBtn = document.querySelector('button[data-inspector-action="autowire"]');
+                    inspAutoBtn?.click();
+                    const afterRepairTx = st.getInstancePinValue(st.getInstance(id), 'txd') || '';
+                    const afterRepairRx = st.getInstancePinValue(st.getInstance(id), 'rxd') || '';
                     window.__vhalStudio.closeToolPanel();
 
                     const pinFuncPa12 = st.formatPinFunction('main', 'PA12', null, 'can');
                     const pinFuncPa12Default = st.formatPinFunction('main', 'PA12');
                     const pinFuncPa11 = st.formatPinFunction('main', 'PA11', null, 'can');
-                    st.removeInstance(inst.id);
+                    st.removeInstance(id);
 
                     window.VhalOpenPartInfo?.('can_xcvr');
                     const piText = document.getElementById('part-info-body')?.textContent || '';
                     window.VhalClosePartInfo?.();
 
-                    return {
-                        inspRoles, wireRoles,
-                        pa12Opt, pb13Opt, pa15Opt, pa11Opt, wirePa12,
+                    return {{
                         afterAutoTx, afterAutoRx,
+                        badRx, afterRepairTx, afterRepairRx,
                         pinFuncPa12, pinFuncPa12Default, pinFuncPa11, piText,
-                    };
-                })()""")
+                    }};
+                }})()""")
 
+                can_snap = {**can_init, **can_after}
+
+                assert can_snap["afterAddTx"] == "PA12" and can_snap["afterAddRx"] == "PA11", (
+                    f"can_xcvr addInstance default should pick FDCAN1 PA12/PA11: {can_snap}"
+                )
                 assert set(can_snap["inspRoles"]) == {"txd", "rxd"}, (
                     f"Inspector can_xcvr must only expose txd/rxd (filter link:true CANH/CANL): {can_snap['inspRoles']}"
                 )
@@ -729,7 +772,10 @@ async def run_suite():
                 assert can_snap["pinFuncPa12Default"] == "PA12 · FDCAN1 TX", f"formatPinFunction(PA12) wrong: {can_snap['pinFuncPa12Default']}"
                 assert can_snap["pinFuncPa11"] == "PA11 · FDCAN1 RX", f"formatPinFunction(PA11, can) wrong: {can_snap['pinFuncPa11']}"
                 assert can_snap["afterAutoTx"] == "PA12" and can_snap["afterAutoRx"] == "PA11", (
-                    f"can_xcvr auto-wire should pick FDCAN1 PA12/PA11: {can_snap}"
+                    f"can_xcvr Wiring auto-wire should pick FDCAN1 PA12/PA11: {can_snap}"
+                )
+                assert can_snap["badRx"] == "PB1" and can_snap["afterRepairTx"] == "PA12" and can_snap["afterRepairRx"] == "PA11", (
+                    f"can_xcvr Inspector auto-wire should repair PA12/PB1 -> PA12/PA11: {can_snap}"
                 )
                 assert "FDCAN" in can_snap["piText"] and "G071" in can_snap["piText"], (
                     f"Part Info can_xcvr must mention FDCAN and G071: {can_snap['piText'][:300]}"

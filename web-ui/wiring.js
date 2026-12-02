@@ -220,82 +220,34 @@
     }
 
     _autoWireDraft(inst, part) {
-      const profile = this.store.profile;
-      if (!profile || !part) return;
+      const liveInst = (inst && this.store.getInstance?.(inst.id)) || inst;
+      if (!liveInst || !part) return;
+      const nid = this.store.isMultiMode?.() ? liveInst.node || this.store.getActiveNodeId?.() : null;
+      const profile = (nid && this.store.getNodeState?.(nid)?.profile) || this.store.profile;
+      if (!profile) return;
       if (part.shape === "i2c") {
         const buses = profile.i2c_buses;
         if (buses && typeof buses === "object" && Object.keys(buses).length > 0) {
-          const curBus = this.store.vhal?.wiring?.i2c?.bus || profile.wiring?.i2c?.bus || Object.keys(buses)[0];
-          this.store.setI2cBus(curBus, inst.id);
+          const w = (nid && this.store.getNodeState?.(nid)?.vhal?.wiring) || this.store.vhal?.wiring;
+          const curBus = w?.i2c?.bus || profile.wiring?.i2c?.bus || Object.keys(buses)[0];
+          this.store.setI2cBus(curBus, liveInst.id, nid);
           return;
         }
         const curPins = this.store.getI2cPinsFromWiring();
         const sda = curPins.sda || normPin(profile.wiring?.i2c?.sda) || this._firstFreePinForNeed("out");
         const scl = curPins.scl || normPin(profile.wiring?.i2c?.scl) || this._firstFreePinForNeed("out", new Set([sda]));
-        this.store.setInstancePinsBatch(inst.id, { sda, scl });
+        this.store.setInstancePinsBatch(liveInst.id, { sda, scl }, nid);
         return;
       }
 
       if (part.type === "can_xcvr" || part.key === "can") {
         const cans = profile.cans && typeof profile.cans === "object" ? profile.cans : {};
-        const curTxd = this.store.getInstancePinValue(inst, "txd");
-        const curRxd = this.store.getInstancePinValue(inst, "rxd");
-        const used = new Set();
-        for (const c of this.store.connections || []) {
-          if (c?.pin && c.instId !== inst.id) used.add(normPin(c.pin));
-        }
-        for (const other of this.store.scene.instances || []) {
-          if (other.id !== inst.id && other.slot === null && other.draft) {
-            for (const p of Object.values(other.draft)) {
-              if (p) used.add(normPin(p));
-            }
+        if (Object.keys(cans).length > 0 && typeof this.store.pickCanPinPair === "function") {
+          const chosen = this.store.pickCanPinPair(liveInst, nid);
+          if (chosen && chosen.txd && chosen.rxd) {
+            this.store.setInstancePinsBatch(liveInst.id, { txd: chosen.txd, rxd: chosen.rxd }, nid);
+            return;
           }
-        }
-        const usedControllers = new Set();
-        for (const other of this.store.scene.instances || []) {
-          if (other.id === inst.id || (other.type !== "can_xcvr" && this.store.getPartDef(other.type)?.key !== "can")) continue;
-          const oTx = normPin(this.store.getInstancePinValue(other, "txd"));
-          const oRx = normPin(this.store.getInstancePinValue(other, "rxd"));
-          for (const [bName, cfg] of Object.entries(cans)) {
-            const txList = (Array.isArray(cfg?.tx) ? cfg.tx : []).map(normPin);
-            const rxList = (Array.isArray(cfg?.rx) ? cfg.rx : []).map(normPin);
-            if ((oTx && txList.includes(oTx)) || (oRx && rxList.includes(oRx))) {
-              usedControllers.add(bName);
-            }
-          }
-        }
-        const pickPair = (skipUsedCtrl) => {
-          for (const [bName, cfg] of Object.entries(cans)) {
-            if (skipUsedCtrl && usedControllers.has(bName)) continue;
-            const txList = (Array.isArray(cfg?.tx) ? cfg.tx : []).map(normPin).filter(Boolean);
-            const rxList = (Array.isArray(cfg?.rx) ? cfg.rx : []).map(normPin).filter(Boolean);
-            if (!txList.length || !rxList.length) continue;
-            // Prefer index-aligned pair first (e.g. tx[0]/rx[0] = PA12/PA11)
-            const pairLen = Math.min(txList.length, rxList.length);
-            for (let i = 0; i < pairLen; i++) {
-              const t = curTxd || txList[i];
-              const r = curRxd || rxList[i];
-              if (t && r && t !== r && (!used.has(t) || t === curTxd) && (!used.has(r) || r === curRxd)) {
-                return { txd: t, rxd: r };
-              }
-            }
-            for (const tx of txList) {
-              const t = curTxd || tx;
-              if (used.has(t) && t !== curTxd) continue;
-              for (const rx of rxList) {
-                const r = curRxd || rx;
-                if (r !== t && (!used.has(r) || r === curRxd)) {
-                  return { txd: t, rxd: r };
-                }
-              }
-            }
-          }
-          return null;
-        };
-        const chosen = pickPair(true) || pickPair(false);
-        if (chosen) {
-          this.store.setInstancePinsBatch(inst.id, chosen);
-          return;
         }
       }
 
@@ -305,7 +257,7 @@
       const picked = {};
       const taken = new Set();
       for (const sp of sigPins) {
-        const cur = this.store.getInstancePinValue(inst, sp.role);
+        const cur = this.store.getInstancePinValue(liveInst, sp.role);
         if (cur) {
           picked[sp.role] = cur;
           taken.add(cur);
@@ -317,7 +269,7 @@
           }
         }
       }
-      this.store.setInstancePinsBatch(inst.id, picked);
+      this.store.setInstancePinsBatch(liveInst.id, picked, nid);
     }
 
     _renderGlobalErrors(extraErrors = []) {
@@ -1840,7 +1792,14 @@
         const acts = document.createElement("div");
         acts.className = "wiring-inst-actions";
 
-        if (isDraft) {
+        const isCanPartRow = part.type === "can_xcvr" || part.key === "can";
+        const canNeedsFix =
+          !isDraft &&
+          isCanPartRow &&
+          typeof this.store.isValidCanPinPair === "function" &&
+          !this.store.isValidCanPinPair(inst, inst.node || null);
+
+        if (isDraft || canNeedsFix) {
           const autoBtn = document.createElement("button");
           autoBtn.type = "button";
           autoBtn.className = "btn btn-xs";

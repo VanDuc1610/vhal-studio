@@ -1903,6 +1903,182 @@
       return out;
     }
 
+    /**
+     * Check whether (txd, rxd) form a valid same-controller CAN pair in prof.cans.
+     * Returns the matching controller name (e.g. "FDCAN1", "CAN1", "TWAI") or null.
+     */
+    findCanControllerForPair(txd, rxd, prof = this.profile) {
+      const cans = prof?.cans && typeof prof.cans === "object" ? prof.cans : null;
+      const t = normPin(txd);
+      const r = normPin(rxd);
+      if (!cans || !t || !r || t === r) return null;
+      for (const [bName, cfg] of Object.entries(cans)) {
+        const txList = (Array.isArray(cfg?.tx) ? cfg.tx : typeof cfg?.tx === "string" ? [cfg.tx] : [])
+          .map(normPin)
+          .filter(Boolean);
+        const rxList = (Array.isArray(cfg?.rx) ? cfg.rx : typeof cfg?.rx === "string" ? [cfg.rx] : [])
+          .map(normPin)
+          .filter(Boolean);
+        if (txList.includes(t) && rxList.includes(r)) return bName;
+      }
+      return null;
+    }
+
+    /**
+     * Return true if inst's current (txd, rxd) form a valid same-controller CAN pair
+     * on its board profile (or if the board has no `cans` table).
+     */
+    isValidCanPinPair(inst, targetNodeId = null) {
+      if (!inst) return false;
+      const multi = this.isMultiMode();
+      const nid = multi ? (inst.node || targetNodeId || this.getActiveNodeId()) : null;
+      const prof = (nid && this.getNodeState(nid)?.profile) || this.profile;
+      const cans = prof?.cans && typeof prof.cans === "object" ? prof.cans : null;
+      if (!cans || Object.keys(cans).length === 0) return true;
+      const t = this.getInstancePinValue(inst, "txd");
+      const r = this.getInstancePinValue(inst, "rxd");
+      return Boolean(this.findCanControllerForPair(t, r, prof));
+    }
+
+    /**
+     * Pick a valid same-controller CAN { txd, rxd, controller } pair from profile.cans.
+     * Never mixes TX of controller X with a non-CAN pin or RX of controller Y.
+     * If inst already has mismatched pins (e.g. curTxd in FDCAN1, curRxd not in FDCAN1 RX),
+     * treats them as unwired and picks a fresh same-controller pair.
+     */
+    pickCanPinPair(inst = null, targetNodeId = null) {
+      const multi = this.isMultiMode();
+      const nid = multi ? (inst?.node || targetNodeId || this.getActiveNodeId()) : "main";
+      const ns = multi ? this.getNodeState(nid) : null;
+      const prof = ns ? ns.profile : this.profile;
+      const cans = prof?.cans && typeof prof.cans === "object" ? prof.cans : null;
+      if (!cans || Object.keys(cans).length === 0) return null;
+
+      const entries = Object.entries(cans)
+        .map(([bName, cfg]) => ({
+          name: bName,
+          tx: (Array.isArray(cfg?.tx) ? cfg.tx : typeof cfg?.tx === "string" ? [cfg.tx] : []).map(normPin).filter(Boolean),
+          rx: (Array.isArray(cfg?.rx) ? cfg.rx : typeof cfg?.rx === "string" ? [cfg.rx] : []).map(normPin).filter(Boolean),
+        }))
+        .filter((e) => e.tx.length > 0 && e.rx.length > 0);
+      if (entries.length === 0) return null;
+
+      const selfId = inst?.id || null;
+      const used = new Set();
+      const conns = ns ? ns.connections || [] : this.connections || [];
+      for (const c of conns) {
+        if (c?.pin && c.instId !== selfId) used.add(normPin(c.pin));
+      }
+      const otherCanPins = new Set();
+      const usedControllers = new Set();
+      for (const other of this.scene.instances || []) {
+        if (other.id === selfId) continue;
+        if (multi && (other.node || this.getFirstNodeId()) !== nid) continue;
+        if (other.slot === null && other.draft) {
+          for (const p of Object.values(other.draft)) {
+            if (p) used.add(normPin(p));
+          }
+        }
+        const oPart = this.getPartDef(other.type);
+        if (other.type === "can_xcvr" || oPart?.key === "can") {
+          const oTx = normPin(this.getInstancePinValue(other, "txd"));
+          const oRx = normPin(this.getInstancePinValue(other, "rxd"));
+          if (oTx) {
+            otherCanPins.add(oTx);
+            used.add(oTx);
+          }
+          if (oRx) {
+            otherCanPins.add(oRx);
+            used.add(oRx);
+          }
+          for (const e of entries) {
+            if ((oTx && e.tx.includes(oTx)) || (oRx && e.rx.includes(oRx))) {
+              usedControllers.add(e.name);
+            }
+          }
+        }
+      }
+
+      const rawTxd = inst ? normPin(this.getInstancePinValue(inst, "txd")) : "";
+      const rawRxd = inst ? normPin(this.getInstancePinValue(inst, "rxd")) : "";
+
+      let effTxd = "";
+      let effRxd = "";
+      if (rawTxd && rawRxd) {
+        const matchedCtrl = this.findCanControllerForPair(rawTxd, rawRxd, prof);
+        if (matchedCtrl && (!usedControllers.has(matchedCtrl) || usedControllers.size >= entries.length)) {
+          return { txd: rawTxd, rxd: rawRxd, controller: matchedCtrl };
+        }
+        // Mismatched pair (e.g. curTxd in controller X, curRxd not in X.rx) -> treat as unwired
+      } else if (rawTxd && !rawRxd) {
+        if (entries.some((e) => e.tx.includes(rawTxd))) effTxd = rawTxd;
+      } else if (!rawTxd && rawRxd) {
+        if (entries.some((e) => e.rx.includes(rawRxd))) effRxd = rawRxd;
+      }
+
+      const buildPairsForEntry = (entry, pinFilterTxd, pinFilterRxd) => {
+        const pairs = [];
+        const seen = new Set();
+        const pushPair = (t, r) => {
+          if (!t || !r || t === r) return;
+          if (pinFilterTxd && t !== pinFilterTxd) return;
+          if (pinFilterRxd && r !== pinFilterRxd) return;
+          const key = `${t}|${r}`;
+          if (seen.has(key)) return;
+          seen.add(key);
+          pairs.push({ txd: t, rxd: r, controller: entry.name });
+        };
+        // Prefer index-aligned pairs first (e.g. tx[0]/rx[0] = PA12/PA11)
+        const pairLen = Math.min(entry.tx.length, entry.rx.length);
+        for (let i = 0; i < pairLen; i++) {
+          pushPair(entry.tx[i], entry.rx[i]);
+        }
+        for (const t of entry.tx) {
+          for (const r of entry.rx) {
+            pushPair(t, r);
+          }
+        }
+        return pairs;
+      };
+
+      const pickFromEntries = (pinFilterTxd, pinFilterRxd) => {
+        const allCandidates = [];
+        entries.forEach((entry, ctrlIdx) => {
+          const ctrlUsed = usedControllers.has(entry.name) ? 1 : 0;
+          const pairs = buildPairsForEntry(entry, pinFilterTxd, pinFilterRxd);
+          pairs.forEach((pair, pairIdx) => {
+            const canPinColl = (otherCanPins.has(pair.txd) ? 1 : 0) + (otherCanPins.has(pair.rxd) ? 1 : 0);
+            const usedColl = (used.has(pair.txd) ? 1 : 0) + (used.has(pair.rxd) ? 1 : 0);
+            allCandidates.push({
+              ...pair,
+              ctrlUsed,
+              canPinColl,
+              usedColl,
+              ctrlIdx,
+              pairIdx,
+            });
+          });
+        });
+        if (allCandidates.length === 0) return null;
+        allCandidates.sort(
+          (a, b) =>
+            a.ctrlUsed - b.ctrlUsed ||
+            a.canPinColl - b.canPinColl ||
+            a.usedColl - b.usedColl ||
+            a.ctrlIdx - b.ctrlIdx ||
+            a.pairIdx - b.pairIdx
+        );
+        const best = allCandidates[0];
+        return { txd: best.txd, rxd: best.rxd, controller: best.controller };
+      };
+
+      if (effTxd || effRxd) {
+        const completed = pickFromEntries(effTxd, effRxd);
+        if (completed) return completed;
+      }
+      return pickFromEntries("", "");
+    }
+
     isProbePin(pinDef) {
       return isProbePin(pinDef);
     }
@@ -4926,6 +5102,21 @@
             }
           }
 
+          // CAN transceiver auto-assigns a valid same-controller TX/RX pair from profile.cans
+          // (in 1-board mode, or in multi-board mode when an explicit target node is provided)
+          const hasExplicitPins = Boolean(pins && typeof pins === "object" && Object.values(pins).some((v) => normPin(v)));
+          if (
+            (part.type === "can_xcvr" || part.key === "can") &&
+            !hasExplicitPins &&
+            (!this.isMultiMode() || Boolean(node))
+          ) {
+            const canPair = this.pickCanPinPair(null, targetNid);
+            if (canPair && canPair.txd && canPair.rxd) {
+              inst.draft.txd = canPair.txd;
+              inst.draft.rxd = canPair.rxd;
+            }
+          }
+
           if (pins && typeof pins === "object") {
             for (const [role, p] of Object.entries(pins)) {
               if (normPin(p)) inst.draft[role] = normPin(p);
@@ -5273,7 +5464,7 @@
     }
 
     /**
-     * Set multiple pins on a draft instance in one atomic Undo step (e.g., auto-wire button).
+     * Set multiple pins on a draft or wired instance in one atomic Undo step (e.g., auto-wire button).
      */
     setInstancePinsBatch(instId, pinsMap, targetNodeId = null) {
       const target = this.getInstance(instId);
@@ -5291,12 +5482,73 @@
           const inst = this.getInstance(instId);
           if (!inst) return false;
           if (this.isMultiMode() && !inst.node) inst.node = nid;
-          if (!inst.draft) inst.draft = {};
+          if (inst.slot === null || inst.slot === undefined) {
+            if (!inst.draft) inst.draft = {};
+            for (const [role, pin] of Object.entries(pinsMap)) {
+              const clean = normPin(pin);
+              if (clean) inst.draft[role] = clean;
+            }
+            this._tryPromoteDraft(inst, nid);
+            return;
+          }
+          // Already wired instance: update vhal.wiring directly in one atomic command
+          const part = this.getPartDef(inst.type);
+          const parsed = parseSlot(inst.slot);
+          if (!part || !parsed) return false;
+          const ns = this.isMultiMode() ? this.getNodeState(nid) : null;
+          const w = ns ? ns.vhal.wiring : this.vhal.wiring;
+          const prof = ns ? ns.profile : this.profile;
+          const sigPins = getSignalPins(part);
+          if (part.shape === "i2c") {
+            if (!w.i2c || typeof w.i2c !== "object") w.i2c = {};
+            const hasFixedI2c = Boolean(prof?.i2c_buses && Object.keys(prof.i2c_buses).length > 0);
+            const curPins = this.getI2cPinsFromWiring(w, prof);
+            const nextSda = normPin(pinsMap.sda) || curPins.sda;
+            const nextScl = normPin(pinsMap.scl) || curPins.scl;
+            if (!hasFixedI2c) {
+              if (nextSda) w.i2c.sda = nextSda;
+              if (nextScl) w.i2c.scl = nextScl;
+            } else {
+              const matchedBus = this.findI2cBusForPins(nextSda, nextScl, prof);
+              if (matchedBus) {
+                w.i2c.bus = matchedBus;
+                delete w.i2c.sda;
+                delete w.i2c.scl;
+              } else {
+                if (nextSda) w.i2c.sda = nextSda;
+                if (nextScl) w.i2c.scl = nextScl;
+              }
+            }
+            return;
+          }
           for (const [role, pin] of Object.entries(pinsMap)) {
             const clean = normPin(pin);
-            if (clean) inst.draft[role] = clean;
+            if (!clean) continue;
+            const pinDef = sigPins.find((p) => p.role === role);
+            if (!pinDef) continue;
+            if (part.shape === "list") {
+              const arr = w[part.key];
+              if (!Array.isArray(arr) || parsed.index >= arr.length) continue;
+              if (pinDef.field === ".") {
+                arr[parsed.index] = clean;
+              } else if (typeof arr[parsed.index] === "string") {
+                const nextObj = { ...getDefaultProps(part) };
+                writeEntryPinField(nextObj, pinDef, clean, part);
+                arr[parsed.index] = nextObj;
+              } else {
+                writeEntryPinField(arr[parsed.index], pinDef, clean, part);
+              }
+            } else if (part.shape === "single") {
+              if (pinDef.field === ".") {
+                w[part.key] = clean;
+              } else {
+                if (!w[part.key] || typeof w[part.key] !== "object") {
+                  w[part.key] = getDefaultProps(part);
+                }
+                writeEntryPinField(w[part.key], pinDef, clean, part);
+              }
+            }
           }
-          this._tryPromoteDraft(inst, nid);
         },
         { affectsVhal: true, affectsScene: true, targetNodeId: nid }
       );

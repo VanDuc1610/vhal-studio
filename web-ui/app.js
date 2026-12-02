@@ -10866,9 +10866,13 @@ int main(void)
           return b;
         };
         if (prof) {
+          const autoInspBtn = mkBtn("⚡ Tự nối tín hiệu", () =>
+            wiringEditor?._autoWireDraft?.(store.getInstance(selInst.id) || selInst, part)
+          );
+          autoInspBtn.dataset.inspectorAction = "autowire";
           acts.append(
             mkBtn("🔌 Nối dây", () => scene3d?.highlightInstanceWiring(selInst.id), "btn btn-xs btn-primary"),
-            mkBtn("⚡ Tự nối tín hiệu", () => wiringEditor?._autoWireDraft?.(selInst, part))
+            autoInspBtn
           );
         }
         acts.append(
