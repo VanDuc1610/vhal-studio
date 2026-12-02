@@ -58,7 +58,11 @@ def test_slow_prepare_does_not_block_boards_and_plan_is_forwarded(tmp_path, monk
         assert response.status_code == 200 and elapsed < 0.2
         assert not finished.is_set(), "GET only completed after prepare finished"
         assert future.result(timeout=5).json()["ok"]
-    assert len(plans) == 1 and consumed == plans and consumed[0] is plans[0]
+    assert len(plans) == 1 and len(consumed) == 1
+    assert consumed[0] == plans[0]
+    if endpoint == "grade":
+        assert consumed[0] is plans[0]
+    # /api/run chụp snapshot sâu cho native và avr_check (M3).
     print(f"E2 {endpoint}/{next(iter(source))}: boards={elapsed*1000:.2f} ms during 1s prepare", flush=True)
 
 

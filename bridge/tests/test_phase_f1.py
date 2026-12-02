@@ -145,7 +145,7 @@ def test_real_parts_check_and_analysis_forwarded():
                               ([], {}), (True, {}), (None, {})):
             error = http.post("/api/wiring/check", json={"board": board, "wiring": wiring}).json()
             assert error["ok"] is False and error["error"]
-        expected = policy.analyze(files)
+        expected = policy.analyze(files, board_hint="nucleo_f446re")
         actual = http.post("/api/project/analyze", json={"board": "nucleo_f446re", "files": files}).json()["analysis"]
         for key in ("issues", "connections", "scene"):
             assert actual[key] == expected[key]

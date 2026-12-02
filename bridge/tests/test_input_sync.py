@@ -24,7 +24,7 @@ from bridge.process_control import ProcessTree, spawn_options, stop_sync
 from bridge.runner import Runner
 from bridge.server import create_app
 from bridge.tests.conftest import install_manifest
-from bridge.tests.test_server import ScriptProgram, receive_until
+from bridge.tests.test_server import ScriptProgram, receive_next, receive_until
 
 
 def input_state(weight=None, rtc=None):
@@ -75,14 +75,14 @@ def test_tabs_reconnect_and_invalid_input_keep_shared_cache(tmp_path, mock_scrip
             assert initial["input_state"] == input_state({"0": 1199000, "1": 0}, "2026-01-01T08:00:02")
             assert http.post("/api/run", json={"code": "mock"}).json()["ok"]
             receive_until(fresh, lambda e: e["type"] == "ready")
-            replay = [fresh.receive_json(), fresh.receive_json()]
+            replay = [receive_next(fresh), receive_next(fresh)]
             assert [e["event"] for e in replay] == [
                 {"type": "weight", "ch": 0, "mg": 1199000}, {"type": "rtc", "time": "2026-01-01T08:00:02"}]
             # Invalid updates produce neither cache mutation nor input_state.
             fresh.send_json({"type": "weight", "ch": 0, "mg": True})
             fresh.send_json({"type": "rtc", "time": "bad"})
             fresh.send_json({"type": "uart_rx", "text": "barrier"})
-            assert fresh.receive_json() == {"type": "echo", "event": {"type": "uart_rx", "text": "barrier"}, "node": "main"}
+            assert receive_next(fresh) == {"type": "echo", "event": {"type": "uart_rx", "text": "barrier"}, "node": "main"}
             assert app.state.runner.input_state() == initial["input_state"]
 
 

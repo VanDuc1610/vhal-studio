@@ -32,9 +32,11 @@ def test_labs_are_sorted_public_metadata_without_steps():
                 no_steps(child)
     no_steps(labs)
     for lab in labs:
-        assert set(lab) == {"id", "title", "summary", "order", "boards", "readme", "starters", "tests", "max_score", "requires", "wiring"}
+        assert set(lab) - {"wiring_by_board"} == {"id", "title", "summary", "order", "boards", "readme", "starters", "tests", "max_score", "requires", "wiring"}
         metadata = json.loads((ROOT / "c-runtime/labs" / lab["id"] / "lab.json").read_text(encoding="utf-8"))
         assert lab["wiring"] == metadata.get("wiring")
+        if "wiring_by_board" in lab:
+            assert lab["wiring_by_board"] == metadata.get("wiring_by_board")
         assert lab["readme"] and lab["starters"]
         assert lab["max_score"] == sum(test["points"] for test in lab["tests"])
         assert all(set(test) == {"name", "points"} for test in lab["tests"])

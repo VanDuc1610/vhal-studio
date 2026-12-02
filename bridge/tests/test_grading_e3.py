@@ -183,8 +183,10 @@ def test_progress_completion_order_and_anonymous_and_build_error(grading_app):
             assert (await http.post("/api/grade", json=payload())).json()["ok"]
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(ws.recv(), 0.15)
-            assert (await http.post("/api/grade", json=payload("bad", code="bad"))).json() == {
+            failed = (await http.post("/api/grade", json=payload("bad", code="bad"))).json()
+            expected = {
                 "ok": False, "error": "compiler error\nbad syntax", "lab": "fake", "board": "generic", "score": 0, "max_score": 3, "tests": []}
+            assert {key: failed[key] for key in expected} == expected
             await progress(ws, "bad", "build")
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(ws.recv(), 0.15)

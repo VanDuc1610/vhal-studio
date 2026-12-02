@@ -15,7 +15,7 @@ from bridge import grade, projects, server
 from bridge.boards import ROOT
 from bridge.runner import Runner, validate_input
 from bridge.tests.test_runner import until
-from bridge.tests.test_server import ScriptProgram, receive_until
+from bridge.tests.test_server import ScriptProgram, receive_next, receive_until
 from bridge.tests.test_phase_g1 import files, policy, run
 
 
@@ -228,7 +228,8 @@ def test_ws_nodes_stopped_live_reconnect_and_invalid(policy, files, mock_script)
             ws.send_json(dict(type="bh1750", node="missing", lux=10))
             ws.send_json(dict(type="bh1750", node="esp32_1", lux=100001))
             ws.send_json(dict(type="uart_rx", node="esp32_1", text="barrier"))
-            assert ws.receive_json()["event"] == dict(type="uart_rx", text="barrier")
+            barrier = receive_next(ws)
+            assert barrier == dict(type="echo", node="esp32_1", event=dict(type="uart_rx", text="barrier"))
         with http.websocket_connect("/ws") as fresh:
             snapshots = {e["node"]: e["input_state"] for e in (fresh.receive_json(), fresh.receive_json())}
             assert snapshots["main"]["bme280"] == dict(temp=0)

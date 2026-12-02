@@ -25,6 +25,15 @@ def receive_until(ws, predicate):
     raise AssertionError("Expected event not received")
 
 
+def receive_next(ws, ignored_types=("uart_activity", "net_status")):
+    """Chỉ bỏ qua sự kiện phụ; echo/input_state bất ngờ vẫn phải làm test lỗi."""
+    for _ in range(50):
+        event = ws.receive_json()
+        if event.get("type") not in ignored_types:
+            return event
+    raise AssertionError("Không nhận được sự kiện chính sau 50 sự kiện phụ")
+
+
 def test_api_websocket_headless_mock_shutdown(tmp_path, mock_script):
     install_manifest(tmp_path)
     examples = tmp_path / "c-runtime" / "examples"
@@ -55,9 +64,10 @@ def test_api_websocket_headless_mock_shutdown(tmp_path, mock_script):
             assert ws.receive_json()["state"] == "stopped"
             assert other.receive_json()["state"] == "stopped"
             assert client.post("/api/run", json={"code": "mock"}).json()["ok"]
-            assert ws.receive_json()["state"] == "stopped"
-            assert ws.receive_json()["state"] == "compiling"
-            assert ws.receive_json()["state"] == "running"
+            # net_status có thể phát trong lúc chờ compiler; vẫn kiểm thứ tự status.
+            for state in ("stopped", "compiling", "running"):
+                event = receive_next(ws, ignored_types=("uart_activity", "net_status", "avr_check"))
+                assert event["type"] == "status" and event["state"] == state
             receive_until(ws, lambda e: e["type"] == "ready")
             receive_until(other, lambda e: e["type"] == "ready")
             ws.send_text("invalid JSON")
@@ -70,8 +80,8 @@ def test_api_websocket_headless_mock_shutdown(tmp_path, mock_script):
                 {"type": "uart_rx", "text": 'Tiếng Việt\n\r\t"\\'},
             ]:
                 ws.send_json(event)
-                assert ws.receive_json() == {"type": "echo", "event": event, "node": "main"}
-                assert other.receive_json() == {"type": "echo", "event": event, "node": "main"}
+                assert receive_next(ws) == {"type": "echo", "event": event, "node": "main"}
+                assert receive_next(other) == {"type": "echo", "event": event, "node": "main"}
 
             first = app.state.runner.process
             assert client.post("/api/run", json={"code": "mock again"}).json()["ok"]
