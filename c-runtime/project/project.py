@@ -48,9 +48,13 @@ EXT_KEYS = {"MCP": ("leds", "buttons"), "PCA": ("leds", "servo")}
 EXT_BASE = {"MCP": 1000, "PCA": 1100}
 _EXT_RE = re.compile(r"(MCP|PCA)(\d+):(?:GP)?([AB]?)(\d{1,2})")
 # Serial Monitor nối UART nào (15.3): tên -> số ô UART của shim (1 = USART1 ... 6 = USART6 / LPUART1)
+STM32_FAMILIES = ("stm32f4", "stm32l4", "stm32f1", "stm32g0", "stm32g4")
 SERIAL_UARTS = {"stm32f1": {"USART1": 1, "USART2": 2, "USART3": 3},
                 "stm32f4": {"USART1": 1, "USART2": 2, "USART3": 3, "UART4": 4, "UART5": 5, "USART6": 6},
-                "stm32l4": {"USART1": 1, "USART2": 2, "USART3": 3, "UART4": 4, "UART5": 5, "LPUART1": 6}}
+                "stm32l4": {"USART1": 1, "USART2": 2, "USART3": 3, "UART4": 4, "UART5": 5, "LPUART1": 6},
+                # M5 (40.2): LPUART1 dùng ô 6 như L4 (shim: VHAL_UART_LP)
+                "stm32g0": {"USART1": 1, "USART2": 2, "USART3": 3, "USART4": 4, "LPUART1": 6},
+                "stm32g4": {"USART1": 1, "USART2": 2, "USART3": 3, "UART4": 4, "UART5": 5, "LPUART1": 6}}
 _UART_INIT = re.compile(r"\bInstance\s*=\s*(USART[1-6]|UART[45]|LPUART1)\b")
 LIMITS = {"leds": 8, "buttons": 8, "adc": 4, "servo": 18, "servo_mcu": 2, "hx711": 2,   # P2c: servo 2 MCU + 16 PCA
           "motors": 2, "steppers": 2, "sr595": 2, "encoders": 2, "can": 2,
@@ -289,7 +293,12 @@ def _detect_ioc(kept):
             return "nucleo_l476rg", f"Mcu {mcu} trong {p}"
         if mcu.upper().startswith("STM32F103"):
             return "bluepill_f103", f"Mcu {mcu} trong {p}"
-        return None, f"{p}: MCU {mcu} chưa hỗ trợ (chỉ STM32F446 / STM32F411 / STM32L476 / STM32F103)"
+        for pre, bid in (("STM32G071", "nucleo_g071rb"), ("STM32G431", "nucleo_g431rb"),
+                         ("STM32G474", "nucleo_g474re")):           # M5 (40.3)
+            if mcu.upper().startswith(pre):
+                return bid, f"Mcu {mcu} trong {p}"
+        return None, (f"{p}: MCU {mcu} chưa hỗ trợ (chỉ STM32F446 / STM32F411 / STM32L476 / STM32F103 / "
+                      "STM32G071 / STM32G431 / STM32G474)")
     return False, ""
 
 
@@ -321,6 +330,12 @@ def _content_guess(texts):
     joined = "\n".join(texts)
     if "stm32l4xx" in joined:
         return "nucleo_l476rg", "code dùng HAL STM32L4 (stm32l4xx_hal.h)"
+    if "stm32g0xx" in joined:                                         # M5 (40.3)
+        return "nucleo_g071rb", "code dùng HAL STM32G0 (stm32g0xx_hal.h)"
+    if "stm32g4xx" in joined:
+        if re.search(r"G474|FDCAN[23]\b", joined):
+            return "nucleo_g474re", "code dùng HAL STM32G4 (stm32g4xx_hal.h, có nhắc G474/FDCAN2-3)"
+        return "nucleo_g431rb", "code dùng HAL STM32G4 (stm32g4xx_hal.h); G431 hay G474 không phân biệt được"
     if "stm32f1xx" in joined or re.search(r"\bRCC_PLL_MUL\d+\b", joined):
         return "bluepill_f103", "code dùng HAL STM32F1 (stm32f1xx_hal.h / RCC_PLL_MULx)"
     if re.search(r"\bHAL_Init\s*\(", joined) or "stm32f4xx" in joined:
@@ -2394,7 +2409,7 @@ def _compile_set(kept, kind, profile):
         if any(d.lower() in NO_COMPILE_DIRS for d in dirs):
             ign.append({"path": p, "reason": "ví dụ/kiểm thử trong thư viện, không biên dịch"})
             continue
-        if profile["family"] in ("stm32f4", "stm32l4", "stm32f1") and STM32_SKIP.search(p):
+        if profile["family"] in STM32_FAMILIES and STM32_SKIP.search(p):
             ign.append({"path": p, "reason": "đã có sẵn trong runtime (clock/syscalls)"})
             continue
         if kind == "platformio" and dirs and dirs[0] not in ("src", "lib", "include"):
@@ -2575,7 +2590,7 @@ def plan(board, files, engine="native"):
                 lang = "cpp" if f.suffix.lower() == ".cpp" else "c"
                 units.append({"path": str(f), "lang": lang, "user": False, "force_include": [],
                               "library": lib["name"]})
-    if profile["family"] in ("stm32f4", "stm32l4", "stm32f1") and not any(re.search(r"\bint\s+main\s*\(", kept.get(u["path"], ""))
+    if profile["family"] in STM32_FAMILIES and not any(re.search(r"\bint\s+main\s*\(", kept.get(u["path"], ""))
                                                   for u in units):
         warnings.append("Không thấy hàm main() trong dự án STM32")
     serial, why = resolve_serial(profile, wiring, texts)

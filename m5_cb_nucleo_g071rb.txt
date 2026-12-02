@@ -1,0 +1,15 @@
+CC=C:\msys64\ucrt64\bin\gcc.exe
+CXX=C:\msys64\ucrt64\bin\g++.exe
+[PASS] nucleo_g071rb: FDCAN1 loi bien dich (chip khong co)
+[PASS] nucleo_g071rb/01_blink.c build (khong warning)
+[PASS] nucleo_g071rb/01_blink.c chay (khong WARN)
+[PASS] nucleo_g071rb/02_button_exti.c build (khong warning)
+[PASS] nucleo_g071rb/02_button_exti.c chay (khong WARN)
+[PASS] nucleo_g071rb/03_adc_pwm.c build (khong warning)
+[PASS] nucleo_g071rb/03_adc_pwm.c chay (khong WARN)
+[PASS] nucleo_g071rb/04_uart_i2c_lm75.c build (khong warning)
+[PASS] nucleo_g071rb/04_uart_i2c_lm75.c chay (khong WARN)
+[PASS] nucleo_g071rb/05_clock_64mhz.c build (khong warning)
+[PASS] nucleo_g071rb/05_clock_64mhz.c chay (khong WARN)
+
+11/11 passed

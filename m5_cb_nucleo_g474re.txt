@@ -1,0 +1,17 @@
+CC=C:\msys64\ucrt64\bin\gcc.exe
+CXX=C:\msys64\ucrt64\bin\g++.exe
+[PASS] nucleo_g474re: FDCAN3 build duoc
+[PASS] nucleo_g474re/01_blink.c build (khong warning)
+[PASS] nucleo_g474re/01_blink.c chay (khong WARN)
+[PASS] nucleo_g474re/02_button_exti.c build (khong warning)
+[PASS] nucleo_g474re/02_button_exti.c chay (khong WARN)
+[PASS] nucleo_g474re/03_adc_pwm.c build (khong warning)
+[PASS] nucleo_g474re/03_adc_pwm.c chay (khong WARN)
+[PASS] nucleo_g474re/04_uart_i2c_lm75.c build (khong warning)
+[PASS] nucleo_g474re/04_uart_i2c_lm75.c chay (khong WARN)
+[PASS] nucleo_g474re/05_clock_170mhz.c build (khong warning)
+[PASS] nucleo_g474re/05_clock_170mhz.c chay (khong WARN)
+[PASS] nucleo_g474re/06_fdcan_loopback.c build (khong warning)
+[PASS] nucleo_g474re/06_fdcan_loopback.c chay (khong WARN)
+
+13/13 passed

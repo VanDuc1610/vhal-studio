@@ -304,6 +304,46 @@ def sc_disc_05(fw):
 
 
 
+
+# ---- M5 (PROJECT_SPEC 40.3): NUCLEO-G071RB / G431RB / G474RE — LED0 = PA5, nút 0 = B1 (G0 kích thấp, G4 kích cao)
+def sc_g_01(fw):
+    fw.drain(1.3)
+    v = gpio_vals(fw, 0)
+    return len(v) >= 3 and "LED OFF" in fw.uart() and "@ 16 MHz" in fw.uart(), f"LED0={v[-4:]} uart={fw.uart()[-80:]!r}"
+
+
+def sc_g_02(fw):
+    fw.drain(0.4); press(fw, 0); fw.drain(0.2); press(fw, 0); fw.drain(0.2)
+    u = fw.uart()
+    return "PRESS 1 LED=ON" in u and "PRESS 2 LED=OFF" in u and "PRESS 3" not in u, f"uart={u[-120:]!r}"
+
+
+def sc_g_03(fw):
+    fw.drain(0.8)
+    pw = [e.get("duty") for e in fw.events if e.get("type") == "pwm" and e.get("pin") == 0]
+    return "ADC=4095 DUTY=999" in fw.uart() and pw and pw[-1] >= 250, f"pwm={pw[-3:]} uart={fw.uart()[-80:]!r}"
+
+
+def sc_g_04(fw):
+    fw.drain(1.2)
+    v = gpio_vals(fw, 0)
+    return "T=31.5" in fw.uart() and v and v[-1] == 1, f"LED0={v[-2:]} uart={fw.uart()[-80:]!r}"
+
+
+def sc_g_05(sysline):
+    def sc(fw):
+        fw.drain(1.3)
+        u = fw.uart()
+        return sysline in u and "TICK 2" in u and len(gpio_vals(fw, 0)) >= 3, f"uart={u[-160:]!r}"
+    return sc
+
+
+def sc_g_06(fw):
+    fw.drain(1.3)
+    u = fw.uart()
+    return "RX id=0x123 len=8 d0=0" in u and "RX id=0x123 len=8 d0=1" in u, f"uart={u[-160:]!r}"
+
+
 HOT = [{"type": "temp", "val": 31500}]
 
 SCENARIOS = {
@@ -335,6 +375,23 @@ SCENARIOS = {
     ("bluepill_f103", "01_blink_uart.c"): ([], sc_bluepill_01),
     ("esp32_idf", "01_blink_button.c"): ([], sc_idf_01),
     ("esp32_idf", "02_tasks_queue_adc.c"): ([{"type": "adc", "ch": 0, "val": 4095}], sc_idf_02),
+    # M5 (40.3)
+    ("nucleo_g071rb", "01_blink.c"): ([], sc_g_01),
+    ("nucleo_g071rb", "02_button_exti.c"): ([], sc_g_02),
+    ("nucleo_g071rb", "03_adc_pwm.c"): ([{"type": "adc", "ch": 0, "val": 4095}], sc_g_03),
+    ("nucleo_g071rb", "04_uart_i2c_lm75.c"): (HOT, sc_g_04),
+    ("nucleo_g071rb", "05_clock_64mhz.c"): ([], sc_g_05("SYSCLK=64000000 HCLK=64000000 PCLK1=64000000")),
+    ("nucleo_g431rb", "01_blink.c"): ([], sc_g_01),
+    ("nucleo_g431rb", "02_button_exti.c"): ([], sc_g_02),
+    ("nucleo_g431rb", "03_adc_pwm.c"): ([{"type": "adc", "ch": 0, "val": 4095}], sc_g_03),
+    ("nucleo_g431rb", "04_uart_i2c_lm75.c"): (HOT, sc_g_04),
+    ("nucleo_g431rb", "05_clock_170mhz.c"): ([], sc_g_05("SYSCLK=170000000 HCLK=170000000 PCLK1=170000000 PCLK2=170000000")),
+    ("nucleo_g474re", "01_blink.c"): ([], sc_g_01),
+    ("nucleo_g474re", "02_button_exti.c"): ([], sc_g_02),
+    ("nucleo_g474re", "03_adc_pwm.c"): ([{"type": "adc", "ch": 0, "val": 4095}], sc_g_03),
+    ("nucleo_g474re", "04_uart_i2c_lm75.c"): (HOT, sc_g_04),
+    ("nucleo_g474re", "05_clock_170mhz.c"): ([], sc_g_05("SYSCLK=170000000 HCLK=170000000 PCLK1=170000000 PCLK2=170000000")),
+    ("nucleo_g474re", "06_fdcan_loopback.c"): ([], sc_g_06),
 }
 
 UNIT_TESTS = [  # (board, test file)
@@ -401,6 +458,19 @@ def main():
             exe, log, _ = build(board(bid), str(src), str(Path(d) / bid), cc, cxx)
             report(f"{bid}: TIM6 {'build duoc' if want else 'loi bien dich (chip khong co TIM6)'}",
                    (exe is not None) == want and (want or "TIM6" in log), log[-600:])
+        # M5 (40.3): ngoại vi không có trên chip -> lỗi biên dịch như HAL thật
+        fd = Path(d) / "fdcan.c"
+        fd.write_text('#include "main.h"\nFDCAN_HandleTypeDef h;\nint main(void)\n{\n  HAL_Init();\n'
+                      '  h.Instance = FDCAN_INST;\n  HAL_FDCAN_Init(&h);\n  while (1) {}\n}\n', encoding="utf-8")
+        for bid, inst, want in (("nucleo_g071rb", "FDCAN1", False), ("nucleo_g431rb", "FDCAN2", False),
+                                ("nucleo_g431rb", "FDCAN1", True), ("nucleo_g474re", "FDCAN3", True)):
+            if a.only and a.only != bid:
+                continue
+            od = Path(d) / f"{bid}_{inst}"
+            od.mkdir()
+            exe, log, _ = build(board(bid), str(fd), str(od), cc, cxx, extra_defines=(f"FDCAN_INST={inst}",))
+            report(f"{bid}: {inst} {'build duoc' if want else 'loi bien dich (chip khong co)'}",
+                   (exe is not None) == want, log[-600:])
 
     for b in BOARDS["boards"]:
         if a.only and a.only != b["id"]:

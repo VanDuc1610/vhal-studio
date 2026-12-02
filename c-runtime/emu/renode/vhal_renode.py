@@ -12,7 +12,8 @@ from System.Collections.Concurrent import ConcurrentQueue
 _q = ConcurrentQueue[str]()
 _m = monitor.Machine
 _sb = _m.SystemBus
-_PORT_BASE = {"f4": 0x40020000, "l4": 0x48000000, "f1": 0x40010800}   # E4.2: L4 trên AHB2; F5: F1 trên APB2
+_PORT_BASE = {"f4": 0x40020000, "l4": 0x48000000, "f1": 0x40010800, "g0": 0x50000000, "g4": 0x48000000}
+# E4.2: L4 trên AHB2; F5: F1 trên APB2; M5: G0 trên IOPORT 0x50000000, G4 trên AHB2 như L4
 _IDR = {"f1": 0x08}                                  # F1: CRL, CRH, IDR, ODR (F4/L4: IDR 0x10, ODR 0x14)
 _ODR = {"f1": 0x0C}
 _PORTS = "ABCDEFGH"
@@ -414,9 +415,83 @@ def _clock_sync_f1():
         _set_freq("timer%d" % t, _clk["apb2t"])
 
 
+# M5 (40.4): STM32G0 (RM0444 5.4). RCC @0x40021000. SWS (CFGR bit 3..5) = HSISYS | HSE | PLLRCLK | LSI | LSE;
+# HSISYS = HSI16 / HSIDIV (CR bit 11..13); PLL = nguồn / (M+1) × N / (R+1). Mọi timer ở APB (TIMPCLK = PCLK × 1|2).
+_G0_TIMERS = (1, 2, 3, 6, 7, 14, 15, 16, 17)
+
+
+def _clock_sync_g0():
+    cr = _sb.ReadDoubleWord(0x40021000)
+    cfgr = _sb.ReadDoubleWord(0x40021008)
+    pll = _sb.ReadDoubleWord(0x4002100C)
+    key = (cr & 0x3800, cfgr & 0x7FFF, pll)
+    if key == _clk["key"]:
+        return
+    _clk["key"] = key
+    sws = (cfgr >> 3) & 7
+    if sws == 2:
+        src = 8000000 if pll & 3 == 3 else 16000000
+        m_ = ((pll >> 4) & 7) + 1
+        n_ = (pll >> 8) & 0x7F
+        r_ = ((pll >> 29) & 7) + 1
+        sysclk = src // m_ * n_ // r_
+    elif sws == 1:
+        sysclk = 8000000                  # HSE = MCO 8 MHz của ST-LINK
+    elif sws in (3, 4):
+        sysclk = 32000
+    else:
+        sysclk = 16000000 >> ((cr >> 11) & 7)
+    hclk = sysclk // _AHB_DIV.get((cfgr >> 8) & 0xF, 1)
+    pp = (cfgr >> 12) & 7
+    d = 1 if pp < 4 else 2 ** (pp - 3)
+    _clk["apb1t"] = _clk["apb2t"] = hclk // d * (1 if d == 1 else 2)
+    _set_freq("nvic", hclk)
+    for name in ("usart1", "usart2"):
+        _set_freq(name, hclk // d)
+    for t in _G0_TIMERS:
+        _set_freq("timer%d" % t, _clk["apb1t"])
+
+
+# M5 (40.4): STM32G4 (RM0440 7.4). Như L4 nhưng không có MSI: SWS 1 = HSI16, 2 = HSE (thạch anh 24 MHz trên
+# NUCLEO-G4), 3 = PLL; PLL = nguồn / (M+1, bit 4..7) × N / R.
+def _clock_sync_g4():
+    cfgr = _sb.ReadDoubleWord(0x40021008)
+    pll = _sb.ReadDoubleWord(0x4002100C)
+    key = (cfgr & 0x3FFF, pll)
+    if key == _clk["key"]:
+        return
+    _clk["key"] = key
+    sws = (cfgr >> 2) & 3
+    if sws == 3:
+        src = 24000000 if pll & 3 == 3 else 16000000
+        m_ = ((pll >> 4) & 0xF) + 1
+        n_ = (pll >> 8) & 0x7F
+        r_ = (((pll >> 25) & 3) + 1) * 2
+        sysclk = src // m_ * n_ // r_
+    elif sws == 2:
+        sysclk = 24000000
+    else:
+        sysclk = 16000000
+    hclk = sysclk // _AHB_DIV.get((cfgr >> 4) & 0xF, 1)
+    pp1, pp2 = (cfgr >> 8) & 7, (cfgr >> 11) & 7
+    d1 = 1 if pp1 < 4 else 2 ** (pp1 - 3)
+    d2 = 1 if pp2 < 4 else 2 ** (pp2 - 3)
+    _clk["apb1t"] = hclk // d1 * (1 if d1 == 1 else 2)
+    _clk["apb2t"] = hclk // d2 * (1 if d2 == 1 else 2)
+    _set_freq("nvic", hclk)
+    for t in _L4_APB1_TIMERS:
+        _set_freq("timer%d" % t, _clk["apb1t"])
+    for t in _L4_APB2_TIMERS:
+        _set_freq("timer%d" % t, _clk["apb2t"])
+
+
 def _clock_sync():
+    if _cfg.get("fam") == "g4":
+        return _clock_sync_g4()
     if _cfg.get("fam") == "l4":
         return _clock_sync_l4()
+    if _cfg.get("fam") == "g0":
+        return _clock_sync_g0()
     if _cfg.get("fam") == "f1":
         return _clock_sync_f1()
     pll = _sb.ReadDoubleWord(0x40023804)

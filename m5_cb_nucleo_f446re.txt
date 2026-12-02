@@ -1,0 +1,18 @@
+CC=C:\msys64\ucrt64\bin\gcc.exe
+CXX=C:\msys64\ucrt64\bin\g++.exe
+[PASS] unit tests/test_stm32.c: 122 checks, 0 failures
+[PASS] nucleo_f446re: TIM6 build duoc
+[PASS] nucleo_f446re/01_blink_button_hal.c build (khong warning)
+[PASS] nucleo_f446re/01_blink_button_hal.c chay (khong WARN)
+[PASS] nucleo_f446re/02_exti_adc_pwm.c build (khong warning)
+[PASS] nucleo_f446re/02_exti_adc_pwm.c chay (khong WARN)
+[PASS] nucleo_f446re/03_registers_systick.c build (khong warning)
+[PASS] nucleo_f446re/03_registers_systick.c chay (khong WARN)
+[PASS] nucleo_f446re/04_timer_i2c_thermo.c build (khong warning)
+[PASS] nucleo_f446re/04_timer_i2c_thermo.c chay (khong WARN)
+[PASS] nucleo_f446re/05_lcd_dht_sr04.c build (khong warning)
+[PASS] nucleo_f446re/05_lcd_dht_sr04.c chay (khong WARN)
+[PASS] nucleo_f446re/06_servo_rgb.c build (khong warning)
+[PASS] nucleo_f446re/06_servo_rgb.c chay (khong WARN)
+
+14/14 passed

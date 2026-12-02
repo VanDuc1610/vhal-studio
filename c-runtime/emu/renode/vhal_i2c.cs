@@ -1749,4 +1749,152 @@ namespace Antmicro.Renode.Peripherals.Sensors
         private readonly StringBuilder events = new StringBuilder();
         private int ptr, widx;
     }
+    // M5 (PROJECT_SPEC 40.4): EXTI của STM32G0 (RM0444 13.5). Platform stm32g0.repl của Renode dùng model EXTI F4
+    // (thanh ghi khác G0). Model này: RTSR1 0x00, FTSR1 0x04, SWIER1 0x08, RPR1 0x0C, FPR1 0x10 (ghi 1 để xóa),
+    // EXTICR1..4 0x60..0x6C (8 bit/đường = cổng), IMR1 0x80, EMR1 0x84. Đầu vào GPIO: cổng k chân n -> số 16*k + n.
+    // Đầu ra: IRQ01 / IRQ23 / IRQ415 -> NVIC 5 / 6 / 7.
+    public class VhalG0EXTI : IDoubleWordPeripheral, IGPIOReceiver
+    {
+        public VhalG0EXTI(IMachine machine)
+        {
+            IRQ01 = new GPIO(); IRQ23 = new GPIO(); IRQ415 = new GPIO();
+            Reset();
+        }
+
+        public GPIO IRQ01 { get; private set; }
+        public GPIO IRQ23 { get; private set; }
+        public GPIO IRQ415 { get; private set; }
+
+        public void Reset()
+        {
+            rtsr = ftsr = rpr = fpr = emr = 0;
+            imr = 0xFFF80000u;
+            Array.Clear(cr, 0, cr.Length);
+            Array.Clear(level, 0, level.Length);
+            Update();
+        }
+
+        public void OnGPIO(int number, bool value)
+        {
+            if (number < 0 || number >= level.Length) return;
+            bool old = level[number];
+            level[number] = value;
+            int port = number / 16, line = number % 16;
+            if (old == value || Sel(line) != port) return;
+            uint bit = 1u << line;
+            if (value && (rtsr & bit) != 0) rpr |= bit;
+            if (!value && (ftsr & bit) != 0) fpr |= bit;
+            Update();
+        }
+
+        int Sel(int line) { return (int)((cr[line / 4] >> (8 * (line % 4))) & 0xFF); }
+
+        public uint ReadDoubleWord(long offset)
+        {
+            switch (offset)
+            {
+                case 0x00: return rtsr;
+                case 0x04: return ftsr;
+                case 0x08: return 0;
+                case 0x0C: return rpr;
+                case 0x10: return fpr;
+                case 0x80: return imr;
+                case 0x84: return emr;
+            }
+            if (offset >= 0x60 && offset <= 0x6C) return cr[(offset - 0x60) >> 2];
+            return 0;
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            switch (offset)
+            {
+                case 0x00: rtsr = value; break;
+                case 0x04: ftsr = value; break;
+                case 0x08: rpr |= value & 0xFFFF; break;        // SWIER: đặt cờ chờ (như cạnh lên)
+                case 0x0C: rpr &= ~value; break;
+                case 0x10: fpr &= ~value; break;
+                case 0x80: imr = value; break;
+                case 0x84: emr = value; break;
+                default:
+                    if (offset >= 0x60 && offset <= 0x6C) cr[(offset - 0x60) >> 2] = value;
+                    break;
+            }
+            Update();
+        }
+
+        void Update()
+        {
+            uint p = (rpr | fpr) & imr;
+            IRQ01.Set((p & 0x0003u) != 0);
+            IRQ23.Set((p & 0x000Cu) != 0);
+            IRQ415.Set((p & 0xFFF0u) != 0);
+        }
+
+        private uint rtsr, ftsr, rpr, fpr, imr, emr;
+        private readonly uint[] cr = new uint[4];
+        private readonly bool[] level = new bool[16 * 6];
+    }
+    // M5 (PROJECT_SPEC 40.4): ADC của STM32G0 (RM0444 15.12). Model STM32G0_ADC của Renode hiểu CHSELR là mặt nạ bit,
+    // trong khi HAL G0 dùng chế độ sequencer (CFGR1.CHSELRMOD = 1, CHSELR = SQ1..SQ8 4 bit, 0xF = hết) -> đọc nhầm
+    // kênh. Model này: ISR 0x00 (ghi 1 để xóa: ADRDY, EOC, EOS, EOCAL, CCRDY), CR 0x08 (ADEN -> ADRDY, ADCAL tự xóa
+    // + EOCAL, ADSTART -> chuyển đổi kênh thứ nhất của chuỗi), CFGR1 0x0C, CHSELR 0x28 (ghi -> CCRDY), DR 0x40.
+    public class VhalG0ADC : IDoubleWordPeripheral
+    {
+        public VhalG0ADC(IMachine machine) { Reset(); }
+
+        public void Reset() { regs = new uint[0x100]; values = new int[19]; }
+
+        public void SetChannel(int channel, int value)
+        {
+            if (channel >= 0 && channel < values.Length) values[channel] = Math.Max(0, Math.Min(4095, value));
+        }
+
+        public uint ReadDoubleWord(long offset)
+        {
+            int i = (int)(offset >> 2) & 0xFF;
+            if (offset == 0x40)
+            {
+                regs[0] &= ~0x4u;                         // đọc DR xóa EOC
+                return regs[0x10];
+            }
+            return regs[i];
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            int i = (int)(offset >> 2) & 0xFF;
+            if (offset == 0x00) { regs[0] &= ~value; return; }          // ISR: ghi 1 để xóa
+            if (offset == 0x08)
+            {
+                uint cr = value;
+                if ((cr & 0x80000000u) != 0) { cr &= ~0x80000000u; regs[0] |= 0x800u; }   // ADCAL xong ngay -> EOCAL
+                if ((cr & 0x2u) != 0) { cr &= ~0x3u; regs[0] &= ~0x1u; }                  // ADDIS
+                else if ((cr & 0x1u) != 0) regs[0] |= 0x1u;                                // ADEN -> ADRDY
+                if ((cr & 0x10u) != 0) cr &= ~0x14u;                                       // ADSTP
+                if ((cr & 0x4u) != 0) { Convert(); cr &= ~0x4u; }                          // ADSTART: một lần
+                regs[2] = cr;
+                return;
+            }
+            regs[i] = value;
+            if (offset == 0x28) regs[0] |= 0x2000u;                     // CHSELR -> CCRDY
+        }
+
+        private void Convert()
+        {
+            uint chsel = regs[0x0A];
+            int ch;
+            if ((regs[3] & 0x200000u) != 0) ch = (int)(chsel & 0xF);       // sequencer: SQ1
+            else
+            {
+                ch = 0;
+                while (ch < 19 && (chsel & (1u << ch)) == 0) ch++;          // mặt nạ bit: kênh thấp nhất
+            }
+            regs[0x10] = (uint)(ch < values.Length ? values[ch] : 0);
+            regs[0] |= 0xCu;                                                // EOC + EOS
+        }
+
+        private uint[] regs;
+        private int[] values;
+    }
 }

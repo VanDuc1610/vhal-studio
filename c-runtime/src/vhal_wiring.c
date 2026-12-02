@@ -8,7 +8,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(VHAL_BOARD_NUCLEO_F446RE) || defined(VHAL_BOARD_NUCLEO_F411RE) || defined(VHAL_BOARD_NUCLEO_L476RG) || defined(VHAL_BOARD_NUCLEO_F401RE)
+#if defined(VHAL_BOARD_NUCLEO_G071RB)       /* M5 (40.2): header Arduino của NUCLEO-G071RB, B1 kích thấp */
+#  define VHAL_WIRING_DEFAULT "v=1;led=5,6,7,16,39,9,8,30;btn=45L,10,19,21;adc=0,1;buz=20;seg=4,17;i2c=1:24,25;oled=60;lm75=72;lcd=39;dht=42:22;servo=11;sr04=29,31;rgb=40,41,15:0"
+#elif defined(VHAL_BOARD_NUCLEO_G431RB) || defined(VHAL_BOARD_NUCLEO_G474RE)   /* B1 kích cao, Serial = LPUART1 */
+#  define VHAL_WIRING_DEFAULT "v=1;led=5,6,7,22,39,9,8,26;btn=45H,10,19,21;adc=0,1;buz=20;seg=4,16;i2c=1:24,25;oled=60;lm75=72;lcd=39;dht=42:22;servo=11;sr04=28,29;rgb=40,41,15:0;ser=6"
+#elif defined(VHAL_BOARD_NUCLEO_F446RE) || defined(VHAL_BOARD_NUCLEO_F411RE) || defined(VHAL_BOARD_NUCLEO_L476RG) || defined(VHAL_BOARD_NUCLEO_F401RE)
 #  define VHAL_WIRING_DEFAULT "v=1;led=5,6,7,22,39,9,8,26;btn=45L,10,19,21;adc=0,1;buz=20;seg=4,16;i2c=1:24,25;oled=60;lm75=72;lcd=39;dht=42:22;servo=11;sr04=28,29;rgb=40,41,15:0"
 #elif defined(VHAL_BOARD_STM32F407G_DISC1)  /* M1 (36.2): 4 LED PD12..15, nút PA0 kích cao */
 #  define VHAL_WIRING_DEFAULT "v=1;led=60,61,62,63;btn=0H;adc=33,34;buz=38;seg=71,72;i2c=1:24,25;oled=60;lm75=72;lcd=39;dht=73:22;servo=20;sr04=74,75;rgb=16,17,77:0"

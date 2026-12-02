@@ -19,6 +19,11 @@ L476_ADC = {"PC0": 1, "PC1": 2, "PC2": 3, "PC3": 4, "PA0": 5, "PA1": 6, "PA4": 9
             "PA7": 12, "PC4": 13, "PC5": 14, "PB0": 15, "PB1": 16}
 # ADC12_INn của STM32F103 (F5, khớp boards/gen_pins.py F103_ADC)
 F103_ADC = {"PA0": 0, "PA1": 1, "PA2": 2, "PA3": 3, "PA4": 4, "PA5": 5, "PA6": 6, "PA7": 7, "PB0": 8, "PB1": 9}
+# M5 (40.2): STM32G071 ADC1_INn (DS12232) và STM32G431/G474 ADC1_INn (DS12589), khớp boards/gen_pins.py
+G0_ADC = {"PA0": 0, "PA1": 1, "PA2": 2, "PA3": 3, "PA4": 4, "PA5": 5, "PA6": 6, "PA7": 7, "PB0": 8, "PB1": 9,
+          "PB2": 10, "PB10": 11, "PB11": 15, "PB12": 16, "PC4": 17, "PC5": 18}
+G4_ADC = {"PA0": 1, "PA1": 2, "PA2": 3, "PA3": 4, "PB14": 5, "PC0": 6, "PC1": 7, "PC2": 8, "PC3": 9, "PF0": 10,
+          "PB12": 11, "PB1": 12, "PB11": 14, "PB0": 15}
 ESP32_ADC1 = {36: 0, 37: 1, 38: 2, 39: 3, 32: 4, 33: 5, 34: 6, 35: 7}
 # M2 (37.2): ADC1 theo chip - GPIO -> kênh
 CHIP_ADC1 = {"esp32": ESP32_ADC1, "esp32s3": {g: g - 1 for g in range(1, 11)}, "esp32c3": {g: g for g in range(0, 5)}}
