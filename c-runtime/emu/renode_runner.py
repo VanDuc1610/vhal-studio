@@ -35,7 +35,8 @@ DEBUG = bool(os.environ.get("VHAL_RENODE_DEBUG"))
 
 
 FAMILY = {"nucleo_f446re": "f4", "nucleo_f411re": "f4", "nucleo_l476rg": "l4", "bluepill_f103": "f1",
-          "nucleo_f401re": "f4", "stm32f407g_disc1": "f4"}   # M1 (36.3)
+          "nucleo_f401re": "f4", "stm32f407g_disc1": "f4",   # M1 (36.3)
+          "nucleo_g071rb": "g0"}                             # M5 (40.4)
 
 
 def board_info(board, wiring_path=None):
@@ -43,7 +44,7 @@ def board_info(board, wiring_path=None):
     w = wiring.load(board, wiring_path)
     leds = [wiring.stm32(p) for p in w["leds"]]
     btns = [(*wiring.stm32(b["pin"]), bool(b["active_low"])) for b in w["buttons"]]
-    amap = {"l4": wiring.L476_ADC, "f1": wiring.F103_ADC}.get(FAMILY[board], wiring.STM32_ADC)
+    amap = ADC_MAP.get(FAMILY[board], wiring.STM32_ADC)
     adc = [amap[p] for p in w["adc"]]
     return w, leds, btns, adc
 
@@ -59,7 +60,11 @@ TIMERS = {
            "TIM17": (0x40014800, 1)},
     # F5: STM32F103 (RM0008), khớp renode/bluepill_f103.repl
     "f1": {"TIM1": (0x40012C00, 1), "TIM2": (0x40000000, 0), "TIM3": (0x40000400, 0), "TIM4": (0x40000800, 0)},
+    # M5: STM32G071 (RM0444), mọi timer trên APB - khớp renode/nucleo_g071rb.repl
+    "g0": {"TIM1": (0x40012C00, 0), "TIM2": (0x40000000, 0), "TIM3": (0x40000400, 0), "TIM14": (0x40002000, 0),
+           "TIM15": (0x40014000, 0), "TIM16": (0x40014400, 0), "TIM17": (0x40014800, 0)},
 }
+ADC_MAP = {"l4": wiring.L476_ADC, "f1": wiring.F103_ADC, "g0": wiring.G0_ADC, "g4": wiring.G4_ADC}
 I2C_DEFAULT = {"oled": 60, "lm75": 72, "lcd1602": 39}
 
 
@@ -68,6 +73,13 @@ def afmap_l4():
     sys.path.insert(0, str(tools.CRUNTIME / "boards"))
     import gen_pins
     return {(p[1], int(p[2:]), af): (f"TIM{t}", c) for (p, t, c, af) in gen_pins.L476_TIM}
+
+
+def afmap_g0():
+    """{(cổng, chân, AF): (timer, kênh)} của STM32G071 từ boards/gen_pins.py (G0_TIM)."""
+    sys.path.insert(0, str(tools.CRUNTIME / "boards"))
+    import gen_pins
+    return {(p[1], int(p[2:]), af): (f"TIM{t}", c) for (p, t, c, af) in gen_pins.G0_TIM}
 
 
 def afmap_f1():
@@ -327,8 +339,8 @@ def prepare(m, board, work):
     fam = FAMILY[board]
     timers = ", ".join(f"'{k}': ({b:#x}, {hi})" for k, (b, hi) in TIMERS[fam].items())
     afmap = "None"
-    if fam in ("l4", "f1"):
-        am = afmap_l4() if fam == "l4" else afmap_f1()
+    if fam in ("l4", "f1", "g0"):
+        am = {"l4": afmap_l4, "f1": afmap_f1, "g0": afmap_g0}[fam]()
         afmap = "{" + ", ".join(f"('{p}', {n}, {af}): ('{t}', {c})" for (p, n, af), (t, c) in am.items()) + "}"
     uart0 = "usart1" if fam == "f1" else "usart2"      # Serial mặc định: Blue Pill USART1, Nucleo USART2 (VCP)
     out = m.cmd(f"python \"vhal_setup('{uart0}', {{{timers}}}, '{fam}', {afmap})\"")
@@ -384,7 +396,7 @@ class Runner:
         self.enc_edges = []
         self.enc_t = [0.0] * len(self.encs)
         # P1 (31.3): joystick = 2 kênh ADC1 thật trên chân x/y + SW là chân vào (nhấn = 0)
-        amap = {"l4": wiring.L476_ADC, "f1": wiring.F103_ADC}.get(FAMILY[board], wiring.STM32_ADC)
+        amap = ADC_MAP.get(FAMILY[board], wiring.STM32_ADC)
         self.joys = [(amap[j["x"]], amap[j["y"]], wiring.stm32(j["sw"]) if j.get("sw") else None)
                      for j in (self.wiring.get("joysticks") or []) if j]
         self.kp_mask = 0
@@ -449,6 +461,8 @@ class Runner:
         m = self.mon
         if FAMILY[self.board] == "l4":          # STM32L5_ADC của Renode: điện áp µV, Vref ảo 4,095 V
             m.cmd(f"sysbus.adc1 SetVoltage {v * 1000} {channel}")    # 1 mV = 1 LSB (xem .repl)
+        elif FAMILY[self.board] == "g0":        # M5: STM32G0_ADC của Renode: µV, Vref ảo 4,095 V trong .repl
+            m.cmd(f"sysbus.adc1 SetVoltage {v * 1000} {channel}")
         elif FAMILY[self.board] == "f1":        # F5: VhalF1ADC (vhal_i2c.cs)
             m.cmd(f"sysbus.adc1 SetChannel {channel} {v}")
         else:

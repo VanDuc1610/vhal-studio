@@ -1,0 +1,162 @@
+// nucleo_g071rb: STM32G071RB (Cortex-M0+, 128 KB flash, 36 KB SRAM), giai đoạn M5 (PROJECT_SPEC 40.4).
+// Ghép từ platforms/cpus/stm32g0.repl của Renode 1.17, sửa những chỗ không khớp G0:
+//   - EXTI: model F4 của platform sai thanh ghi -> Sensors.VhalG0EXTI (vhal_i2c.cs);
+//   - RCC: script của platform không giữ PLLCFGR/HSIDIV -> RCC giữ nguyên giá trị đã ghi, cờ RDY = bit ON;
+//   - PWR, FLASH (ACR): ArrayMemory (HAL chỉ đọc lại giá trị đã ghi).
+// Tần số SysTick/timer do vhal_renode.py đặt lại theo RCC (_clock_sync_g0); giá trị dưới đây là lúc reset (HSI16).
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m0+"
+    nvic: nvic
+
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    priorityMask: 0xF0
+    systickFrequency: 16000000
+    IRQ -> cpu@0
+
+flash: Memory.MappedMemory @ sysbus 0x08000000
+    size: 0x20000
+
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x9000
+
+// Vùng hệ thống (UID, giá trị hiệu chuẩn) - HAL chỉ đọc
+sysmem: Memory.MappedMemory @ sysbus 0x1FFF0000
+    size: 0x8000
+
+rcc: Python.PythonPeripheral @ sysbus 0x40021000
+    size: 0x400
+    initable: true
+    script: '''
+if request.IsInit:
+    regs = {0x00: 0x00000500, 0x0C: 0x00001000, 0x60: 0x0C000000}
+elif request.IsWrite:
+    regs[int(request.Offset)] = int(request.Value)
+elif request.IsRead:
+    o = int(request.Offset)
+    v = regs.get(o, 0)
+    if o == 0x00:
+        rdy = (((v >> 8) & 1) << 10) | (((v >> 16) & 1) << 17) | (((v >> 24) & 1) << 25)
+        v = (v & ~0x02020400) | rdy
+    elif o == 0x08:
+        v = (v & ~0x38) | ((v & 7) << 3)
+    elif o in (0x5C, 0x60):
+        v = (v & ~2) | ((v & 1) << 1)
+    request.Value = v
+'''
+
+pwr: Memory.ArrayMemory @ sysbus 0x40007000
+    size: 0x400
+
+flash_regs: Memory.ArrayMemory @ sysbus 0x40022000
+    size: 0x400
+
+exti: Sensors.VhalG0EXTI @ sysbus <0x40021800, +0x400>
+    IRQ01 -> nvic@5
+    IRQ23 -> nvic@6
+    IRQ415 -> nvic@7
+
+usart1: UART.STM32F7_USART @ sysbus 0x40013800
+    frequency: 16000000
+    IRQ -> nvic@27
+
+usart2: UART.STM32F7_USART @ sysbus 0x40004400
+    frequency: 16000000
+    IRQ -> nvic@28
+
+gpioPortA: GPIOPort.STM32_GPIOPort @ sysbus <0x50000000, +0x400>
+    modeResetValue: 0xEBFFFFFF
+    pullUpPullDownResetValue: 0x24000000
+    numberOfAFs: 8
+    [0-15] -> exti@[0-15]
+
+gpioPortB: GPIOPort.STM32_GPIOPort @ sysbus <0x50000400, +0x400>
+    modeResetValue: 0xFFFFFFFF
+    numberOfAFs: 8
+    [0-15] -> exti@[16-31]
+
+gpioPortC: GPIOPort.STM32_GPIOPort @ sysbus <0x50000800, +0x400>
+    modeResetValue: 0xFFFFFFFF
+    numberOfAFs: 8
+    [0-15] -> exti@[32-47]
+
+gpioPortD: GPIOPort.STM32_GPIOPort @ sysbus <0x50000C00, +0x400>
+    modeResetValue: 0xFFFFFFFF
+    numberOfAFs: 8
+    [0-15] -> exti@[48-63]
+
+gpioPortF: GPIOPort.STM32_GPIOPort @ sysbus <0x50001400, +0x400>
+    modeResetValue: 0xFFFFFFFF
+    numberOfAFs: 8
+    [0-15] -> exti@[80-95]
+
+i2c1: I2C.STM32F7_I2C @ sysbus 0x40005400
+
+i2c2: I2C.STM32F7_I2C @ sysbus 0x40005800
+
+timer1: Timers.STM32_Timer @ sysbus 0x40012C00
+    frequency: 16000000
+    initialLimit: 0xFFFF
+    -> nvic@13
+
+timer2: Timers.STM32_Timer @ sysbus 0x40000000
+    frequency: 16000000
+    initialLimit: 0xFFFFFFFF
+    -> nvic@15
+
+timer3: Timers.STM32_Timer @ sysbus 0x40000400
+    frequency: 16000000
+    initialLimit: 0xFFFF
+    -> nvic@16
+
+timer6: Timers.STM32_Timer @ sysbus 0x40001000
+    frequency: 16000000
+    initialLimit: 0xFFFF
+    -> nvic@17
+
+timer7: Timers.STM32_Timer @ sysbus 0x40001400
+    frequency: 16000000
+    initialLimit: 0xFFFF
+    -> nvic@18
+
+timer14: Timers.STM32_Timer @ sysbus 0x40002000
+    frequency: 16000000
+    initialLimit: 0xFFFF
+    -> nvic@19
+
+timer15: Timers.STM32_Timer @ sysbus 0x40014000
+    frequency: 16000000
+    initialLimit: 0xFFFF
+    -> nvic@20
+
+timer16: Timers.STM32_Timer @ sysbus 0x40014400
+    frequency: 16000000
+    initialLimit: 0xFFFF
+    -> nvic@21
+
+timer17: Timers.STM32_Timer @ sysbus 0x40014800
+    frequency: 16000000
+    initialLimit: 0xFFFF
+    -> nvic@22
+
+dma1: DMA.STM32G0DMA @ sysbus 0x40020000
+    numberOfChannels: 7
+    0 -> nvic@9
+
+adc1: Analog.STM32G0_ADC @ sysbus 0x40012400
+    referenceVoltage: 4.095   // Vref ảo: 1 mV = 1 LSB (renode_runner.adc_set, như L476)
+    externalEventFrequency: 1000
+    -> nvic@12
+
+iwdg: Timers.STM32_IndependentWatchdog @ sysbus 0x40003000
+    frequency: 32000
+
+sysbus:
+    init:
+        Tag <0x40002C00, 0x40002FFF> "WWDG"
+        Tag <0x40005C00, 0x40005FFF> "UCPD"
+        Tag <0x40007400, 0x400077FF> "DAC"
+        Tag <0x40007800, 0x40007BFF> "CEC"
+        Tag <0x40010000, 0x400103FF> "SYSCFG"
+        Tag <0x40015800, 0x40015BFF> "DBG"
+        Tag <0x40023000, 0x400233FF> "CRC"

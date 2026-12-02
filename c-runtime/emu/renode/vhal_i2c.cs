@@ -1749,4 +1749,90 @@ namespace Antmicro.Renode.Peripherals.Sensors
         private readonly StringBuilder events = new StringBuilder();
         private int ptr, widx;
     }
+    // M5 (PROJECT_SPEC 40.4): EXTI của STM32G0 (RM0444 13.5). Platform stm32g0.repl của Renode dùng model EXTI F4
+    // (thanh ghi khác G0). Model này: RTSR1 0x00, FTSR1 0x04, SWIER1 0x08, RPR1 0x0C, FPR1 0x10 (ghi 1 để xóa),
+    // EXTICR1..4 0x60..0x6C (8 bit/đường = cổng), IMR1 0x80, EMR1 0x84. Đầu vào GPIO: cổng k chân n -> số 16*k + n.
+    // Đầu ra: IRQ01 / IRQ23 / IRQ415 -> NVIC 5 / 6 / 7.
+    public class VhalG0EXTI : IDoubleWordPeripheral, IGPIOReceiver
+    {
+        public VhalG0EXTI(IMachine machine)
+        {
+            IRQ01 = new GPIO(); IRQ23 = new GPIO(); IRQ415 = new GPIO();
+            Reset();
+        }
+
+        public GPIO IRQ01 { get; private set; }
+        public GPIO IRQ23 { get; private set; }
+        public GPIO IRQ415 { get; private set; }
+
+        public void Reset()
+        {
+            rtsr = ftsr = rpr = fpr = emr = 0;
+            imr = 0xFFF80000u;
+            Array.Clear(cr, 0, cr.Length);
+            Array.Clear(level, 0, level.Length);
+            Update();
+        }
+
+        public void OnGPIO(int number, bool value)
+        {
+            if (number < 0 || number >= level.Length) return;
+            bool old = level[number];
+            level[number] = value;
+            int port = number / 16, line = number % 16;
+            if (old == value || Sel(line) != port) return;
+            uint bit = 1u << line;
+            if (value && (rtsr & bit) != 0) rpr |= bit;
+            if (!value && (ftsr & bit) != 0) fpr |= bit;
+            Update();
+        }
+
+        int Sel(int line) { return (int)((cr[line / 4] >> (8 * (line % 4))) & 0xFF); }
+
+        public uint ReadDoubleWord(long offset)
+        {
+            switch (offset)
+            {
+                case 0x00: return rtsr;
+                case 0x04: return ftsr;
+                case 0x08: return 0;
+                case 0x0C: return rpr;
+                case 0x10: return fpr;
+                case 0x80: return imr;
+                case 0x84: return emr;
+            }
+            if (offset >= 0x60 && offset <= 0x6C) return cr[(offset - 0x60) >> 2];
+            return 0;
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            switch (offset)
+            {
+                case 0x00: rtsr = value; break;
+                case 0x04: ftsr = value; break;
+                case 0x08: rpr |= value & 0xFFFF; break;        // SWIER: đặt cờ chờ (như cạnh lên)
+                case 0x0C: rpr &= ~value; break;
+                case 0x10: fpr &= ~value; break;
+                case 0x80: imr = value; break;
+                case 0x84: emr = value; break;
+                default:
+                    if (offset >= 0x60 && offset <= 0x6C) cr[(offset - 0x60) >> 2] = value;
+                    break;
+            }
+            Update();
+        }
+
+        void Update()
+        {
+            uint p = (rpr | fpr) & imr;
+            IRQ01.Set((p & 0x0003u) != 0);
+            IRQ23.Set((p & 0x000Cu) != 0);
+            IRQ415.Set((p & 0xFFF0u) != 0);
+        }
+
+        private uint rtsr, ftsr, rpr, fpr, imr, emr;
+        private readonly uint[] cr = new uint[4];
+        private readonly bool[] level = new bool[16 * 6];
+    }
 }
