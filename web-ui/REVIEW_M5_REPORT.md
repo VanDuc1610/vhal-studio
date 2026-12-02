@@ -77,3 +77,29 @@
 
 1. **`c-runtime/project/config.py` (`clock_tree`):** khi gọi `clock_tree("nucleo_g431rb", {"sysclk_mhz": 180})` (không giải được PLL nguyên), dict trả về thiếu khóa `"chip": "g4"` và `"reset_mhz": 16` (các trường hợp hợp lệ đều có). Phía `web-ui/config.js` đã phòng vệ bằng cách đọc `prof.family` trước nên không ảnh hưởng hiển thị, nhưng nên thống nhất trả `"chip"` ở cả nhánh lỗi.
 2. **`c-runtime/boards/boards.json`:** 3 board M5 hiện không đặt khóa `clock` cấp board (giá trị `null`); `clock_tree()` vẫn trả `reset_mhz: 16` nên UI hoạt động bình thường.
+
+---
+
+## 5. Vòng sửa R1 (theo `coordination/M5_FAILS_GEMINI_R1.md`)
+
+### Nguyên nhân gốc
+1. **M5-3 (`#btn-cfg-add-default-uart` không xuất hiện trên `nucleo_g474re` + `01_blink`):**
+   - Trong `web-ui/config.js` (`_renderPeriphView`), nút `#btn-cfg-add-default-uart` (`+ Bật LPUART1 (115200 baud)`) chỉ hiện khi `!periphMap.has(defaultUart)`.
+   - Khi test chọn board `nucleo_g474re` qua `#board-select`, UI tự nạp ví dụ `01_blink.c`, mà ví dụ này đã gọi `MX_LPUART1_UART_Init()`, nên `config_report` trả sẵn `LPUART1` trong `nodeRep.periph` → thẻ `LPUART1` đã hiển thị từ code và nút thêm mặc định không hiện (đúng hành vi UI).
+   - Ngoài ra, phát hiện thêm nguy cơ race condition nhỏ trong `VhalConfigController.clearForNewProject()` chưa hủy `checkTimer` và chưa tăng `checkSeq` khi chuyển sang dự án trắng mới.
+2. **M5-6 (`formatPinFunction(PA12)` trả `can · [OBJECT OBJECT]`):**
+   - Chữ ký thật của hàm `ProjectStore.formatPinFunction` (`web-ui/projectStore.js:2089`) là `formatPinFunction(nodeId, pinName, partSlot = null, preferredKind = null)`. Toàn bộ caller trong UI (`app.js`, `scene3d.js`, `wiring.js`, `workbench2d.js`) đều truyền đúng thứ tự tham số và trả đúng `PA12 · FDCAN1 TX` (đã kiểm tra đơn vị trên toàn bộ 23 board × mọi chân trong `boards.json`: 0 lỗi).
+   - Lỗi xuất phát từ dòng 676 của `web-ui/tests/test_m5_boards.py` gọi nhầm tham số `st.formatPinFunction('PA12', st.profile, 'can')` (truyền object `st.profile` vào `pinName` và `'can'` vào `partSlot`).
+
+### Thay đổi đã thực hiện (chỉ trong `web-ui/`)
+1. **`web-ui/config.js`:**
+   - Bổ sung `clearTimeout(this.checkTimer); this.checkSeq += 1;` trong `clearForNewProject()` để tránh phản hồi `/api/project/config` đang bay từ board/ví dụ trước ghi đè trạng thái dự án trắng mới.
+2. **`web-ui/tests/test_m5_boards.py`:**
+   - **M5-3:** giữ kiểm tra Serial mặc định (`USART2` trên G071, `LPUART1` trên G431/G474) ở Inspector & bảng Đấu dây; kiểm tra thẻ `LPUART1` nhận từ code trên `01_blink.c`; sau đó tạo dự án trắng mới (`#btn-open-menu` → `#btn-project-new` → `placeBoard('nucleo_g474re')`, starter chưa có UART) → mở H2 Ngoại vi kiểm tra nút `#btn-cfg-add-default-uart` (`+ Bật LPUART1`), bấm bật và xác nhận tạo `pinout.json` với `periph.LPUART1.baud === 115200` + thẻ `.config-card[data-periph-name="LPUART1"][data-periph-kind="uart"]`.
+   - **M5-6:** sửa lời gọi thành đúng chữ ký `st.formatPinFunction('main', 'PA12', null, 'can')`, bổ sung kiểm tra lời gọi mặc định của tooltip 3D/2D `st.formatPinFunction('main', 'PA12')` (`"PA12 · FDCAN1 TX"`) và `st.formatPinFunction('main', 'PA11', null, 'can')` (`"PA11 · FDCAN1 RX"`).
+
+### Kiểm tra sau R1
+- `node --check web-ui/config.js web-ui/projectStore.js web-ui/wiring.js web-ui/app.js web-ui/board.js web-ui/scene3d.js web-ui/partinfo.js`: **ĐẠT (0 lỗi)**.
+- `bridge\.venv\Scripts\python.exe -m py_compile web-ui/tests/test_m5_boards.py`: **ĐẠT**.
+- Test đơn vị Node trên `web-ui/projectStore.js` với `c-runtime/boards/boards.json` (23 board, mọi chân, mọi `preferredKind`): `PA12` → `PA12 · FDCAN1 TX`, `PA11` → `PA11 · FDCAN1 RX`, `PA2` G474 → `PA2 · LPUART1 TX`, `PA2` G071 → `PA2 · USART2 TX`, 0 chuỗi `object`, `can_xcvr` auto-wire → `PA12`/`PA11`.
+- `web-ui/tests/test_m5_boards.py` (test CDP Chrome dài): **chưa chạy — cần Claude chạy lại** theo quy tắc `AGENTS.md` mục 5.

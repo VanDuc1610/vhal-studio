@@ -434,7 +434,8 @@ int main(void) {{
                  'UART_HandleTypeDef h,k; h.Instance=USART1; k.Instance=USART2; HAL_UART_Init(&h); HAL_UART_Init(&k);'):
         plan = projects.prepare(board, f'#include "{family}xx_hal.h"\nint main(void) {{ HAL_Init(); {body} while(1) HAL_Delay(1); }}')
         assert plan['wiring']['serial'] == port
-        assert ('ser=2' if port == 'USART2' else 'ser=6') in plan['env']['VHAL_WIRING'].split(';')
+        serial_settings = [s for s in plan['env']['VHAL_WIRING'].split(';') if s.startswith('ser=')]
+        assert serial_settings == ([] if port == 'USART2' else ['ser=6'])
     explicit = projects.prepare(board, files=source(board, code, {'serial': 'USART1'}))
     assert explicit['wiring']['serial'] == 'USART1' and 'ser=1' in explicit['env']['VHAL_WIRING'].split(';')
     with pytest.raises(ValueError, match='serial'):
@@ -467,7 +468,8 @@ int main(void) {{
                     return (e.get('type') == 'config_status' and e.get('node') == 'main'
                             and any(p['name'] == port and p.get('measured')
                                     for p in e['report']['periph']))
-                ws_until(http, ws, measured)
+                if not any(measured(e) for e in events):
+                    ws_until(http, ws, measured)
                 with http.websocket_connect('/ws') as replay:
                     ws_until(http, replay, measured)
         finally:
@@ -730,7 +732,8 @@ def test_real_firmware_can_wires_http409_before_build(monkeypatch, endpoint):
     monkeypatch.setattr(backend, 'build', forbidden)
     monkeypatch.setattr(grade, 'compile_code', forbidden)
     with TestClient(server.create_app(compiler=forbidden, emulator_backend=backend, warm_pool=False)) as http:
-        response = http.post('/api/' + endpoint, json=dict(files=files, board='nucleo_g474re', node='a',
+        request_files = [dict(path=path, content=content) for path, content in files.items()]
+        response = http.post('/api/' + endpoint, json=dict(files=request_files, board='nucleo_g474re', node='a',
                             engine='emulator', lab=LABS[0]))
         assert response.status_code == 409 and response.json()['error'] == EMULATOR_LINK_ERROR
 

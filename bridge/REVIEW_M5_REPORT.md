@@ -60,3 +60,33 @@ Lệnh cuối tự lấy khóa theo từng test: chạy khi khóa chưa có ch�
 - Ngoại lệ so với câu “giữ test cũ”: cần đổi đúng một assertion chuỗi trong `test_emulator.py` vì brief đồng thời yêu cầu bỏ thông báo riêng QEMU. Không xóa hoặc nới hành vi từ chối chấm; các assertion khác giữ nguyên.
 - Nhóm Renode triển khai lab01 × 3 theo brief; chưa thêm lab02/03 Renode vào bộ test bridge này. Native đã có lab01–03 × 3. Giao tiếp TWAI được kiểm ở lớp fake; native interop dùng bxCAN thật trên L476.
 - Chưa xác nhận lỗi runtime/UI bằng chạy thực tế trong lượt này. Các kỳ vọng đã chốt được giữ trong test để Claude kiểm, không sửa thay agent khác. Cây làm việc có thay đổi đồng thời ở `web-ui/`; đó không phải thay đổi của Codex.
+
+## R1 — sửa lỗi test theo phản hồi Claude (03/12/2026)
+
+Căn cứ: `.agent_tmp/prompt_m5_codex_r1.md` và `coordination/M5_FAILS_CODEX_R1.md`.
+
+### Tệp đã sửa và hành vi
+
+- `bridge/tests/test_phase_m5.py`:
+  - Console mặc định USART2: kiểm không có phần tử `ser=…` trong `VHAL_WIRING`, vì shim dùng USART2 khi vắng cấu hình này. LPUART1 vẫn bắt buộc đúng `ser=6`; kiểm explicit USART1 và serial không hợp lệ giữ nguyên.
+  - Trước khi chờ `config_status` measured mới, kiểm các tin đã lưu trong `events` khi chờ ready/echo. Nếu chưa có thì vẫn chờ WS trực tiếp. Giữ nguyên kiểm HTTP measured và WS replay trên kết nối mới, không bỏ kiểm phát tin.
+  - Khi gọi `/api/run` hoặc `/api/grade` trong test firmware thật có dây CAN, chuyển dict dự án thành danh sách `{path, content}` đúng schema request. Giữ dict cho `projects.system()` và các caller khác của `fdcan_project()`. Giữ kiểm HTTP 409 và chặn build/compile bằng monkeypatch.
+- `bridge/REVIEW_M5_REPORT.md`: bổ sung mục R1 này.
+
+### Kiểm tra và bàn giao
+
+- Parse AST của `bridge/tests/test_phase_m5.py` bằng Python ngoài venv với `-B`: đạt, không sinh bytecode.
+- Rà tĩnh `bridge/configuration.py`: khi giá trị measured đổi, `receive()` gọi `_dirty()`; `_publish()` tạo và broadcast `config_status` khi báo cáo đổi. Không thấy thiếu đường phát tin trong mã này; chưa xác nhận bằng chạy thực tế.
+- Không thêm test mới; sửa ba vị trí kỳ vọng/request trong các test hiện có (ba board console và hai endpoint firmware).
+- **Pytest/native/Renode chưa chạy — cần Claude chạy.** Không chạy venv, không chạy lệnh Git, không tải/cài công cụ.
+
+Lệnh đề nghị Claude kiểm lại các ca R1:
+
+```powershell
+bridge\.venv\Scripts\python.exe -m pytest bridge/tests/test_phase_m5.py -k 'console_priority_and_ws_tx_rx or firmware_can_wires_http409_before_build' -q
+```
+
+### Điểm lệch và phần agent khác
+
+- Không lệch brief/hợp đồng; chỉ sửa hai tệp trong `bridge/`, không sửa code vận hành.
+- Không phát hiện thêm lỗi runtime/UI trong lượt rà tĩnh này. Các sửa runtime Claude nêu trong phản hồi R1 không thuộc thay đổi của Codex.

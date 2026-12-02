@@ -405,6 +405,8 @@
     }
 
     clearForNewProject() {
+      clearTimeout(this.checkTimer);
+      this.checkSeq += 1;
       this.lastReport = null;
       this.liveNodeReports.clear();
       this.selectedPin = null;

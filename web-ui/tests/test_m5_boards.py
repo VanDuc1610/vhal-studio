@@ -468,7 +468,26 @@ async def run_suite():
                         f"{bid} Wiring serial default should mention {exp_ser}: {ser_snap['wireOpts']}"
                     )
 
-                # On G474: open H2 Periph -> verify "+ Bật LPUART1 (115200 baud)" and add LPUART1 card
+                # On G474: with 01_blink.c (already configures MX_LPUART1_UART_Init), H2 Periph detects LPUART1 from code
+                await p.js("window.__vhalStudio.openToolPanel('config')")
+                await p.wait_for("Boolean(document.querySelector('button.config-subtab[data-config-tab=\"periph\"]'))", timeout=8.0)
+                await p.click_sel('button.config-subtab[data-config-tab="periph"]')
+                await p.wait_for(
+                    "Boolean(document.querySelector('.config-card[data-periph-name=\"LPUART1\"][data-periph-kind=\"uart\"]'))",
+                    timeout=8.0,
+                )
+                await p.js("window.__vhalStudio.closeToolPanel()")
+
+                # On a fresh blank project with G474 (no UART in starter code yet), H2 Periph shows "+ Bật LPUART1 (115200 baud)"
+                await p.js("window.confirm = () => true;")
+                await p.click_sel("#btn-open-menu")
+                await p.wait_for("document.getElementById('open-menu-dropdown')?.hidden === false", timeout=4.0)
+                await p.click_sel("#btn-project-new")
+                await p.wait_for("window.__vhalStudio.isEmptyTable()", timeout=6.0)
+                await p.js("window.__vhalStudio.placeBoard('nucleo_g474re')")
+                await p.wait_for("window.__vhalStudio.getActiveBoardId() === 'nucleo_g474re'", timeout=10.0)
+                await asyncio.sleep(0.25)
+
                 await p.js("window.__vhalStudio.openToolPanel('config')")
                 await p.wait_for("Boolean(document.querySelector('button.config-subtab[data-config-tab=\"periph\"]'))", timeout=8.0)
                 await p.click_sel('button.config-subtab[data-config-tab="periph"]')
@@ -476,11 +495,14 @@ async def run_suite():
                 btn_txt = await p.js("document.getElementById('btn-cfg-add-default-uart')?.textContent?.trim() || ''")
                 assert "LPUART1" in btn_txt, f"Expected + Bật LPUART1 button on G474, got {btn_txt!r}"
                 await p.click_sel("#btn-cfg-add-default-uart")
-                await asyncio.sleep(0.15)
-                # Confirm create pinout.json modal if opened
-                await p.js("(() => { const b = document.getElementById('btn-pinout-create-yes'); if (b && !document.getElementById('pinout-create-modal')?.hidden) b.click(); })()")
                 await p.wait_for(
-                    "Boolean(document.querySelector('.config-card[data-periph-name=\"LPUART1\"][data-periph-kind=\"uart\"]'))",
+                    "document.getElementById('pinout-create-modal')?.hidden === false || Boolean(document.querySelector('.config-card[data-periph-name=\"LPUART1\"][data-periph-kind=\"uart\"]'))",
+                    timeout=6.0,
+                )
+                if await p.js("document.getElementById('pinout-create-modal')?.hidden === false"):
+                    await p.click_sel("#btn-pinout-create-yes")
+                await p.wait_for(
+                    "Boolean(document.querySelector('.config-card[data-periph-name=\"LPUART1\"][data-periph-kind=\"uart\"]')) && window.__vhalConfig?.pinout?.()?.periph?.LPUART1?.baud === 115200",
                     timeout=8.0,
                 )
                 await p.js("window.__vhalStudio.closeToolPanel()")
@@ -673,7 +695,9 @@ async def run_suite():
                     const afterAutoRx = st.getInstancePinValue(st.getInstance(inst.id), 'rxd') || '';
                     window.__vhalStudio.closeToolPanel();
 
-                    const pinFuncPa12 = st.formatPinFunction('PA12', st.profile, 'can');
+                    const pinFuncPa12 = st.formatPinFunction('main', 'PA12', null, 'can');
+                    const pinFuncPa12Default = st.formatPinFunction('main', 'PA12');
+                    const pinFuncPa11 = st.formatPinFunction('main', 'PA11', null, 'can');
                     st.removeInstance(inst.id);
 
                     window.VhalOpenPartInfo?.('can_xcvr');
@@ -684,7 +708,7 @@ async def run_suite():
                         inspRoles, wireRoles,
                         pa12Opt, pb13Opt, pa15Opt, pa11Opt, wirePa12,
                         afterAutoTx, afterAutoRx,
-                        pinFuncPa12, piText,
+                        pinFuncPa12, pinFuncPa12Default, pinFuncPa11, piText,
                     };
                 })()""")
 
@@ -701,7 +725,9 @@ async def run_suite():
                     f"G474 TXD options must show FDCAN2_TX / FDCAN3_TX: {can_snap}"
                 )
                 assert "FDCAN1_RX" in can_snap["pa11Opt"], f"PA11 RXD option must show FDCAN1_RX: {can_snap}"
-                assert "FDCAN1 TX" in can_snap["pinFuncPa12"], f"formatPinFunction(PA12) wrong: {can_snap['pinFuncPa12']}"
+                assert can_snap["pinFuncPa12"] == "PA12 · FDCAN1 TX", f"formatPinFunction(PA12, can) wrong: {can_snap['pinFuncPa12']}"
+                assert can_snap["pinFuncPa12Default"] == "PA12 · FDCAN1 TX", f"formatPinFunction(PA12) wrong: {can_snap['pinFuncPa12Default']}"
+                assert can_snap["pinFuncPa11"] == "PA11 · FDCAN1 RX", f"formatPinFunction(PA11, can) wrong: {can_snap['pinFuncPa11']}"
                 assert can_snap["afterAutoTx"] == "PA12" and can_snap["afterAutoRx"] == "PA11", (
                     f"can_xcvr auto-wire should pick FDCAN1 PA12/PA11: {can_snap}"
                 )
