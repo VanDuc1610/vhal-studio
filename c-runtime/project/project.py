@@ -293,7 +293,12 @@ def _detect_ioc(kept):
             return "nucleo_l476rg", f"Mcu {mcu} trong {p}"
         if mcu.upper().startswith("STM32F103"):
             return "bluepill_f103", f"Mcu {mcu} trong {p}"
-        return None, f"{p}: MCU {mcu} chưa hỗ trợ (chỉ STM32F446 / STM32F411 / STM32L476 / STM32F103)"
+        for pre, bid in (("STM32G071", "nucleo_g071rb"), ("STM32G431", "nucleo_g431rb"),
+                         ("STM32G474", "nucleo_g474re")):           # M5 (40.3)
+            if mcu.upper().startswith(pre):
+                return bid, f"Mcu {mcu} trong {p}"
+        return None, (f"{p}: MCU {mcu} chưa hỗ trợ (chỉ STM32F446 / STM32F411 / STM32L476 / STM32F103 / "
+                      "STM32G071 / STM32G431 / STM32G474)")
     return False, ""
 
 
@@ -325,6 +330,12 @@ def _content_guess(texts):
     joined = "\n".join(texts)
     if "stm32l4xx" in joined:
         return "nucleo_l476rg", "code dùng HAL STM32L4 (stm32l4xx_hal.h)"
+    if "stm32g0xx" in joined:                                         # M5 (40.3)
+        return "nucleo_g071rb", "code dùng HAL STM32G0 (stm32g0xx_hal.h)"
+    if "stm32g4xx" in joined:
+        if re.search(r"G474|FDCAN[23]\b", joined):
+            return "nucleo_g474re", "code dùng HAL STM32G4 (stm32g4xx_hal.h, có nhắc G474/FDCAN2-3)"
+        return "nucleo_g431rb", "code dùng HAL STM32G4 (stm32g4xx_hal.h); G431 hay G474 không phân biệt được"
     if "stm32f1xx" in joined or re.search(r"\bRCC_PLL_MUL\d+\b", joined):
         return "bluepill_f103", "code dùng HAL STM32F1 (stm32f1xx_hal.h / RCC_PLL_MULx)"
     if re.search(r"\bHAL_Init\s*\(", joined) or "stm32f4xx" in joined:

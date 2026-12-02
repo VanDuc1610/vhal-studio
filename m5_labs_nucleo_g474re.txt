@@ -1,0 +1,23 @@
+CC=C:\msys64\ucrt64\bin\gcc.exe
+CXX=C:\msys64\ucrt64\bin\g++.exe
+[PASS] starter/ khop voi solutions/ (make_starters.py --check)
+[PASS] lab01_blink: scenario hop le
+[PASS] lab01_blink/nucleo_g474re: loi giai dat 10/10 (28.8s)
+[PASS] lab01_blink/nucleo_g474re: loi giai khong WARN
+[PASS] lab01_blink/starter/g4.c [nucleo_g474re]: code mau build duoc
+[PASS] lab02_button: scenario hop le
+[PASS] lab02_button/nucleo_g474re: loi giai dat 10/10 (12.9s)
+[PASS] lab02_button/nucleo_g474re: loi giai khong WARN
+[PASS] lab02_button/starter/g4.c [nucleo_g474re]: code mau build duoc
+[PASS] lab03_adc_pwm: scenario hop le
+[PASS] lab03_adc_pwm/nucleo_g474re: loi giai dat 11/11 (13.8s)
+[PASS] lab03_adc_pwm/nucleo_g474re: loi giai khong WARN
+[PASS] lab03_adc_pwm/starter/g4.c [nucleo_g474re]: code mau build duoc
+[PASS] lab04_uart_cmd: scenario hop le
+[PASS] lab05_thermo_alarm: scenario hop le
+[PASS] lab06_lcd_dht: scenario hop le
+[PASS] lab07_pet_feeder: scenario hop le
+[PASS] lab08_smart_home: scenario hop le
+[PASS] lab09_door_lock: scenario hop le
+
+19/19 passed
