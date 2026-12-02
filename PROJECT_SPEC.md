@@ -4340,3 +4340,12 @@ H2 (mục 29) làm tiếp. Tab "Cấu hình" của H2 là một mục trong "Cô
 
 ### 39.6 Đóng khi
 - Runtime `check_boards` / `check_labs` / `check_project` (`t_m4*`) xanh; bridge pytest xanh; UI `test_m4_boards.py` xanh; `coordination/m4_accept_final.py` đạt; hồi quy toàn bộ không lỗi mới.
+
+### 39.7 Ghi chú khi làm runtime (02/12/2026; làm rõ, không phá tương thích)
+- **I2C:** `wiring.i2c` của RP2 dùng `{"sda","scl", <thiết bị>}` như ESP32 (không có trường `bus`); runtime suy bus từ cặp chân và báo lỗi nếu SDA/SCL khác bus. Kết quả `check_wiring` → `wiring.i2c.bus` = `"I2C0"|"I2C1"`.
+- **PWM:** GP0–GP29 dùng cùng công thức slice `(n>>1)&7` trên cả RP2040 và RP2350A (slice 8–11 của RP2350 chỉ có ở GP32–47, không có trên Pico 2). Tín hiệu H2: `PWMn_A|B`.
+- **Console:** `uart_tx`/`uart_rx` không có trường `port` (như mọi board). USB console không phát `uart_cfg`/`link_*`; Pico không có đèn TX/RX nên `uart_activity` (nếu bridge phát) không ảnh hưởng UI. Pico SDK đổi console bằng `wiring.serial` (`UART0`|`UART1`|`USB`) hoặc `pico_enable_stdio_usb(t 1)` + không bật stdio UART → env `VHAL_RP2_CONSOLE`.
+- **core1:** cảnh báo nằm trong `plan.warnings` (log build) dạng `<file>:<dòng>: … [rp2_core1_unsupported]`; firmware cũng in cảnh báo một lần khi gọi `multicore_launch_core1`.
+- **H2:** `clock_tree` RP2 = `{"mode":"range","fixed":false,"sysclk","reset_mhz","min":{"sysclk"},"max":{"sysclk"},"errors"}` (Hz); `pinout.json → clock = {"sysclk_mhz"}`; Arduino trên Pico mặc định 133 MHz (Pico) / 150 MHz (Pico 2), Pico SDK 125 / 150 MHz. Codegen style `pico_sdk` chèn `vhal_board_init()` đầu `main()`.
+- **Đọc ADC 10 bit (Arduino):** `analogRead` = giá trị 12 bit `>> 2` như arduino-pico (4000 → 1000; AVR ra 999 vì quy đổi qua mV). Kịch bản lab03 nhận cả hai.
+- **Không có trong M4:** `i2c_set_slave_mode` (cảnh báo), thiết bị SPI ảo (ghi bỏ qua, đọc 0), ngắt PWM/UART RX (cảnh báo).
