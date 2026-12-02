@@ -21,7 +21,7 @@
 2. **Không tải gì** (toolchain, SDK, emulator, gói pip/npm mới, model…) khi chưa được chủ dự án đồng ý. Đã đồng ý thì chỉ cài vào `C:\vhal-tools`, đường dẫn ASCII.
 3. **Không đổi cài đặt hệ thống** (nguồn điện, Defender/EDR, registry, biến môi trường hệ thống, dịch vụ).
 4. **Không xóa** dữ liệu ngoài thư mục tạm của chính mình. Không đụng `C:\vhal-tools\esp32-prime` (không tạo lại được).
-5. Đây **không phải git repo**: không `git init`/commit; muốn sao lưu thì chép sang scratchpad/`.agent_tmp`.
+5. **Git** (repo private `github.com/VanDuc1610/vhal-studio`, nhánh `main`): chỉ **Claude** commit/push. Codex/Gemini **không** chạy `git commit`, `push`, `reset`, `checkout`, `stash`, `clean` hay đổi nhánh; chỉ được `git status`/`diff`/`log` để xem.
 6. Không đưa thông tin cá nhân của chủ dự án vào request ra ngoài.
 
 ## 3. Hợp đồng là nguồn sự thật
@@ -64,6 +64,7 @@ Claude cũng không tự chốt những việc này:
 - Đổi UX lớn: bố cục chính, luồng làm việc, phím tắt, mặc định 2D/3D, theme.
 - Thêm phụ thuộc mới (gói pip/npm, thư viện C, tool ngoài) hoặc bất cứ thứ gì phải tải.
 - Đổi thứ tự/phạm vi phase so với `ROADMAP.md`, hoặc bỏ tiêu chí đóng phase.
+- Đổi quyền repo GitHub (public, mời người), xóa nhánh/tag, ghi đè lịch sử (`push --force`).
 - Việc có thể ảnh hưởng ngoài workspace hoặc đến cài đặt máy.
 
 ## 8. Giới hạn thời gian và vòng sửa
@@ -73,12 +74,14 @@ Claude cũng không tự chốt những việc này:
 - Một test/lệnh treo quá **2× thời gian bình thường** → coi là treo: dừng, dọn tiến trình, ghi lại, không chạy lại mù quáng.
 - Hồi quy toàn bộ chỉ chạy khi đóng phase hoặc sau thay đổi lõi (shim, `vhal.c`, emulator runner); ngày thường chạy test liên quan.
 
-## 9. Sao lưu trước khi sửa lớn
+## 9. Sao lưu và commit (git)
 
-Vì không có git:
-- Trước khi **sinh lại** tệp bằng script (`boards.json`, `gen_pins.py`, shim sinh tự động) hoặc sửa > ~30% một tệp, chép bản cũ vào `.agent_tmp/backup/<YYYY-MM-DD>/<đường dẫn tương đối>`.
-- Ghi đường dẫn bản sao lưu vào báo cáo cuối.
-- Không tự xóa `.agent_tmp/backup/`; Claude dọn bản cũ hơn 14 ngày khi đóng phase.
+- Claude commit **trước khi giao việc** cho agent (để diff phần agent sửa) và **sau mỗi vòng** đã kiểm, rồi push.
+- Khi đóng phase: commit + tag `phase-<tên>` (ví dụ `phase-m3`) + push.
+- Lời commit tiếng Việt, dạng `<phase>: <việc>` (ví dụ `M4: shim Pico SDK gpio/pwm`).
+- Không commit: `.agent_tmp/`, `.venv/`, build, log test, tệp > 5 MB, bí mật (xem `.gitignore`). Tệp nhị phân lớn cần giữ → hỏi chủ dự án.
+- Trước khi **sinh lại** tệp bằng script (`boards.json`, shim sinh tự động): cây làm việc phải sạch (đã commit), để `git diff` thấy đúng thay đổi.
+- Muốn quay lại bản cũ: Claude dùng `git diff`/`git restore` cho tệp cụ thể; không `reset --hard` khi chưa hỏi.
 
 ## 10. Báo cáo cuối của agent
 
