@@ -1158,10 +1158,10 @@ HAL_StatusTypeDef HAL_UART_Init(UART_HandleTypeDef *huart)
     if (vhal_link_uart_cfg(k_uart_names[idx], NULL, NULL, huart->Init.BaudRate, frame)) {   /* không dây: H2 vẫn báo baud */
         /* UART có dây sang board khác (G2): dùng được dù không phải Serial Monitor */
     } else if (!vhal_stm32_is_serial(huart->Instance)) {
-        static const char *names[6] = { "USART1", "USART2", "USART3", "UART4", "UART5", "USART6" };
         char key[32];
         snprintf(key, sizeof key, "stm32:uart:%d", idx);
-        vhal_warn_once(key, "%s khong noi voi Serial Monitor (dau day: Serial = %s)", names[idx], names[vhal_stm32_serial_index()]);
+        vhal_warn_once(key, "%s khong noi voi Serial Monitor (dau day: Serial = %s)", k_uart_names[idx],
+                       k_uart_names[vhal_stm32_serial_index()]);
     }
     HAL_UART_MspInit(huart);
     return HAL_OK;

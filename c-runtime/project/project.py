@@ -2464,7 +2464,8 @@ def _effective_board(kind, detected, why, cfg_board, hint, kept):
     if cfg_board:
         if detected not in (None, AVR_FAMILY, RP2_SDK, RP2_ARDUINO, cfg_board) and \
                 ((kind in ("arduino", "platformio") and ("fqbn" in why or "platformio" in why))
-                 or "PICO_BOARD" in why or "PICO_PLATFORM" in why):            # M4: CMake chỉ rõ board
+                 or "PICO_BOARD" in why or "PICO_PLATFORM" in why                # M4: CMake chỉ rõ board
+                or (kind == "cubemx" and why.startswith("Mcu "))):               # M5 (40.3): .ioc chỉ rõ chip
             notes.append({"code": "board_conflict", "message": f"vhal.json chọn {cfg_board} nhưng {why} — dùng vhal.json"})
         return cfg_board, "vhal.json: board", notes
     if detected is None and kind == "arduino" and why.startswith(("sketch.y")) and "nhiều profile" in why:
@@ -2487,6 +2488,11 @@ def _effective_board(kind, detected, why, cfg_board, hint, kept):
         guess = "pico_sdk" if want == "pico_sdk" else "pico_arduino"
         notes.append({"code": "board_guess", "message": f"{why}: đoán Raspberry Pi Pico (RP2040) — đổi sang Pico 2 nếu bạn dùng RP2350"})
         return guess, why, notes
+    if detected == "nucleo_g431rb" and "không phân biệt" in why:          # M5 (40.3): header G4 chỉ đủ họ
+        if hint_ok and board_profile(hint_ok)["family"] == "stm32g4":
+            return hint_ok, f"{why}; giữ board đang chọn {hint_ok}", notes
+        notes.append({"code": "board_guess", "message": f"{why}: đoán NUCLEO-G431RB — đổi sang G474RE nếu bạn dùng G474"})
+        return detected, why, notes
     if kind == "arduino" and detected == "esp32_arduino" and why == "có file .ino" and hint_ok:
         prof = board_profile(hint_ok)
         if prof.get("lang") == "cpp" and prof.get("framework", "arduino") == "arduino" and prof["family"] in ("esp32", "avr", "rp2"):

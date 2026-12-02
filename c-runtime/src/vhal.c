@@ -3328,14 +3328,48 @@ uint16_t vhal_adc_read(uint8_t ch)
 /* UART                                                                     */
 /* ======================================================================= */
 
+/* M5: firmware gửi ký tự UTF-8 nhiều byte từng byte một (echo HAL_UART_Transmit 1 byte): giữ phần đuôi chưa đủ
+ * byte, ghép với lần ghi sau, để mỗi tin uart_tx luôn là UTF-8 hợp lệ (trước đây ra JSON hỏng). */
+static unsigned char g_u8pend[4];
+static size_t g_u8n;
+
+static size_t utf8_incomplete_tail(const unsigned char *b, size_t n)
+{
+    size_t i, back;
+    for (back = 1; back <= 4 && back <= n; back++) {
+        i = n - back;
+        if ((b[i] & 0xC0u) != 0x80u) {                    /* byte đầu của ký tự cuối */
+            size_t need = b[i] >= 0xF0u ? 4u : b[i] >= 0xE0u ? 3u : b[i] >= 0xC0u ? 2u : 1u;
+            return back < need ? back : 0u;
+        }
+    }
+    return 0u;
+}
+
 void vhal_uart_write(const uint8_t *data, size_t len)
 {
+    unsigned char stackbuf[512];
+    unsigned char *buf;
+    size_t total, keep;
     if (data == NULL || len == 0) return;
     vclock_charge(VHAL_VCOST_US);
     lock_init_once();
     OUT_LOCK();
     tx_flush_locked();
-    uart_emit_locked((const char *)data, len);
+    total = g_u8n + len;
+    buf = total <= sizeof stackbuf ? stackbuf : (unsigned char *)malloc(total);
+    if (buf == NULL) {
+        uart_emit_locked((const char *)data, len);
+        OUT_UNLOCK();
+        return;
+    }
+    memcpy(buf, g_u8pend, g_u8n);
+    memcpy(buf + g_u8n, data, len);
+    keep = utf8_incomplete_tail(buf, total);
+    if (total > keep) uart_emit_locked((const char *)buf, total - keep);
+    memcpy(g_u8pend, buf + total - keep, keep);
+    g_u8n = keep;
+    if (buf != stackbuf) free(buf);
     OUT_UNLOCK();
 }
 
