@@ -627,7 +627,7 @@ async def s5b(p):
     await to3d(p)
     vhal0 = await p.js("S().files.get('vhal.json')")
     plate = await p.js("addLib('[data-material-preset=\"foam-300x200\"]')")
-    refs = ["breadboard_830", "resistor", "resistor", "resistor", "arduino_uno", "a4988", "nema17"]   # F5: bluepill_f103, F6: l298n/dc_motor thành mô phỏng thật
+    refs = ["breadboard_830", "resistor", "resistor", "resistor", "esp32_cam", "a4988", "nema17"]   # F5: bluepill_f103, F6: l298n/dc_motor, M3: arduino_uno thành mô phỏng thật
     spots = [[-60, 5, -40], [-100, 5, 60], [-80, 5, 60], [-60, 5, 60], [40, 5, -50], [90, 5, 40], [30, 5, 60]]
     ids = []
     for r in refs:
@@ -638,7 +638,7 @@ async def s5b(p):
     for i, sp in zip(ids, spots):
         okd = await drag_onto(p, {"object": i}, {"object": plate, "local": sp})
         res[i] = (okd,) + await surf_ok(p, "object", i, plate, sp, tol=4)
-    report("5b. 7 linh kiện chỉ hình (breadboard, 3 điện trở, Arduino Uno, A4988, NEMA17) kéo lên tấm fomex",
+    report("5b. 7 linh kiện chỉ hình (breadboard, 3 điện trở, ESP32-CAM, A4988, NEMA17) kéo lên tấm fomex",
            all(ids) and all(v[0] and v[1] for v in res.values()), res)
     vhal_mid = await p.js("S().files.get('vhal.json')")
     # ref lạ: chỉ có qua file -> sửa scene.json trong zip rồi mở lại như người dùng sửa tay
