@@ -40,6 +40,19 @@
 #  define VHAL_STM32G 1
 #  define VHAL_STM32L4 1
 #endif
+/* M6 (PROJECT_SPEC 41.4): STM32H743 dùng nhánh L4 (USART/I2C kiểu mới, LPUART1, TIM15..17) + phần riêng sau
+ * VHAL_STM32H7: RCC (PLL1 DIVM/N/P/Q/R, D1CPRE/HPRE/D1PPRE/D2PPRE1/2/D3PPRE), PWR (LDO, VOS0..3), ADC 16 bit,
+ * cache/MPU chỉ API, FDCAN1/2. Chưa có: cổng GPIOI..K, DMA stream (H7 dùng DMA stream + DMAMUX). */
+#if defined(STM32H743xx)
+#  define VHAL_STM32H7 1
+#  define VHAL_STM32L4 1
+#endif
+#if defined(VHAL_STM32G4) || defined(VHAL_STM32H7)
+#  define VHAL_HAS_FDCAN 1
+#endif
+#if defined(VHAL_STM32G) || defined(VHAL_STM32H7)
+#  define VHAL_STM32_UART_PRESC 1     /* UART có ClockPrescaler + FIFO (G0/G4/H7) */
+#endif
 /* F5 (PROJECT_SPEC 20.4): cùng shim cho STM32F103 (Blue Pill). API F1 khác (RCC PLLMUL/HSEPredivValue, ADC không có
  * Resolution, GPIO không có Alternate mà dùng AFIO remap) nằm sau VHAL_STM32F1. */
 #if defined(STM32F103xB) || defined(STM32F103x6) || defined(STM32F103xE)
@@ -181,6 +194,19 @@ extern I2C_TypeDef   vhal_stm32_i2c[3];
 #define TIM6  (&vhal_stm32_tim[5])
 #define TIM7  (&vhal_stm32_tim[6])
 #define TIM8  (&vhal_stm32_tim[7])
+#elif defined(VHAL_STM32H7)
+/* H743: USART1..3, UART4/5, LPUART1 (ô 6), ADC1..3, TIM1..8, TIM12..17, I2C1..3 (shim chưa có USART6/UART7/8, I2C4) */
+#define USART3 (&vhal_stm32_usart[2])
+#define UART4  (&vhal_stm32_usart[3])
+#define UART5  (&vhal_stm32_usart[4])
+#define ADC2 (&vhal_stm32_adc[1])
+#define ADC3 (&vhal_stm32_adc[2])
+#define TIM6  (&vhal_stm32_tim[5])
+#define TIM7  (&vhal_stm32_tim[6])
+#define TIM8  (&vhal_stm32_tim[7])
+#define TIM12 (&vhal_stm32_tim[11])
+#define TIM13 (&vhal_stm32_tim[12])
+#define TIM14 (&vhal_stm32_tim[13])
 #elif defined(VHAL_STM32L4)
 #define USART3 (&vhal_stm32_usart[2])
 #define UART4  (&vhal_stm32_usart[3])
@@ -215,7 +241,7 @@ extern I2C_TypeDef   vhal_stm32_i2c[3];
 /* G3 (25.3): bxCAN. F446: CAN1 + CAN2; L476, F103: CAN1; F411 không có CAN (dùng là lỗi biên dịch như header ST). */
 typedef struct { __IO uint32_t MCR, MSR, TSR, RF0R, RF1R, IER, ESR, BTR; } CAN_TypeDef;
 extern CAN_TypeDef vhal_stm32_can[2];
-#if !defined(VHAL_STM32F4_LITE) && !defined(VHAL_STM32G)   /* G0/G4 không có bxCAN (G4: FDCAN) */
+#if !defined(VHAL_STM32F4_LITE) && !defined(VHAL_STM32G) && !defined(VHAL_STM32H7)   /* G0/G4/H7 không có bxCAN */
 #define CAN1 (&vhal_stm32_can[0])
 #endif
 #if !defined(VHAL_STM32F4_LITE) && !defined(VHAL_STM32L4) && !defined(VHAL_STM32F1)
@@ -259,6 +285,30 @@ typedef enum {                       /* STM32G431/G474 (RM0440) */
     TIM20_BRK_IRQn = 77, TIM20_UP_IRQn = 78, TIM20_TRG_COM_IRQn = 79, TIM20_CC_IRQn = 80,
     HRTIM1_Master_IRQn = 67, HRTIM1_FLT_IRQn = 74
 #endif
+} IRQn_Type;
+#elif defined(VHAL_STM32H7)
+typedef enum {                       /* STM32H743 (RM0433) */
+    NonMaskableInt_IRQn = -14, HardFault_IRQn = -13, MemoryManagement_IRQn = -12, BusFault_IRQn = -11,
+    UsageFault_IRQn = -10, SVCall_IRQn = -5, DebugMonitor_IRQn = -4, PendSV_IRQn = -2, SysTick_IRQn = -1,
+    WWDG_IRQn = 0, PVD_AVD_IRQn = 1, TAMP_STAMP_IRQn = 2, RTC_WKUP_IRQn = 3, FLASH_IRQn = 4, RCC_IRQn = 5,
+    EXTI0_IRQn = 6, EXTI1_IRQn = 7, EXTI2_IRQn = 8, EXTI3_IRQn = 9, EXTI4_IRQn = 10,
+    DMA1_Stream0_IRQn = 11, DMA1_Stream1_IRQn = 12, DMA1_Stream2_IRQn = 13, DMA1_Stream3_IRQn = 14,
+    DMA1_Stream4_IRQn = 15, DMA1_Stream5_IRQn = 16, DMA1_Stream6_IRQn = 17, ADC_IRQn = 18,
+    FDCAN1_IT0_IRQn = 19, FDCAN2_IT0_IRQn = 20, FDCAN1_IT1_IRQn = 21, FDCAN2_IT1_IRQn = 22, EXTI9_5_IRQn = 23,
+    TIM1_BRK_IRQn = 24, TIM1_UP_IRQn = 25, TIM1_TRG_COM_IRQn = 26, TIM1_CC_IRQn = 27,
+    TIM2_IRQn = 28, TIM3_IRQn = 29, TIM4_IRQn = 30, I2C1_EV_IRQn = 31, I2C1_ER_IRQn = 32,
+    I2C2_EV_IRQn = 33, I2C2_ER_IRQn = 34, SPI1_IRQn = 35, SPI2_IRQn = 36, USART1_IRQn = 37,
+    USART2_IRQn = 38, USART3_IRQn = 39, EXTI15_10_IRQn = 40, RTC_Alarm_IRQn = 41,
+    TIM8_BRK_TIM12_IRQn = 43, TIM8_UP_TIM13_IRQn = 44, TIM8_TRG_COM_TIM14_IRQn = 45, TIM8_CC_IRQn = 46,
+    DMA1_Stream7_IRQn = 47, FMC_IRQn = 48, SDMMC1_IRQn = 49, TIM5_IRQn = 50, SPI3_IRQn = 51,
+    UART4_IRQn = 52, UART5_IRQn = 53, TIM6_DAC_IRQn = 54, TIM7_IRQn = 55,
+    DMA2_Stream0_IRQn = 56, DMA2_Stream1_IRQn = 57, DMA2_Stream2_IRQn = 58, DMA2_Stream3_IRQn = 59,
+    DMA2_Stream4_IRQn = 60, ETH_IRQn = 61, ETH_WKUP_IRQn = 62, FDCAN_CAL_IRQn = 63,
+    DMA2_Stream5_IRQn = 68, DMA2_Stream6_IRQn = 69, DMA2_Stream7_IRQn = 70, USART6_IRQn = 71,
+    I2C3_EV_IRQn = 72, I2C3_ER_IRQn = 73, RNG_IRQn = 80, FPU_IRQn = 81, UART7_IRQn = 82, UART8_IRQn = 83,
+    SPI4_IRQn = 84, SPI5_IRQn = 85, SPI6_IRQn = 86, SAI1_IRQn = 87, QUADSPI_IRQn = 92,
+    I2C4_EV_IRQn = 95, I2C4_ER_IRQn = 96, DMAMUX1_OVR_IRQn = 102, TIM15_IRQn = 116, TIM16_IRQn = 117,
+    TIM17_IRQn = 118, ADC3_IRQn = 127, LPUART1_IRQn = 142
 } IRQn_Type;
 #elif defined(VHAL_STM32L4)
 typedef enum {                       /* STM32L476 (số theo RM0351) */
@@ -405,7 +455,298 @@ void SystemCoreClockUpdate(void);
 #define PWR_REGULATOR_VOLTAGE_SCALE3 0x00004000U
 #endif
 
-#if defined(VHAL_STM32L4)
+#if defined(VHAL_STM32H7)
+/* ---- RCC của STM32H7 (RM0433): HSI 64 MHz / HSIDIV, CSI 4 MHz, HSE 8 MHz (MCO ST-LINK); SYSCLK từ PLL1 qua DIVP1.
+ * Shim dùng số chia trực tiếp cho PLLM/N/P/Q/R; mã chia D1CPRE/HPRE/DxPPRE giống bit thanh ghi RCC thật. ---- */
+typedef struct {
+    uint32_t PLLState, PLLSource, PLLM, PLLN, PLLP, PLLQ, PLLR, PLLRGE, PLLVCOSEL, PLLFRACN;
+} RCC_PLLInitTypeDef;
+typedef struct {
+    uint32_t OscillatorType, HSEState, LSEState, HSIState, HSICalibrationValue, LSIState, HSI48State,
+             CSIState, CSICalibrationValue;
+    RCC_PLLInitTypeDef PLL;
+} RCC_OscInitTypeDef;
+typedef struct {
+    uint32_t ClockType, SYSCLKSource, SYSCLKDivider, AHBCLKDivider, APB3CLKDivider, APB1CLKDivider,
+             APB2CLKDivider, APB4CLKDivider;
+} RCC_ClkInitTypeDef;
+typedef struct { uint32_t PLL2M, PLL2N, PLL2P, PLL2Q, PLL2R, PLL2RGE, PLL2VCOSEL, PLL2FRACN; } RCC_PLL2InitTypeDef;
+typedef struct { uint32_t PLL3M, PLL3N, PLL3P, PLL3Q, PLL3R, PLL3RGE, PLL3VCOSEL, PLL3FRACN; } RCC_PLL3InitTypeDef;
+typedef struct {
+    uint64_t PeriphClockSelection;
+    RCC_PLL2InitTypeDef PLL2;
+    RCC_PLL3InitTypeDef PLL3;
+    uint32_t FmcClockSelection, QspiClockSelection, SdmmcClockSelection, CkperClockSelection, Sai1ClockSelection,
+             Sai23ClockSelection, Spi123ClockSelection, Spi45ClockSelection, SpdifrxClockSelection,
+             Dfsdm1ClockSelection, FdcanClockSelection, Swpmi1ClockSelection, Usart234578ClockSelection,
+             Usart16ClockSelection, RngClockSelection, I2c123ClockSelection, UsbClockSelection, CecClockSelection,
+             Lptim1ClockSelection, Lpuart1ClockSelection, I2c4ClockSelection, Lptim2ClockSelection,
+             Lptim345ClockSelection, AdcClockSelection, Sai4AClockSelection, Sai4BClockSelection,
+             Spi6ClockSelection, RTCClockSelection, Hrtim1ClockSelection, TIMPresSelection;
+} RCC_PeriphCLKInitTypeDef;
+typedef struct { uint32_t Enable, Number, BaseAddress, Size, SubRegionDisable, TypeExtField, AccessPermission,
+                 DisableExec, IsShareable, IsCacheable, IsBufferable; } MPU_Region_InitTypeDef;
+#define RCC_OSCILLATORTYPE_NONE  0x00000000U
+#define RCC_OSCILLATORTYPE_HSE   0x00000001U
+#define RCC_OSCILLATORTYPE_HSI   0x00000002U
+#define RCC_OSCILLATORTYPE_LSE   0x00000004U
+#define RCC_OSCILLATORTYPE_LSI   0x00000008U
+#define RCC_OSCILLATORTYPE_CSI   0x00000010U
+#define RCC_OSCILLATORTYPE_HSI48 0x00000020U
+#define RCC_HSE_OFF    0x00000000U
+#define RCC_HSE_ON     0x00010000U
+#define RCC_HSE_BYPASS 0x00050000U
+#define RCC_HSI_OFF    0x00000000U
+#define RCC_HSI_ON     0x00000001U
+#define RCC_HSI_DIV1   0x00000001U    /* HSIState = HSION | HSIDIV (bit 4:3) */
+#define RCC_HSI_DIV2   0x00000009U
+#define RCC_HSI_DIV4   0x00000011U
+#define RCC_HSI_DIV8   0x00000019U
+#define RCC_CSI_OFF    0x00000000U
+#define RCC_CSI_ON     0x00000080U
+#define RCC_LSE_OFF    0x00U
+#define RCC_LSE_ON     0x01U
+#define RCC_LSE_BYPASS 0x05U
+#define RCC_LSI_OFF    0x00U
+#define RCC_LSI_ON     0x01U
+#define RCC_HSI48_OFF  0x00000000U
+#define RCC_HSI48_ON   0x00001000U
+#define RCC_HSICALIBRATION_DEFAULT 0x40U
+#define RCC_CSICALIBRATION_DEFAULT 0x20U
+#define RCC_PLL_NONE 0x00U
+#define RCC_PLL_OFF  0x01U
+#define RCC_PLL_ON   0x02U
+#define RCC_PLLSOURCE_HSI  0x00000000U
+#define RCC_PLLSOURCE_CSI  0x00000001U
+#define RCC_PLLSOURCE_HSE  0x00000002U
+#define RCC_PLLSOURCE_NONE 0x00000003U
+#define RCC_PLL1VCIRANGE_0 0x00000000U   /* 1-2 MHz */
+#define RCC_PLL1VCIRANGE_1 0x00000004U   /* 2-4 MHz */
+#define RCC_PLL1VCIRANGE_2 0x00000008U   /* 4-8 MHz */
+#define RCC_PLL1VCIRANGE_3 0x0000000CU   /* 8-16 MHz */
+#define RCC_PLL1VCOWIDE    0x00000000U
+#define RCC_PLL1VCOMEDIUM  0x00000002U
+#define RCC_PLL2VCIRANGE_0 0x00000000U
+#define RCC_PLL2VCIRANGE_1 0x00000040U
+#define RCC_PLL2VCIRANGE_2 0x00000080U
+#define RCC_PLL2VCIRANGE_3 0x000000C0U
+#define RCC_PLL2VCOWIDE    0x00000000U
+#define RCC_PLL2VCOMEDIUM  0x00000020U
+#define RCC_CLOCKTYPE_SYSCLK  0x00000001U
+#define RCC_CLOCKTYPE_HCLK    0x00000002U
+#define RCC_CLOCKTYPE_D1PCLK1 0x00000004U   /* APB3 */
+#define RCC_CLOCKTYPE_PCLK1   0x00000008U   /* APB1 */
+#define RCC_CLOCKTYPE_PCLK2   0x00000010U   /* APB2 */
+#define RCC_CLOCKTYPE_D3PCLK1 0x00000020U   /* APB4 */
+#define RCC_SYSCLKSOURCE_HSI    0x00000000U
+#define RCC_SYSCLKSOURCE_CSI    0x00000001U
+#define RCC_SYSCLKSOURCE_HSE    0x00000002U
+#define RCC_SYSCLKSOURCE_PLLCLK 0x00000003U
+#define RCC_SYSCLK_DIV1   0x00000000U   /* D1CPRE (bit 11:8) */
+#define RCC_SYSCLK_DIV2   0x00000800U
+#define RCC_SYSCLK_DIV4   0x00000900U
+#define RCC_SYSCLK_DIV8   0x00000A00U
+#define RCC_SYSCLK_DIV16  0x00000B00U
+#define RCC_SYSCLK_DIV64  0x00000C00U
+#define RCC_SYSCLK_DIV128 0x00000D00U
+#define RCC_SYSCLK_DIV256 0x00000E00U
+#define RCC_SYSCLK_DIV512 0x00000F00U
+#define RCC_HCLK_DIV1   0x00000000U     /* HPRE (bit 3:0) */
+#define RCC_HCLK_DIV2   0x00000008U
+#define RCC_HCLK_DIV4   0x00000009U
+#define RCC_HCLK_DIV8   0x0000000AU
+#define RCC_HCLK_DIV16  0x0000000BU
+#define RCC_HCLK_DIV64  0x0000000CU
+#define RCC_HCLK_DIV128 0x0000000DU
+#define RCC_HCLK_DIV256 0x0000000EU
+#define RCC_HCLK_DIV512 0x0000000FU
+#define RCC_APB3_DIV1  0x00000000U      /* D1PPRE (bit 6:4) */
+#define RCC_APB3_DIV2  0x00000040U
+#define RCC_APB3_DIV4  0x00000050U
+#define RCC_APB3_DIV8  0x00000060U
+#define RCC_APB3_DIV16 0x00000070U
+#define RCC_APB1_DIV1  0x00000000U      /* D2PPRE1 (bit 6:4) */
+#define RCC_APB1_DIV2  0x00000040U
+#define RCC_APB1_DIV4  0x00000050U
+#define RCC_APB1_DIV8  0x00000060U
+#define RCC_APB1_DIV16 0x00000070U
+#define RCC_APB2_DIV1  0x00000000U      /* D2PPRE2 (bit 10:8) */
+#define RCC_APB2_DIV2  0x00000400U
+#define RCC_APB2_DIV4  0x00000500U
+#define RCC_APB2_DIV8  0x00000600U
+#define RCC_APB2_DIV16 0x00000700U
+#define RCC_APB4_DIV1  0x00000000U      /* D3PPRE (bit 6:4) */
+#define RCC_APB4_DIV2  0x00000040U
+#define RCC_APB4_DIV4  0x00000050U
+#define RCC_APB4_DIV8  0x00000060U
+#define RCC_APB4_DIV16 0x00000070U
+#define RCC_PERIPHCLK_USART16     0x00000001ULL
+#define RCC_PERIPHCLK_USART234578 0x00000002ULL
+#define RCC_PERIPHCLK_USART2      RCC_PERIPHCLK_USART234578
+#define RCC_PERIPHCLK_USART3      RCC_PERIPHCLK_USART234578
+#define RCC_PERIPHCLK_USART1      RCC_PERIPHCLK_USART16
+#define RCC_PERIPHCLK_LPUART1     0x00000004ULL
+#define RCC_PERIPHCLK_I2C123      0x00000008ULL
+#define RCC_PERIPHCLK_I2C1        RCC_PERIPHCLK_I2C123
+#define RCC_PERIPHCLK_I2C4        0x00000010ULL
+#define RCC_PERIPHCLK_ADC         0x00080000ULL
+#define RCC_PERIPHCLK_FDCAN       0x00008000ULL
+#define RCC_PERIPHCLK_SPI123      0x00001000ULL
+#define RCC_PERIPHCLK_USB         0x00040000ULL
+#define RCC_PERIPHCLK_RTC         0x00400000ULL
+#define RCC_PERIPHCLK_CKPER       0x00000040ULL
+#define RCC_USART16CLKSOURCE_D2PCLK2     0x00000000U
+#define RCC_USART234578CLKSOURCE_D2PCLK1 0x00000000U
+#define RCC_USART3CLKSOURCE_D2PCLK1      0x00000000U
+#define RCC_USART2CLKSOURCE_D2PCLK1      0x00000000U
+#define RCC_USART1CLKSOURCE_D2PCLK2      0x00000000U
+#define RCC_LPUART1CLKSOURCE_D3PCLK1     0x00000000U
+#define RCC_I2C123CLKSOURCE_D2PCLK1      0x00000000U
+#define RCC_I2C1CLKSOURCE_D2PCLK1        0x00000000U
+#define RCC_I2C4CLKSOURCE_D3PCLK1        0x00000000U
+#define RCC_SPI123CLKSOURCE_PLL          0x00000000U
+#define RCC_ADCCLKSOURCE_PLL2            0x00000000U
+#define RCC_ADCCLKSOURCE_PLL3            0x00010000U
+#define RCC_ADCCLKSOURCE_CLKP            0x00020000U
+#define RCC_USBCLKSOURCE_HSI48           0x00300000U
+#define RCC_CLKPSOURCE_HSI               0x00000000U
+#define RCC_RTCCLKSOURCE_LSE             0x00000100U
+#define RCC_RTCCLKSOURCE_LSI             0x00000200U
+#define RCC_FDCANCLKSOURCE_HSE  0x00000000U   /* FDCANSEL: 00 hse_ck (reset), 01 pll1_q_ck, 10 pll2_q_ck */
+#define RCC_FDCANCLKSOURCE_PLL  0x10000000U
+#define RCC_FDCANCLKSOURCE_PLL2 0x20000000U
+#define RCC_PLL2_DIVP 0x00010000U
+#define RCC_PLL2_DIVQ 0x00020000U
+#define RCC_PLL2_DIVR 0x00040000U
+#define RCC_PLL1_DIVP 0x00010000U
+#define RCC_PLL1_DIVQ 0x00020000U
+#define RCC_PLL1_DIVR 0x00040000U
+#define RCC_LSEDRIVE_LOW 0x00000000U
+#define RCC_MCODIV_1 0x00000000U
+extern uint32_t vhal_stm32_fdcan_clksel;     /* nguồn clock nhân FDCAN (RCC_FDCANCLKSOURCE_*) */
+extern uint32_t vhal_stm32_pllq_hz;          /* pll1_q_ck (0 = PLL1 chưa chạy hoặc DIVQ tắt) */
+extern uint32_t vhal_stm32_pll2q_hz;         /* pll2_q_ck */
+#define __HAL_RCC_FDCAN_CONFIG(x)  ((void)(vhal_stm32_fdcan_clksel = (x)))
+#define __HAL_RCC_PLLCLKOUT_ENABLE(x) ((void)(x))
+#define __HAL_RCC_PLL2CLKOUT_ENABLE(x) ((void)(x))
+#define __HAL_RCC_PLL_VCIRANGE(x)  ((void)(x))
+#define __HAL_RCC_PLL_VCORANGE(x)  ((void)(x))
+#define __HAL_RCC_SYSCFG_CLK_ENABLE() __VHAL_NOP_MACRO()
+#define __HAL_RCC_GPIOF_CLK_ENABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_GPIOG_CLK_ENABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_GPIOD_CLK_DISABLE()  __VHAL_NOP_MACRO()
+#define __HAL_RCC_GPIOE_CLK_DISABLE()  __VHAL_NOP_MACRO()
+#define __HAL_RCC_GPIOF_CLK_DISABLE()  __VHAL_NOP_MACRO()
+#define __HAL_RCC_GPIOG_CLK_DISABLE()  __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM6_CLK_ENABLE()    __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM7_CLK_ENABLE()    __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM12_CLK_ENABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM13_CLK_ENABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM14_CLK_ENABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM15_CLK_ENABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM16_CLK_ENABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM17_CLK_ENABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_LPUART1_CLK_ENABLE() __VHAL_NOP_MACRO()
+#define __HAL_RCC_LPUART1_CLK_DISABLE() __VHAL_NOP_MACRO()
+#define __HAL_RCC_USART3_CLK_DISABLE() __VHAL_NOP_MACRO()
+#define __HAL_RCC_ADC12_CLK_ENABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_ADC12_CLK_DISABLE()  __VHAL_NOP_MACRO()
+#define __HAL_RCC_ADC3_CLK_DISABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_FDCAN_CLK_ENABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_FDCAN_CLK_DISABLE()  __VHAL_NOP_MACRO()
+#define __HAL_RCC_USART1_CLK_DISABLE() __VHAL_NOP_MACRO()
+#define __HAL_RCC_I2C1_CLK_DISABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_SPI1_CLK_DISABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM1_CLK_DISABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM4_CLK_DISABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM5_CLK_DISABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM6_CLK_DISABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_TIM7_CLK_DISABLE()   __VHAL_NOP_MACRO()
+#define __HAL_RCC_DMAMUX1_CLK_ENABLE() __VHAL_NOP_MACRO()
+#define __HAL_RCC_D2SRAM1_CLK_ENABLE() __VHAL_NOP_MACRO()
+#define __HAL_RCC_D2SRAM2_CLK_ENABLE() __VHAL_NOP_MACRO()
+#define __HAL_RCC_D2SRAM3_CLK_ENABLE() __VHAL_NOP_MACRO()
+#define __HAL_RCC_BKPRAM_CLK_ENABLE()  __VHAL_NOP_MACRO()
+#define __HAL_RCC_ADC_CONFIG(x)        ((void)(x))
+#define __HAL_RCC_LSEDRIVE_CONFIG(x)   ((void)(x))
+/* PWR: nguồn LDO/SMPS và VOS (H7 rev V: VOS0 = 480 MHz, VOS1 = 400, VOS2 = 300, VOS3 = 200 MHz) */
+#define PWR_LDO_SUPPLY                 0x00000002U
+#define PWR_DIRECT_SMPS_SUPPLY         0x00000004U
+#define PWR_EXTERNAL_SOURCE_SUPPLY     0x00000001U
+#define PWR_REGULATOR_VOLTAGE_SCALE0   0x00000000U
+#define PWR_REGULATOR_VOLTAGE_SCALE1   0x0000C000U
+#define PWR_REGULATOR_VOLTAGE_SCALE2   0x00008000U
+#define PWR_REGULATOR_VOLTAGE_SCALE3   0x00004000U
+#define PWR_FLAG_VOSRDY                0x00000006U
+#define PWR_FLAG_ACTVOSRDY             0x00000005U
+void vhal_stm32_set_vos(uint32_t scale);
+#undef __HAL_PWR_VOLTAGESCALING_CONFIG
+#define __HAL_PWR_VOLTAGESCALING_CONFIG(x) vhal_stm32_set_vos(x)
+#define __HAL_PWR_GET_FLAG(x)          ((void)(x), 1U)
+#define __HAL_RCC_GET_FLAG(x)          ((void)(x), 1U)
+HAL_StatusTypeDef HAL_PWREx_ConfigSupply(uint32_t SupplySource);
+HAL_StatusTypeDef HAL_PWREx_ControlVoltageScaling(uint32_t VoltageScaling);
+HAL_StatusTypeDef HAL_RCCEx_PeriphCLKConfig(RCC_PeriphCLKInitTypeDef *PeriphClkInit);
+uint32_t HAL_RCC_GetD3PCLK1Freq(void);
+uint32_t HAL_RCC_GetPCLK3Freq_H7(void);
+void HAL_PWR_EnableBkUpAccess(void);
+void HAL_PWR_DisableBkUpAccess(void);
+/* Cache / MPU (41.4, 41.9): chỉ API, không mô phỏng thời gian */
+#define MPU_HFNMI_PRIVDEF_NONE 0x00000000U
+#define MPU_HARDFAULT_NMI      0x00000002U
+#define MPU_PRIVILEGED_DEFAULT 0x00000004U
+#define MPU_HFNMI_PRIVDEF      0x00000006U
+#define MPU_REGION_ENABLE  0x01U
+#define MPU_REGION_DISABLE 0x00U
+#define MPU_REGION_NUMBER0 0x00U
+#define MPU_REGION_NUMBER1 0x01U
+#define MPU_REGION_NUMBER2 0x02U
+#define MPU_REGION_NUMBER3 0x03U
+#define MPU_REGION_NUMBER4 0x04U
+#define MPU_REGION_NUMBER5 0x05U
+#define MPU_REGION_NUMBER6 0x06U
+#define MPU_REGION_NUMBER7 0x07U
+#define MPU_REGION_SIZE_32B   0x04U
+#define MPU_REGION_SIZE_1KB   0x09U
+#define MPU_REGION_SIZE_4KB   0x0BU
+#define MPU_REGION_SIZE_32KB  0x0EU
+#define MPU_REGION_SIZE_64KB  0x0FU
+#define MPU_REGION_SIZE_128KB 0x10U
+#define MPU_REGION_SIZE_256KB 0x11U
+#define MPU_REGION_SIZE_512KB 0x12U
+#define MPU_REGION_SIZE_1MB   0x13U
+#define MPU_REGION_SIZE_2MB   0x14U
+#define MPU_REGION_SIZE_4GB   0x1FU
+#define MPU_TEX_LEVEL0 0x00U
+#define MPU_TEX_LEVEL1 0x01U
+#define MPU_TEX_LEVEL2 0x02U
+#define MPU_REGION_NO_ACCESS   0x00U
+#define MPU_REGION_PRIV_RW     0x01U
+#define MPU_REGION_FULL_ACCESS 0x03U
+#define MPU_REGION_PRIV_RO     0x05U
+#define MPU_INSTRUCTION_ACCESS_ENABLE  0x00U
+#define MPU_INSTRUCTION_ACCESS_DISABLE 0x01U
+#define MPU_ACCESS_SHAREABLE      0x01U
+#define MPU_ACCESS_NOT_SHAREABLE  0x00U
+#define MPU_ACCESS_CACHEABLE      0x01U
+#define MPU_ACCESS_NOT_CACHEABLE  0x00U
+#define MPU_ACCESS_BUFFERABLE     0x01U
+#define MPU_ACCESS_NOT_BUFFERABLE 0x00U
+void HAL_MPU_Enable(uint32_t MPU_Control);
+void HAL_MPU_Disable(void);
+void HAL_MPU_ConfigRegion(MPU_Region_InitTypeDef *MPU_Init);
+void SCB_EnableICache(void);
+void SCB_DisableICache(void);
+void SCB_InvalidateICache(void);
+void SCB_EnableDCache(void);
+void SCB_DisableDCache(void);
+void SCB_InvalidateDCache(void);
+void SCB_CleanDCache(void);
+void SCB_CleanInvalidateDCache(void);
+void SCB_InvalidateDCache_by_Addr(void *addr, int32_t dsize);
+void SCB_CleanDCache_by_Addr(uint32_t *addr, int32_t dsize);
+void SCB_CleanInvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize);
+#elif defined(VHAL_STM32L4)
 /* ---- RCC của STM32L4: MSI (mặc định 4 MHz), HSI16, HSE; SYSCLK từ PLL qua PLLR ---- */
 typedef struct { uint32_t PLLState, PLLSource, PLLM, PLLN, PLLP, PLLQ, PLLR; } RCC_PLLInitTypeDef;
 typedef struct {
@@ -989,6 +1330,20 @@ typedef struct { uint32_t Pin, Mode, Pull, Speed, Alternate; } GPIO_InitTypeDef;
 #define GPIO_AF6_TIM8    ((uint8_t)0x06)
 #define GPIO_AF8_I2C3    ((uint8_t)0x08)
 #endif
+#if defined(VHAL_STM32H7)
+/* H743 (DS12110): TIM1/2/16/17 AF1, TIM3/4/5/12 AF2, TIM8 AF3, TIM15 AF4, TIM13/14 AF9, FDCAN1/2 AF9 */
+#define GPIO_AF1_TIM16   ((uint8_t)0x01)
+#define GPIO_AF1_TIM17   ((uint8_t)0x01)
+#define GPIO_AF2_TIM12   ((uint8_t)0x02)
+#define GPIO_AF4_TIM15   ((uint8_t)0x04)
+#define GPIO_AF4_I2C4    ((uint8_t)0x04)
+#define GPIO_AF9_TIM13   ((uint8_t)0x09)
+#define GPIO_AF9_TIM14   ((uint8_t)0x09)
+#define GPIO_AF9_FDCAN1  ((uint8_t)0x09)
+#define GPIO_AF9_FDCAN2  ((uint8_t)0x09)
+#define GPIO_AF3_LPUART1 ((uint8_t)0x03)
+#define GPIO_AF7_USART6  ((uint8_t)0x07)
+#endif
 #endif /* AF G0 / F4-L4-G4 */
 
 void HAL_GPIO_Init(GPIO_TypeDef *GPIOx, GPIO_InitTypeDef *GPIO_Init);
@@ -1119,11 +1474,11 @@ void HAL_DMA_IRQHandler(DMA_HandleTypeDef *hdma);
 /* ---- UART --------------------------------------------------------------- */
 #if defined(VHAL_STM32L4)
 typedef struct { uint32_t BaudRate, WordLength, StopBits, Parity, Mode, HwFlowCtl, OverSampling, OneBitSampling;
-#if defined(VHAL_STM32G)
+#if defined(VHAL_STM32_UART_PRESC)
                  uint32_t ClockPrescaler;
 #endif
 } UART_InitTypeDef;
-#if defined(VHAL_STM32G)
+#if defined(VHAL_STM32_UART_PRESC)
 #define UART_PRESCALER_DIV1   0x00000000U
 #define UART_PRESCALER_DIV2   0x00000001U
 #define UART_PRESCALER_DIV4   0x00000002U
@@ -1229,7 +1584,7 @@ HAL_StatusTypeDef HAL_UART_DeInit(UART_HandleTypeDef *huart);
 void HAL_UART_MspInit(UART_HandleTypeDef *huart);
 HAL_StatusTypeDef HAL_UART_Transmit(UART_HandleTypeDef *huart, const uint8_t *pData, uint16_t Size, uint32_t Timeout);
 HAL_StatusTypeDef HAL_UART_Receive(UART_HandleTypeDef *huart, uint8_t *pData, uint16_t Size, uint32_t Timeout);
-#if defined(VHAL_STM32G)
+#if defined(VHAL_STM32_UART_PRESC)
 HAL_StatusTypeDef HAL_UARTEx_SetTxFifoThreshold(UART_HandleTypeDef *huart, uint32_t Threshold);
 HAL_StatusTypeDef HAL_UARTEx_SetRxFifoThreshold(UART_HandleTypeDef *huart, uint32_t Threshold);
 HAL_StatusTypeDef HAL_UARTEx_EnableFifoMode(UART_HandleTypeDef *huart);
@@ -1254,8 +1609,15 @@ typedef struct {
     uint32_t GainCompensation, SamplingTimeCommon1, SamplingTimeCommon2, TriggerFrequencyMode;
     FunctionalState LowPowerAutoPowerOff;
 #endif
+#if defined(VHAL_STM32H7)
+    uint32_t ConversionDataManagement, LeftBitShift;      /* H7: không có DataAlign (shim vẫn giữ trường, mặc định 0) */
+#endif
 } ADC_InitTypeDef;
-typedef struct { uint32_t Channel, Rank, SamplingTime, SingleDiff, OffsetNumber, Offset; } ADC_ChannelConfTypeDef;
+typedef struct { uint32_t Channel, Rank, SamplingTime, SingleDiff, OffsetNumber, Offset;
+#if defined(VHAL_STM32H7)
+                 uint32_t OffsetRightShift, OffsetSignedSaturation;
+#endif
+} ADC_ChannelConfTypeDef;
 typedef struct { uint32_t Mode, DMAAccessMode, TwoSamplingDelay; } ADC_MultiModeTypeDef;
 #define ADC_SCAN_DISABLE 0x00000000U
 #define ADC_SCAN_ENABLE  0x00000001U   /* = ENABLE: shim đọc ScanConvMode == ENABLE như F4 */
@@ -1320,6 +1682,27 @@ typedef struct { uint32_t Mode, DMAAccessMode, TwoSamplingDelay; } ADC_MultiMode
 struct __ADC_HandleTypeDef;
 #if defined(VHAL_STM32G0)
 HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(struct __ADC_HandleTypeDef *hadc);   /* G0: một tham số */
+#elif defined(VHAL_STM32H7)
+/* H7: (hadc, CalibrationMode, SingleDiff) */
+HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(struct __ADC_HandleTypeDef *hadc, uint32_t CalibrationMode,
+                                              uint32_t SingleDiff);
+#define ADC_CALIB_OFFSET            0x00000000U
+#define ADC_CALIB_OFFSET_LINEARITY  0x00010000U
+#define ADC_CONVERSIONDATA_DR       0x00000000U
+#define ADC_CONVERSIONDATA_DMA_ONESHOT  0x00000001U
+#define ADC_CONVERSIONDATA_DMA_CIRCULAR 0x00000003U
+#define ADC_LEFTBITSHIFT_NONE       0x00000000U
+#define ADC_OFFSET_SIGNED_SATURATION_DISABLE 0x00000000U
+#define ADC_SAMPLETIME_1CYCLE_5     0x00000000U
+#define ADC_SAMPLETIME_8CYCLES_5    0x00000002U
+#define ADC_SAMPLETIME_16CYCLES_5   0x00000003U
+#define ADC_SAMPLETIME_32CYCLES_5   0x00000004U
+#define ADC_SAMPLETIME_64CYCLES_5   0x00000005U
+#define ADC_SAMPLETIME_387CYCLES_5  0x00000006U
+#define ADC_SAMPLETIME_810CYCLES_5  0x00000007U
+#define ADC_CLOCK_ASYNC_DIV6        0x000C0000U
+#define ADC_CLOCK_ASYNC_DIV8        0x00100000U
+#define ADC_CHANNEL_19 0x00000013U
 #else
 HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(struct __ADC_HandleTypeDef *hadc, uint32_t SingleDiff);
 #endif
@@ -1356,10 +1739,19 @@ typedef struct __ADC_HandleTypeDef {
 #define ADC_CLOCK_SYNC_PCLK_DIV6 0x00020000U
 #define ADC_CLOCK_SYNC_PCLK_DIV8 0x00030000U
 #endif
+#if defined(VHAL_STM32H7)
+/* H7: mặc định 16 bit (RES = 0); 41.9: WS 0..4095 quy đổi theo độ phân giải */
+#define ADC_RESOLUTION_16B 0x00000000U
+#define ADC_RESOLUTION_14B 0x00000004U
+#define ADC_RESOLUTION_12B 0x00000008U
+#define ADC_RESOLUTION_10B 0x0000000CU
+#define ADC_RESOLUTION_8B  0x0000001CU
+#else
 #define ADC_RESOLUTION_12B 0x00000000U
 #define ADC_RESOLUTION_10B 0x01000000U
 #define ADC_RESOLUTION_8B  0x02000000U
 #define ADC_RESOLUTION_6B  0x03000000U
+#endif
 #define ADC_DATAALIGN_RIGHT 0x00000000U
 #define ADC_DATAALIGN_LEFT  0x00000800U
 #if !defined(VHAL_STM32L4)
@@ -1867,7 +2259,7 @@ void HAL_CAN_RxFifo1FullCallback(CAN_HandleTypeDef *hcan);          /* weak */
 void HAL_CAN_ErrorCallback(CAN_HandleTypeDef *hcan);                /* weak */
 /* TEC/REC đọc qua (hcan->Instance->ESR >> 16) & 0xFF, >> 24 như thanh ghi thật */
 
-#if defined(VHAL_STM32G4)
+#if defined(VHAL_HAS_FDCAN)
 #include "stm32g4_fdcan.h"   /* M5 (40.3): FDCAN chỉ khung classic, qua bus CAN của VHAL */
 #endif
 

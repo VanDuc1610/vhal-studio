@@ -9,7 +9,7 @@
  */
 #include "stm32f4xx_hal.h"
 
-#if defined(VHAL_STM32G4)
+#if defined(VHAL_HAS_FDCAN)
 #include "vhal.h"
 #include "vhal_port.h"
 
@@ -50,6 +50,8 @@ static int fd_idx(const FDCAN_HandleTypeDef *h)
     i = h->Instance - vhal_stm32_fdcan;
 #if defined(STM32G474xx)
     return (i >= 0 && i < 3) ? (int)i : -1;
+#elif defined(VHAL_STM32H7)
+    return (i >= 0 && i < 2) ? (int)i : -1;     /* M6: H743 FDCAN1/2 */
 #else
     return i == 0 ? 0 : -1;
 #endif
@@ -58,7 +60,7 @@ static int fd_idx(const FDCAN_HandleTypeDef *h)
 static int dlc_bytes(uint32_t dlc)
 {
     static const int t[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64};
-    return t[dlc & 0xFu];
+    return t[(dlc >> VHAL_FDCAN_DLC_SHIFT) & 0xFu];
 }
 
 /* 1 nếu khớp bộ lọc f; *cfg = FilterConfig */
@@ -116,11 +118,11 @@ static void rx_frame(fd_t *d, const vhal_can_frame_t *f)
     m->hdr.Identifier = f->id;
     m->hdr.IdType = f->ext ? FDCAN_EXTENDED_ID : FDCAN_STANDARD_ID;
     m->hdr.RxFrameType = f->rtr ? FDCAN_REMOTE_FRAME : FDCAN_DATA_FRAME;
-    m->hdr.DataLength = (uint32_t)(f->dlc > 8 ? 8 : f->dlc);
+    m->hdr.DataLength = (uint32_t)(f->dlc > 8 ? 8 : f->dlc) << VHAL_FDCAN_DLC_SHIFT;
     m->hdr.FilterIndex = fidx;
     m->hdr.IsFilterMatchingFrame = fidx == 0x7Fu ? 1u : 0u;
     m->hdr.RxTimestamp = (uint32_t)(vhal_millis() & 0xFFFFu);
-    if (!f->rtr) memcpy(m->data, f->data, (size_t)m->hdr.DataLength);
+    if (!f->rtr) memcpy(m->data, f->data, (size_t)dlc_bytes(m->hdr.DataLength));
     d->fcount[fifo]++;
     its = 0;
     if (d->it & (fifo ? FDCAN_IT_RX_FIFO1_NEW_MESSAGE : FDCAN_IT_RX_FIFO0_NEW_MESSAGE))
@@ -150,8 +152,14 @@ static uint32_t bitrate_of(const FDCAN_HandleTypeDef *h)
     static const uint32_t cdiv[16] = {1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30};
     uint32_t pre = h->Init.NominalPrescaler ? h->Init.NominalPrescaler : 1u;
     uint32_t tq = 1u + h->Init.NominalTimeSeg1 + h->Init.NominalTimeSeg2;
+#if defined(VHAL_STM32H7)
+    /* M6 (41.9): H7 FDCANSEL = HSE (8 MHz MCO ST-LINK, mặc định reset) | PLL1Q | PLL2Q */
+    uint32_t k = vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL ? vhal_stm32_pllq_hz
+               : vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL2 ? vhal_stm32_pll2q_hz : 8000000u;
+#else
     uint32_t k = vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_HSE ? 24000000u
                : vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL ? vhal_stm32_pllq_hz : HAL_RCC_GetPCLK1Freq();
+#endif
     return k / cdiv[h->Init.ClockDivider & 0xFu] / (pre * tq);
 }
 
@@ -257,6 +265,10 @@ HAL_StatusTypeDef HAL_FDCAN_Start(FDCAN_HandleTypeDef *h)
     }
     d = &s_fd[i];
     d->bitrate = bitrate_of(h);
+    if (d->bitrate == 0) {
+        vhal_warn_once("stm32:fdcan:clockoff", "%s: nguon clock nhan FDCAN chua chay (PLL chua bat hoac DIVQ tat): "
+                       "khung se khong duoc gui [fdcan_clock_off]", k_port[i]);
+    }
     if (!d->registered) {
         vhal_link_can_handler(k_port[i], bus_in, d);
         d->registered = 1;
@@ -294,6 +306,7 @@ HAL_StatusTypeDef HAL_FDCAN_AddMessageToTxFifoQ(FDCAN_HandleTypeDef *h, const FD
         h->ErrorCode |= HAL_FDCAN_ERROR_NOT_STARTED;
         return HAL_ERROR;
     }
+    if (d->bitrate == 0) return HAL_OK;          /* [fdcan_clock_off]: không lên bus */
     n = dlc_bytes(hd->DataLength);
     if (n > 8 || hd->FDFormat == FDCAN_FD_CAN || hd->BitRateSwitch == FDCAN_BRS_ON) {
         vhal_warn_once("stm32:fdcan:fdframe", "%s: khung CAN FD (%d byte%s) chua mo phong, khong gui "
@@ -342,7 +355,7 @@ HAL_StatusTypeDef HAL_FDCAN_GetRxMessage(FDCAN_HandleTypeDef *h, uint32_t loc, F
     }
     m = &d->fifo[fifo][d->fhead[fifo]];
     if (hd) *hd = m->hdr;
-    if (data) memcpy(data, m->data, m->hdr.DataLength);
+    if (data) memcpy(data, m->data, (size_t)dlc_bytes(m->hdr.DataLength));
     d->fhead[fifo] = (d->fhead[fifo] + 1) % FIFO_N;
     d->fcount[fifo]--;
     vhal_isr_exit();

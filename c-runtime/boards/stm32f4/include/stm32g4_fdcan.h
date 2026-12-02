@@ -15,6 +15,13 @@ extern FDCAN_GlobalTypeDef vhal_stm32_fdcan[3];
 #if defined(STM32G474xx)
 #define FDCAN2 (&vhal_stm32_fdcan[1])
 #define FDCAN3 (&vhal_stm32_fdcan[2])
+#elif defined(VHAL_STM32H7)
+#define FDCAN2 (&vhal_stm32_fdcan[1])        /* M6: H743 FDCAN1/2 (message RAM chung, shim bỏ qua cấu hình RAM) */
+#endif
+#if defined(VHAL_STM32H7)
+#define VHAL_FDCAN_DLC_SHIFT 16U             /* H7 HAL: DataLength = DLC << 16 */
+#else
+#define VHAL_FDCAN_DLC_SHIFT 0U
 #endif
 
 typedef struct {
@@ -23,6 +30,10 @@ typedef struct {
     uint32_t NominalPrescaler, NominalSyncJumpWidth, NominalTimeSeg1, NominalTimeSeg2,
              DataPrescaler, DataSyncJumpWidth, DataTimeSeg1, DataTimeSeg2,
              StdFiltersNbr, ExtFiltersNbr, TxFifoQueueMode;
+#if defined(VHAL_STM32H7)
+    uint32_t MessageRAMOffset, RxFifo0ElmtsNbr, RxFifo0ElmtSize, RxFifo1ElmtsNbr, RxFifo1ElmtSize, RxBuffersNbr,
+             RxBufferSize, TxEventsNbr, TxBuffersNbr, TxFifoQueueElmtsNbr, TxElmtSize;
+#endif
 } FDCAN_InitTypeDef;
 typedef struct { uint32_t IdType, FilterIndex, FilterType, FilterConfig, FilterID1, FilterID2; } FDCAN_FilterTypeDef;
 typedef struct {
@@ -67,22 +78,33 @@ typedef struct __FDCAN_HandleTypeDef {
 #define FDCAN_EXTENDED_ID 0x40000000U
 #define FDCAN_DATA_FRAME   0x00000000U
 #define FDCAN_REMOTE_FRAME 0x20000000U
-#define FDCAN_DLC_BYTES_0  0x00000000U
-#define FDCAN_DLC_BYTES_1  0x00000001U
-#define FDCAN_DLC_BYTES_2  0x00000002U
-#define FDCAN_DLC_BYTES_3  0x00000003U
-#define FDCAN_DLC_BYTES_4  0x00000004U
-#define FDCAN_DLC_BYTES_5  0x00000005U
-#define FDCAN_DLC_BYTES_6  0x00000006U
-#define FDCAN_DLC_BYTES_7  0x00000007U
-#define FDCAN_DLC_BYTES_8  0x00000008U
-#define FDCAN_DLC_BYTES_12 0x00000009U
-#define FDCAN_DLC_BYTES_16 0x0000000AU
-#define FDCAN_DLC_BYTES_20 0x0000000BU
-#define FDCAN_DLC_BYTES_24 0x0000000CU
-#define FDCAN_DLC_BYTES_32 0x0000000DU
-#define FDCAN_DLC_BYTES_48 0x0000000EU
-#define FDCAN_DLC_BYTES_64 0x0000000FU
+#define FDCAN_DLC_BYTES_0  (0x0U << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_1  (0x1U << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_2  (0x2U << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_3  (0x3U << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_4  (0x4U << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_5  (0x5U << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_6  (0x6U << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_7  (0x7U << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_8  (0x8U << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_12 (0x9U << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_16 (0xAU << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_20 (0xBU << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_24 (0xCU << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_32 (0xDU << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_48 (0xEU << VHAL_FDCAN_DLC_SHIFT)
+#define FDCAN_DLC_BYTES_64 (0xFU << VHAL_FDCAN_DLC_SHIFT)
+#if defined(VHAL_STM32H7)
+#define FDCAN_DATA_BYTES_8  0x00000004U
+#define FDCAN_DATA_BYTES_12 0x00000005U
+#define FDCAN_DATA_BYTES_16 0x00000006U
+#define FDCAN_DATA_BYTES_20 0x00000007U
+#define FDCAN_DATA_BYTES_24 0x00000008U
+#define FDCAN_DATA_BYTES_32 0x0000000AU
+#define FDCAN_DATA_BYTES_48 0x0000000EU
+#define FDCAN_DATA_BYTES_64 0x00000012U
+#define FDCAN_RX_BUFFER0    0x00000000U
+#endif
 #define FDCAN_ESI_ACTIVE  0x00000000U
 #define FDCAN_ESI_PASSIVE 0x80000000U
 #define FDCAN_BRS_OFF 0x00000000U

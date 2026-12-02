@@ -35,6 +35,10 @@ I2C_TypeDef   vhal_stm32_i2c[3];
 #    define VHAL_CHIP "STM32G431RB"
 #  endif
 #  define RESET_HZ 16000000U  /* G4 khởi động bằng HSI16 */
+#elif defined(VHAL_STM32H7)
+#  define VHAL_MAX_SYSCLK 480000000U
+#  define VHAL_CHIP "STM32H743ZI"
+#  define RESET_HZ 64000000U  /* H7 khởi động bằng HSI 64 MHz */
 #elif defined(VHAL_STM32L4)
 #  define VHAL_MAX_SYSCLK 80000000U
 #  define VHAL_CHIP "STM32L476RG"
@@ -54,6 +58,9 @@ I2C_TypeDef   vhal_stm32_i2c[3];
 #endif
 #if defined(VHAL_STM32F1)
 #define HSI_HZ 8000000U
+#elif defined(VHAL_STM32H7)
+#define HSI_HZ 64000000U
+#define CSI_HZ 4000000U
 #else
 #define HSI_HZ 16000000U
 #endif
@@ -117,6 +124,32 @@ static const struct { uint8_t port, pin, tim, ch, af; } k_pwm_map[] = {
 static const int8_t k_adc_ch_pin[VHAL_ADC_NCH] = {
     -1, PID(0, 0), PID(0, 1), PID(0, 2), PID(0, 3), PID(1, 14), PID(2, 0), PID(2, 1), PID(2, 2), PID(2, 3),
     PID(5, 0), PID(1, 12), PID(1, 1), -1, PID(1, 11), PID(1, 0)
+};
+#elif defined(VHAL_STM32H7)
+/* M6: STM32H743 (khớp boards/gen_pins.py H7_TIM). TIM15/16/17 ô 9/10/11 như L4, TIM8 ô 8, TIM12/13/14 ô 12/13/14. */
+#define T15 9
+#define T16 10
+#define T17 11
+static const struct { uint8_t port, pin, tim, ch, af; } k_pwm_map[] = {
+    {0, 0, 2, 1, 1}, {0, 0, 5, 1, 2}, {0, 1, 2, 2, 1}, {0, 1, 5, 2, 2}, {0, 2, 2, 3, 1}, {0, 2, 5, 3, 2},
+    {0, 2, T15, 1, 4}, {0, 3, 2, 4, 1}, {0, 3, 5, 4, 2}, {0, 3, T15, 2, 4}, {0, 5, 2, 1, 1},
+    {0, 6, 3, 1, 2}, {0, 6, 13, 1, 9}, {0, 7, 3, 2, 2}, {0, 7, 14, 1, 9},
+    {0, 8, 1, 1, 1}, {0, 9, 1, 2, 1}, {0, 10, 1, 3, 1}, {0, 11, 1, 4, 1}, {0, 15, 2, 1, 1},
+    {1, 0, 3, 3, 2}, {1, 1, 3, 4, 2}, {1, 3, 2, 2, 1}, {1, 4, 3, 1, 2}, {1, 5, 3, 2, 2},
+    {1, 6, 4, 1, 2}, {1, 6, T16, 1, 1}, {1, 7, 4, 2, 2}, {1, 7, T17, 1, 1}, {1, 8, 4, 3, 2}, {1, 8, T16, 1, 1},
+    {1, 9, 4, 4, 2}, {1, 9, T17, 1, 1}, {1, 10, 2, 3, 1}, {1, 11, 2, 4, 1}, {1, 14, 12, 1, 2}, {1, 15, 12, 2, 2},
+    {2, 6, 3, 1, 2}, {2, 7, 3, 2, 2}, {2, 8, 3, 3, 2}, {2, 9, 3, 4, 2},
+    {2, 6, 8, 1, 3}, {2, 7, 8, 2, 3}, {2, 8, 8, 3, 3}, {2, 9, 8, 4, 3},
+    {3, 12, 4, 1, 2}, {3, 13, 4, 2, 2}, {3, 14, 4, 3, 2}, {3, 15, 4, 4, 2},
+    {4, 5, T15, 1, 4}, {4, 6, T15, 2, 4}, {4, 9, 1, 1, 1}, {4, 11, 1, 2, 1}, {4, 13, 1, 3, 1}, {4, 14, 1, 4, 1},
+    {5, 6, T16, 1, 1}, {5, 7, T17, 1, 1}, {5, 8, 13, 1, 9}, {5, 9, 14, 1, 9},
+};
+/* ADC12_INPn -> chân (H743: INP3 = PA6, INP4 = PC4, INP5 = PB1, INP7 = PA7, INP8 = PC5, INP9 = PB0, INP10..13 =
+ * PC0..3, INP14/15 = PA2/PA3, INP16/17 = PA0/PA1, INP18/19 = PA4/PA5). ADC3 (PF10, ...) chưa mô phỏng. */
+#define VHAL_ADC_NCH 20
+static const int8_t k_adc_ch_pin[VHAL_ADC_NCH] = {
+    -1, -1, -1, PID(0, 6), PID(2, 4), PID(1, 1), -1, PID(0, 7), PID(2, 5), PID(1, 0),
+    PID(2, 0), PID(2, 1), PID(2, 2), PID(2, 3), PID(0, 2), PID(0, 3), PID(0, 0), PID(0, 1), PID(0, 4), PID(0, 5)
 };
 #elif defined(VHAL_STM32L4)
 #define T15 9
@@ -505,7 +538,143 @@ void HAL_NVIC_DisableIRQ(IRQn_Type IRQn) { if (IRQn >= 0 && IRQn < 128) s_irq_en
 
 /* ---- RCC --------------------------------------------------------------- */
 
-#if defined(VHAL_STM32L4)
+#if defined(VHAL_STM32H7)
+/* M6 (41.3/41.9): H7 HSI 64 MHz / HSIDIV, CSI 4 MHz, HSE 8 MHz; PLL1: VCO = src / DIVM1 * DIVN1, SYSCLK = VCO / DIVP1.
+ * HCLK = SYSCLK / D1CPRE / HPRE; PCLK1/2 (APB1/2) = HCLK / D2PPRE1/2; PCLK3 (APB3) = HCLK / D1PPRE; PCLK4 = HCLK / D3PPRE. */
+static uint32_t s_hsi_hz = HSI_HZ;
+static uint32_t s_pclk3 = RESET_HZ, s_pclk4 = RESET_HZ;
+static uint32_t s_vos = 3U;                       /* reset: VOS3 */
+uint32_t vhal_stm32_fdcan_clksel = RCC_FDCANCLKSOURCE_HSE;   /* reset FDCANSEL = hse_ck */
+uint32_t vhal_stm32_pllq_hz, vhal_stm32_pll2q_hz;
+
+static uint32_t h7_src_hz(uint32_t src)
+{
+    return src == RCC_PLLSOURCE_HSE ? HSE_HZ : src == RCC_PLLSOURCE_CSI ? CSI_HZ : s_hsi_hz;
+}
+
+HAL_StatusTypeDef HAL_RCC_OscConfig(RCC_OscInitTypeDef *o)
+{
+    if (o == NULL) return HAL_ERROR;
+    if ((o->OscillatorType & RCC_OSCILLATORTYPE_HSI) && (o->HSIState & 1U)) s_hsi_hz = HSI_HZ >> ((o->HSIState >> 3) & 3U);
+    if (o->PLL.PLLState == RCC_PLL_ON) {
+        uint32_t src = h7_src_hz(o->PLL.PLLSource);
+        uint64_t vco;
+        if (o->PLL.PLLM < 1 || o->PLL.PLLM > 63 || o->PLL.PLLN < 4 || o->PLL.PLLN > 512 || o->PLL.PLLP == 0
+            || (o->PLL.PLLP > 1 && (o->PLL.PLLP & 1U)) || o->PLL.PLLP > 128) {
+            vhal_warn_once("stm32:pll", "Thong so PLL1 khong hop le (DIVM1=%lu DIVN1=%lu DIVP1=%lu; DIVP1 = 1 hoac so chan)",
+                           (unsigned long)o->PLL.PLLM, (unsigned long)o->PLL.PLLN, (unsigned long)o->PLL.PLLP);
+            return HAL_ERROR;
+        }
+        vco = (uint64_t)src / o->PLL.PLLM * o->PLL.PLLN;
+        s_pll_p_hz = (uint32_t)(vco / o->PLL.PLLP);
+        s_pll_r_hz = o->PLL.PLLR ? (uint32_t)(vco / o->PLL.PLLR) : 0;
+        vhal_stm32_pllq_hz = o->PLL.PLLQ ? (uint32_t)(vco / o->PLL.PLLQ) : 0;
+    } else if (o->PLL.PLLState == RCC_PLL_OFF) {
+        s_pll_p_hz = s_pll_r_hz = vhal_stm32_pllq_hz = 0;
+    }
+    return HAL_OK;
+}
+
+static uint32_t ahb_div(uint32_t v)                   /* HPRE / D1CPRE: 1000..1111 = 2,4,8,16,64,128,256,512 */
+{
+    static const uint32_t t8[8] = { 2, 4, 8, 16, 64, 128, 256, 512 };
+    return (v & 0x8U) ? t8[v & 7U] : 1U;
+}
+
+static uint32_t apb_div(uint32_t v)                   /* DxPPRE: 100..111 = 2,4,8,16 */
+{
+    static const uint32_t t4[4] = { 2, 4, 8, 16 };
+    return (v & 0x4U) ? t4[v & 3U] : 1U;
+}
+
+static uint32_t sysclk_of(uint32_t source)
+{
+    switch (source) {
+    case RCC_SYSCLKSOURCE_CSI:    return CSI_HZ;
+    case RCC_SYSCLKSOURCE_HSE:    return HSE_HZ;
+    case RCC_SYSCLKSOURCE_PLLCLK: return s_pll_p_hz ? s_pll_p_hz : s_hsi_hz;
+    default:                      return s_hsi_hz;
+    }
+}
+
+static uint32_t vos_max_hz(uint32_t vos)
+{
+    static const uint32_t t[4] = { 480000000U, 400000000U, 300000000U, 200000000U };
+    return t[vos & 3U];
+}
+
+void vhal_stm32_set_vos(uint32_t scale)
+{
+    s_vos = scale == PWR_REGULATOR_VOLTAGE_SCALE0 ? 0U : scale == PWR_REGULATOR_VOLTAGE_SCALE1 ? 1U
+          : scale == PWR_REGULATOR_VOLTAGE_SCALE2 ? 2U : 3U;
+}
+HAL_StatusTypeDef HAL_PWREx_ControlVoltageScaling(uint32_t VoltageScaling) { vhal_stm32_set_vos(VoltageScaling); return HAL_OK; }
+HAL_StatusTypeDef HAL_PWREx_ConfigSupply(uint32_t SupplySource) { UNUSED(SupplySource); return HAL_OK; }
+void HAL_PWR_EnableBkUpAccess(void) { }
+void HAL_PWR_DisableBkUpAccess(void) { }
+
+HAL_StatusTypeDef HAL_RCCEx_PeriphCLKConfig(RCC_PeriphCLKInitTypeDef *p)
+{
+    if (p == NULL) return HAL_ERROR;
+    if (p->PeriphClockSelection & RCC_PERIPHCLK_FDCAN) {
+        vhal_stm32_fdcan_clksel = p->FdcanClockSelection;
+        if (p->FdcanClockSelection == RCC_FDCANCLKSOURCE_PLL2) {
+            uint32_t m = p->PLL2.PLL2M ? p->PLL2.PLL2M : 1U;
+            uint64_t vco = (uint64_t)HSE_HZ / m * p->PLL2.PLL2N;    /* PLL2 dùng chung PLLSRC; Nucleo: HSE */
+            vhal_stm32_pll2q_hz = (p->PLL2.PLL2Q && p->PLL2.PLL2N) ? (uint32_t)(vco / p->PLL2.PLL2Q) : 0;
+        }
+    }
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_RCC_ClockConfig(RCC_ClkInitTypeDef *c, uint32_t FLatency)
+{
+    uint32_t core;
+    UNUSED(FLatency);
+    if (c == NULL) return HAL_ERROR;
+    if (c->ClockType & RCC_CLOCKTYPE_SYSCLK) s_sysclk = sysclk_of(c->SYSCLKSource);
+    core = s_sysclk / ahb_div(c->SYSCLKDivider >> 8);
+    if (c->ClockType & (RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_HCLK)) s_hclk = core / ahb_div(c->AHBCLKDivider);
+    if (c->ClockType & RCC_CLOCKTYPE_PCLK1)   s_apb1_div = apb_div(c->APB1CLKDivider >> 4);
+    if (c->ClockType & RCC_CLOCKTYPE_PCLK2)   s_apb2_div = apb_div(c->APB2CLKDivider >> 8);
+    s_pclk1 = s_hclk / s_apb1_div;
+    s_pclk2 = s_hclk / s_apb2_div;
+    if (c->ClockType & RCC_CLOCKTYPE_D1PCLK1) s_pclk3 = s_hclk / apb_div(c->APB3CLKDivider >> 4);
+    if (c->ClockType & RCC_CLOCKTYPE_D3PCLK1) s_pclk4 = s_hclk / apb_div(c->APB4CLKDivider >> 4);
+    SystemCoreClock = core;                          /* H7: SystemCoreClock = tần số lõi CPU (sau D1CPRE) */
+    vhal_cfg_clock(s_sysclk, s_hclk, s_pclk1, s_pclk2);      /* H2: đo khi chạy */
+    if (s_sysclk > vos_max_hz(s_vos)) {
+        vhal_warn_once("stm32:vos", "SYSCLK %lu MHz vuot muc VOS%lu (toi da %lu MHz): goi "
+                       "__HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE0) truoc [clock_vos]",
+                       (unsigned long)(s_sysclk / 1000000U), (unsigned long)s_vos,
+                       (unsigned long)(vos_max_hz(s_vos) / 1000000U));
+    }
+    if (s_sysclk > VHAL_MAX_SYSCLK) {
+        vhal_warn_once("stm32:overclock", "SYSCLK %lu MHz vuot muc toi da cua %s (%lu MHz)",
+                       (unsigned long)(s_sysclk / 1000000U), VHAL_CHIP,
+                       (unsigned long)(VHAL_MAX_SYSCLK / 1000000U));
+    }
+    return HAL_OK;
+}
+uint32_t HAL_RCC_GetD3PCLK1Freq(void) { return s_pclk4; }
+uint32_t HAL_RCC_GetPCLK3Freq_H7(void) { return s_pclk3; }
+
+/* Cache / MPU: chỉ API (41.9) */
+void HAL_MPU_Enable(uint32_t MPU_Control) { UNUSED(MPU_Control); }
+void HAL_MPU_Disable(void) { }
+void HAL_MPU_ConfigRegion(MPU_Region_InitTypeDef *MPU_Init) { UNUSED(MPU_Init); }
+void SCB_EnableICache(void) { }
+void SCB_DisableICache(void) { }
+void SCB_InvalidateICache(void) { }
+void SCB_EnableDCache(void) { }
+void SCB_DisableDCache(void) { }
+void SCB_InvalidateDCache(void) { }
+void SCB_CleanDCache(void) { }
+void SCB_CleanInvalidateDCache(void) { }
+void SCB_InvalidateDCache_by_Addr(void *addr, int32_t dsize) { UNUSED(addr); UNUSED(dsize); }
+void SCB_CleanDCache_by_Addr(uint32_t *addr, int32_t dsize) { UNUSED(addr); UNUSED(dsize); }
+void SCB_CleanInvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize) { UNUSED(addr); UNUSED(dsize); }
+#elif defined(VHAL_STM32L4)
 /* L4: MSI theo dải (RCC_MSIRANGE_n), PLL nguồn MSI/HSI16/HSE; SYSCLK = VCO / PLLR, VCO = src / PLLM * PLLN */
 #if defined(VHAL_STM32G)
 static uint32_t s_msi_hz = 16000000U;     /* G0/G4 không có MSI: nguồn mặc định = HSI16 (HSISYS ở G0) */
@@ -707,6 +876,7 @@ static uint32_t sysclk_of(uint32_t source)
 }
 #endif /* RCC F4 / L4 / F1 */
 
+#if !defined(VHAL_STM32H7)
 HAL_StatusTypeDef HAL_RCC_ClockConfig(RCC_ClkInitTypeDef *c, uint32_t FLatency)
 {
     UNUSED(FLatency);
@@ -737,6 +907,7 @@ HAL_StatusTypeDef HAL_RCC_ClockConfig(RCC_ClkInitTypeDef *c, uint32_t FLatency)
     }
     return HAL_OK;
 }
+#endif /* !H7 */
 
 uint32_t HAL_RCC_GetSysClockFreq(void) { return s_sysclk; }
 uint32_t HAL_RCC_GetHCLKFreq(void)     { return s_hclk; }
@@ -1253,6 +1424,17 @@ uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef *hadc)
         int idx = adc_channel_index(hadc->vhal_channel);
         v = idx >= 0 ? vhal_adc_read((uint8_t)idx) : 0U;
     }
+#if defined(VHAL_STM32H7)
+    /* 41.9: WS 0..4095 quy đổi sang độ phân giải code chọn (16 bit lặp bit cao: 4095 -> 65535) */
+    switch (hadc->Init.Resolution) {
+    case ADC_RESOLUTION_14B: v = (v << 2) | (v >> 10); break;
+    case ADC_RESOLUTION_12B: break;
+    case ADC_RESOLUTION_10B: v >>= 2; break;
+    case ADC_RESOLUTION_8B:  v >>= 4; break;
+    default:                 v = (v << 4) | (v >> 8); break;     /* ADC_RESOLUTION_16B (= 0, mặc định) */
+    }
+    UNUSED(shift);
+#else
     switch (hadc->Init.Resolution) {
     case ADC_RESOLUTION_10B: shift = 2; break;
     case ADC_RESOLUTION_8B:  shift = 4; break;
@@ -1261,6 +1443,7 @@ uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef *hadc)
     }
     v >>= shift;
     if (hadc->Init.DataAlign == ADC_DATAALIGN_LEFT) v <<= (16U - (12U - shift));
+#endif
     hadc->Instance->DR = v;
     return v;
 }
@@ -1636,13 +1819,20 @@ HAL_StatusTypeDef HAL_I2CEx_ConfigDigitalFilter(I2C_HandleTypeDef *hi2c, uint32_
 #if defined(VHAL_STM32G0)
 HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *hadc) { return hadc ? HAL_OK : HAL_ERROR; }
 #endif
-#if defined(VHAL_STM32G)
+#if defined(VHAL_STM32_UART_PRESC)
 HAL_StatusTypeDef HAL_UARTEx_SetTxFifoThreshold(UART_HandleTypeDef *h, uint32_t t) { UNUSED(t); return h ? HAL_OK : HAL_ERROR; }
 HAL_StatusTypeDef HAL_UARTEx_SetRxFifoThreshold(UART_HandleTypeDef *h, uint32_t t) { UNUSED(t); return h ? HAL_OK : HAL_ERROR; }
 HAL_StatusTypeDef HAL_UARTEx_EnableFifoMode(UART_HandleTypeDef *h) { return h ? HAL_OK : HAL_ERROR; }
 HAL_StatusTypeDef HAL_UARTEx_DisableFifoMode(UART_HandleTypeDef *h) { return h ? HAL_OK : HAL_ERROR; }
 #endif
-#if defined(VHAL_STM32L4) && !defined(VHAL_STM32G0)
+#if defined(VHAL_STM32H7)
+HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *hadc, uint32_t CalibrationMode, uint32_t SingleDiff)
+{
+    UNUSED(CalibrationMode);
+    UNUSED(SingleDiff);
+    return hadc ? HAL_OK : HAL_ERROR;
+}
+#elif defined(VHAL_STM32L4) && !defined(VHAL_STM32G0)
 HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *hadc, uint32_t SingleDiff)
 {
     UNUSED(SingleDiff);

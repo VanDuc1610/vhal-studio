@@ -27,8 +27,15 @@ CHIPS = {
                                        "vco_in": (2.66, 16), "vco_out": (64, 344)}},
     "g4": {"hsi": 16, "hse": 24, "pll": {"m": (1, 16), "n": (8, 127), "p": (2, 4, 6, 8),
                                         "vco_in": (2.66, 16), "vco_out": (96, 344)}},
+    # M6 (41.9): H743 rev V — HSI 64 MHz (HSIDIV 1 trên form), CSI 4 MHz, HSE 8 MHz (MCO ST-LINK);
+    # PLL1 DIVM 1..63, DIVN 4..512, DIVP 1 hoặc chẵn 2..128; đầu vào 1..16 MHz, VCO 150..960 MHz
+    "h7": {"hsi": 64, "hse": 8, "csi": 4, "pll": {"m": (1, 63), "n": (4, 512), "p": (1,) + tuple(range(2, 129, 2)),
+                                                  "vco_in": (1, 16), "vco_out": (150, 960)}},
 }
 G_CHIPS = ("g0", "g4")
+# M6 (41.9): ngưỡng theo VOS của H743 rev V: (SYSCLK, HCLK, PCLK) MHz
+H7_VOS = {0: (480, 240, 120), 1: (400, 200, 100), 2: (300, 150, 75), 3: (200, 100, 50)}
+H7_BUSES = ("apb1", "apb2", "apb3", "apb4")
 PLLR_CHIPS = ("l4", "g0", "g4")     # trường clock.p mang PLLR
 BOARD_CLOCK = {
     "nucleo_f446re": {"chip": "f4", "mcu": "STM32F446", "reset_mhz": 16, "reset_src": "hsi",
@@ -51,6 +58,9 @@ BOARD_CLOCK = {
                       "max": {"sysclk": 170, "hclk": 170, "pclk1": 170, "pclk2": 170}},
     "nucleo_g474re": {"chip": "g4", "mcu": "STM32G474", "reset_mhz": 16, "reset_src": "hsi",
                       "max": {"sysclk": 170, "hclk": 170, "pclk1": 170, "pclk2": 170}},
+    # M6 (41.3): H743 — giới hạn tuyệt đối = VOS0; ngưỡng từng VOS ở H7_VOS
+    "nucleo_h743zi2": {"chip": "h7", "mcu": "STM32H743", "reset_mhz": 64, "reset_src": "hsi",
+                       "max": {"sysclk": 480, "hclk": 240, "pclk1": 120, "pclk2": 120, "pclk3": 120, "pclk4": 120}},
     "esp32_arduino": {"chip": "esp32", "mcu": "ESP32", "reset_mhz": 240, "cpu": (80, 160, 240)},
     "esp32_idf": {"chip": "esp32", "mcu": "ESP32", "reset_mhz": 160, "cpu": (80, 160, 240)},
     # M2 (37.2): S3 tối đa 240 MHz, C3 160 MHz (RISC-V)
@@ -77,6 +87,7 @@ APB2_PERIPH = {
     "f1": {"USART1", "TIM1", "ADC1", "ADC2"},
     "g0": set(),                                          # M5: một bus APB
     "g4": {"USART1", "TIM1", "TIM8", "TIM15", "TIM16", "TIM17", "TIM20"},
+    "h7": {"USART1", "USART6", "TIM1", "TIM8", "TIM15", "TIM16", "TIM17"},     # M6 (41.9)
 }
 ESP32_ADC2 = {"GPIO4": 0, "GPIO0": 1, "GPIO2": 2, "GPIO15": 3, "GPIO13": 4, "GPIO12": 5, "GPIO14": 6,
               "GPIO27": 7, "GPIO25": 8, "GPIO26": 9}
@@ -258,6 +269,8 @@ def _auto_stm32(board, mhz):
     chip, mx = bc["chip"], bc["max"]
     c = CHIPS[chip]
     clk = None
+    if chip == "h7":
+        return _auto_h7(mhz)
     if chip == "f4":
         if mhz == c["hsi"]:
             clk = {"source": "hsi"}
@@ -313,6 +326,45 @@ def _auto_stm32(board, mhz):
     return clk
 
 
+def _h7_vos_for(sys_mhz, hclk_mhz=0, pclk_mhz=0):
+    """Mức điện áp thấp nhất đủ chạy (số VOS lớn nhất thỏa ngưỡng); None nếu vượt cả VOS0."""
+    for v in (3, 2, 1, 0):
+        s, h, pc = H7_VOS[v]
+        if sys_mhz <= s + 1e-6 and hclk_mhz <= h + 1e-6 and pclk_mhz <= pc + 1e-6:
+            return v
+    return None
+
+
+def _auto_h7(mhz):
+    """41.9: H7 dạng gọn — PLL1 từ HSI 64 MHz, VOS thấp nhất đủ chạy, chia AHB/APB vừa ngưỡng VOS đó."""
+    c = CHIPS["h7"]
+    if mhz == c["hsi"]:
+        clk = {"source": "hsi"}
+    else:
+        clk, pl = None, c["pll"]
+        for m in (4, 8, 32, 16):
+            vin = c["hsi"] / m
+            for p in (2, 4, 6, 8, 1):
+                n = mhz * p / vin
+                if n == int(n) and pl["n"][0] <= n <= pl["n"][1] and pl["vco_out"][0] <= vin * n <= pl["vco_out"][1]:
+                    clk = {"source": "pll", "pll_src": "hsi", "m": m, "n": int(n), "p": p, "q": 2}
+                    break
+            if clk:
+                break
+        if clk is None:
+            return None
+    vos = _h7_vos_for(mhz)
+    if vos is None:
+        vos = 0
+    _, hmax, pmax = H7_VOS[vos]
+    clk["ahb"] = next((d for d in AHB_DIVS if mhz / d <= hmax), 512)
+    hclk = mhz / clk["ahb"]
+    for k in H7_BUSES:
+        clk[k] = next((d for d in APB_DIVS if hclk / d <= pmax), 16)
+    clk["vos"] = vos
+    return clk
+
+
 def normalize_clock(board, clock):
     """clock (đầy đủ / gọn / None) -> (clock đầy đủ, [lỗi]). None = clock khởi động."""
     bc = _bc(board)
@@ -335,6 +387,8 @@ def normalize_clock(board, clock):
         cpu = _num((clock or {}).get("cpu_mhz"), bc["reset_mhz"]) if clock else bc["reset_mhz"]
         return {"cpu_mhz": cpu}, []
     if not clock:
+        if bc["chip"] == "h7":                           # 41.9: reset H7 = HSI 64 MHz, VOS3
+            return {"source": "hsi", "ahb": 1, "apb1": 1, "apb2": 1, "apb3": 1, "apb4": 1, "vos": 3}, []
         return {"source": bc["reset_src"], "ahb": 1, "apb1": 1, "apb2": 1}, []
     if "sysclk_mhz" in clock and not clock.get("source"):
         mhz = _num(clock.get("sysclk_mhz"))
@@ -397,7 +451,7 @@ def clock_tree(board, clock=None):
         if name in chip:
             return chip[name]
         errs.append(_issue("error", "clock_over", f"Nguồn clock '{name}' không có trên {bc['mcu']}",
-                           "", "Chọn " + "/".join(k.upper() for k in ("hsi", "hse", "msi") if k in chip)))
+                           "", "Chọn " + "/".join(k.upper() for k in ("hsi", "hse", "msi", "csi") if k in chip)))
         return chip["hsi"]
 
     if src == "pll":
@@ -439,7 +493,11 @@ def clock_tree(board, clock=None):
     else:
         sys_mhz = osc(src)
     divs = {}
-    for k, allowed, label in (("ahb", AHB_DIVS, "AHB"), ("apb1", APB_DIVS, "APB1"), ("apb2", APB_DIVS, "APB2")):
+    is_h7 = bc["chip"] == "h7"
+    bus_list = (("ahb", AHB_DIVS, "AHB"), ("apb1", APB_DIVS, "APB1"), ("apb2", APB_DIVS, "APB2"))
+    if is_h7:
+        bus_list += (("apb3", APB_DIVS, "APB3"), ("apb4", APB_DIVS, "APB4"))
+    for k, allowed, label in bus_list:
         d = _num(full.get(k), 1)
         if d not in allowed:
             errs.append(_issue("error", "clock_over", f"Bộ chia {label} = {full.get(k)} không có",
@@ -447,7 +505,8 @@ def clock_tree(board, clock=None):
             d = 1
         divs[k] = d
     sysclk = sys_mhz * MHZ
-    hclk = sysclk / divs["ahb"]
+    d1cpre = _num(full.get("d1cpre"), 1) if is_h7 else 1          # H7: D1CPRE (form cố định 1; code có thể đặt)
+    hclk = sysclk / (d1cpre if d1cpre in AHB_DIVS else 1) / divs["ahb"]
     pclk1, pclk2 = hclk / divs["apb1"], hclk / divs["apb2"]
     t1 = pclk1 * (1 if divs["apb1"] == 1 else 2)
     t2 = pclk2 * (1 if divs["apb2"] == 1 else 2)
@@ -464,6 +523,8 @@ def clock_tree(board, clock=None):
     r = lambda v: int(round(v))
     out = {"sysclk": r(sysclk), "hclk": r(hclk), "pclk1": r(pclk1), "pclk2": r(pclk2), "timclk1": r(t1),
            "timclk2": r(t2), "max": mx, "config": full, "errors": errs}
+    if is_h7:                                             # M6 (41.3, 41.9)
+        _h7_tree(bc, full, out, errs, sysclk, hclk, divs, mx, src)
     if bc["chip"] in G_CHIPS:                             # M5 (40.8)
         out.update(chip=bc["chip"], reset_mhz=bc["reset_mhz"])
         if bc["chip"] == "g0":                            # một bus APB: không có PCLK2 / TIMCLK2
@@ -477,6 +538,65 @@ def clock_tree(board, clock=None):
                                "Gọi HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1_BOOST) trước khi "
                                "bật PLL (cấu hình: boost = true), hoặc giảm SYSCLK ≤ 150 MHz."))
     return out
+
+
+def _h7_tree(bc, full, out, errs, sysclk, hclk, divs, mx, src):
+    """Bổ sung clock_tree của H7: PCLK3/4, PLL1Q, VOS (tự chọn hoặc kiểm), clock_vos."""
+    full = dict(full)
+    for k in ("apb3", "apb4"):
+        full.setdefault(k, 1)
+    pclk3, pclk4 = hclk / divs["apb3"], hclk / divs["apb4"]
+    for key, val, label in (("pclk3", pclk3, "PCLK3 (APB3)"), ("pclk4", pclk4, "PCLK4 (APB4)")):
+        if val > mx[key] + 1:
+            errs.append(_issue("error", "clock_over",
+                               f"{label} {val / MHZ:g} MHz vượt giới hạn {mx[key] // MHZ} MHz của {bc['mcu']}",
+                               "Chạy quá tần số cho phép thì chip thật treo hoặc ngoại vi sai.",
+                               f"Giảm {label} xuống ≤ {mx[key] // MHZ} MHz (tăng bộ chia APB)."))
+    q = None
+    if src == "pll":
+        full.setdefault("q", 2)
+        qd = _num(full.get("q"), 2)
+        if not isinstance(qd, int) or not 1 <= qd <= 128:
+            errs.append(_issue("error", "clock_over", f"DIVQ1 = {full.get('q')} ngoài dải 1–128", "", "Chọn 1–128."))
+            qd = 2
+        m, n = _num(full.get("m"), 1) or 1, _num(full.get("n"), 4) or 4
+        vin_src = CHIPS["h7"].get(str(full.get("pll_src") or "hsi").lower(), 64)
+        q = vin_src / m * n / qd * MHZ
+    pmax = max(out["pclk1"], out["pclk2"], pclk3, pclk4)
+    vos = full.get("vos")
+    if vos is None:                                       # 41.9: thiếu vos -> mức điện áp thấp nhất đủ chạy
+        vos = _h7_vos_for(sysclk / MHZ, hclk / MHZ)
+        vos = 0 if vos is None else vos
+        full["vos"] = vos
+    elif _num(vos) not in H7_VOS:
+        errs.append(_issue("error", "clock_vos", f"VOS = {vos} không hợp lệ",
+                           "STM32H743 có các mức VOS0..VOS3.", "Chọn vos 0–3."))
+        vos = None
+    if vos is not None:
+        vos = _num(vos)
+        s, h, pc = H7_VOS[vos]
+        over = []
+        if sysclk > s * MHZ + 1:
+            over.append(f"SYSCLK {sysclk / MHZ:g} > {s} MHz")
+        if hclk > h * MHZ + 1:
+            over.append(f"HCLK {hclk / MHZ:g} > {h} MHz")
+        if over and _h7_vos_for(sysclk / MHZ, hclk / MHZ) is not None:    # PCLK chỉ so trần tuyệt đối (mx)
+            need = _h7_vos_for(sysclk / MHZ, hclk / MHZ)
+            errs.append(_issue("error", "clock_vos",
+                               f"VOS{vos} không đủ cho cấu hình này ({'; '.join(over)})",
+                               "Mỗi mức điện áp lõi (VOS) của STM32H743 có trần tần số riêng; chạy quá trần thì chip thật "
+                               "không bảo đảm ổn định (RM0433 6.6.2).",
+                               f"Đặt VOS{need} (__HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE{need})) "
+                               "hoặc giảm tần số."))
+    r = lambda v: int(round(v))  # noqa: E731
+    t1 = out["pclk1"] * (1 if divs["apb1"] == 1 else 2)
+    t2 = out["pclk2"] * (1 if divs["apb2"] == 1 else 2)
+    out.update(chip="h7", reset_mhz=bc["reset_mhz"], pclk3=r(pclk3), pclk4=r(pclk4),
+               pll1q=r(q) if q else None, timclk1=r(min(t1, hclk)), timclk2=r(min(t2, hclk)),
+               buses=list(H7_BUSES), sources=["hsi", "csi", "hse", "pll"], pll_sources=["hsi", "csi", "hse"],
+               vos_limits={str(v): {"sysclk": a * MHZ, "hclk": b * MHZ, "pclk": c * MHZ}
+                           for v, (a, b, c) in H7_VOS.items()},
+               config=full)
 
 
 def periph_clock(board, tree, periph):
@@ -781,7 +901,9 @@ _HAL_FIELD = re.compile(r"\b([A-Za-z_]\w*)\s*\.\s*Init\s*\.\s*(BaudRate|WordLeng
 _HAL_PWMCH = re.compile(r"\bHAL_TIM_PWM_(?:ConfigChannel|Start(?:_IT|_DMA)?)\s*\(\s*&?\s*([A-Za-z_]\w*)\s*,\s*"
                         r"(?:&\s*\w+\s*,\s*)?(TIM_CHANNEL_\d)")
 _HAL_RCC = re.compile(r"\b\w+\s*\.\s*(?:PLL\s*\.\s*)?(PLLM|PLLN|PLLP|PLLR|PLLMUL|PLLSource|SYSCLKSource|AHBCLKDivider|"
-                      r"APB1CLKDivider|APB2CLKDivider|HSEPredivValue|OscillatorType|MSIClockRange|HSIDiv)\s*=\s*([^;]+);")
+                      r"APB1CLKDivider|APB2CLKDivider|APB3CLKDivider|APB4CLKDivider|SYSCLKDivider|PLLQ|HSEPredivValue|OscillatorType|MSIClockRange|HSIDiv|HSIState)\s*=\s*([^;]+);")
+_HAL_VOS = re.compile(r"\b(?:__HAL_PWR_VOLTAGESCALING_CONFIG|HAL_PWREx_ControlVoltageScaling)\s*\(\s*"
+                      r"PWR_REGULATOR_VOLTAGE_SCALE([0-3])\s*\)")
 _HAL_BOOST = re.compile(r"\bHAL_PWREx_ControlVoltageScaling\s*\(\s*PWR_REGULATOR_VOLTAGE_SCALE1_BOOST\s*\)")
 
 
@@ -909,9 +1031,10 @@ def _from_hal(code, profile, board):
             first = first if (first and m.group(1) not in ("PLLN", "PLLMUL")) else (path, _line(t, m.start()))
     if rcc:
         src = rcc.get("SYSCLKSource", "RCC_SYSCLKSOURCE_PLLCLK")
-        clock = {"source": "pll" if "PLL" in src else "hse" if "HSE" in src else "msi" if "MSI" in src else "hsi",
+        clock = {"source": "pll" if "PLL" in src else "hse" if "HSE" in src else "msi" if "MSI" in src
+                 else "csi" if "CSI" in src else "hsi",
                  "pll_src": "hse" if "HSE" in rcc.get("PLLSource", "") else "msi" if "MSI" in rcc.get("PLLSource", "")
-                 else "hsi",
+                 else "csi" if "CSI" in rcc.get("PLLSource", "") else "hsi",
                  "ahb": _tail_int(rcc.get("AHBCLKDivider", "1")) or 1,
                  "apb1": _tail_int(rcc.get("APB1CLKDivider", "1")) or 1,
                  "apb2": _tail_int(rcc.get("APB2CLKDivider", "1")) or 1}
@@ -928,6 +1051,13 @@ def _from_hal(code, profile, board):
             clock["hsidiv"] = _tail_int(rcc["HSIDiv"]) or 1
         if chip_ == "g4":                                  # M5 (40.8): boost do code đặt
             clock["boost"] = any(_HAL_BOOST.search(t) for t in code.texts.values())
+        if chip_ == "h7":                                  # M6 (41.9): APB3/4, D1CPRE, DIVQ1, VOS do code đặt
+            for k, key in (("APB3CLKDivider", "apb3"), ("APB4CLKDivider", "apb4"), ("SYSCLKDivider", "d1cpre"),
+                           ("PLLQ", "q")):
+                if k in rcc:
+                    clock[key] = _tail_int(rcc[k]) or 1
+            vm = [m.group(1) for t in code.texts.values() for m in _HAL_VOS.finditer(t)]
+            clock["vos"] = int(vm[-1]) if vm else 3            # không gọi -> VOS3 như lúc reset
         clock["file"], clock["line"] = first
     return pins, periph, clock, False
 
@@ -1296,8 +1426,8 @@ def config_from_code(files, profile, board):
     code = _Code(files)
     if _family(profile) == "stm32":
         # nhãn chân mặc định trong main.h của board (LD2_Pin, B1_Pin…) khi dự án không tự có main.h định nghĩa
-        fam = {"f4": "stm32f4", "l4": "stm32l4", "f1": "stm32f1", "g0": "stm32g0", "g4": "stm32g4"}.get(
-            _bc(board).get("chip"))
+        fam = {"f4": "stm32f4", "l4": "stm32l4", "f1": "stm32f1", "g0": "stm32g0", "g4": "stm32g4",
+               "h7": "stm32h7"}.get(_bc(board).get("chip"))
         try:
             bt = (P.CRUNTIME / "boards" / fam / "include" / "main.h").read_text(encoding="utf-8", errors="replace")
             for m in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)[ \t]+([^\n]+?)[ \t]*$", _strip(bt), re.M):
@@ -1737,6 +1867,8 @@ _AF_F4 = {"TIM1": 1, "TIM2": 1, "TIM3": 2, "TIM4": 2, "TIM5": 2, "TIM8": 3, "TIM
 _AF_G0 = {"USART1": 1, "USART2": 1, "USART3": 4, "USART4": 4, "LPUART1": 6, "I2C1": 6, "I2C2": 6}
 _AF_G4 = {"USART1": 7, "USART2": 7, "USART3": 7, "UART4": 5, "UART5": 5, "LPUART1": 12, "I2C1": 4, "I2C2": 4,
           "I2C3": 8, "FDCAN1": 9, "FDCAN2": 9, "FDCAN3": 11}
+# M6: H743 — F4 + TIM12 AF2, TIM15 AF4, TIM16/17 AF1, LPUART1 AF8 (PB6/PB7), FDCAN AF9
+_AF_H7 = dict(_AF_F4, TIM12=2, TIM15=4, TIM16=1, TIM17=1, LPUART1=8, FDCAN1=9, FDCAN2=9, USART6=7)
 _G_TIM = {}
 
 
@@ -1763,6 +1895,8 @@ def _af_num(profile, pin, signal):
         if fam == "stm32g4" and per == "LPUART1" and pin not in ("PA2", "PA3"):
             return 8
         return tab.get(per)
+    if fam == "stm32h7":
+        return _AF_H7.get(per)
     return _AF_F4.get(per)
 
 
@@ -1793,7 +1927,8 @@ def _merge_user(new, old):
 def _latency(board, mhz):
     chip = _bc(board)["chip"]
     steps = {"f4": (30, 60, 90, 120, 150, 180), "l4": (16, 32, 48, 64, 80), "f1": (24, 48, 72),
-             "g0": (24, 48, 64), "g4": (34, 68, 102, 136, 170)}[chip]
+             "g0": (24, 48, 64), "g4": (34, 68, 102, 136, 170),
+             "h7": (70, 140, 185, 225, 240)}[chip]          # H7: theo HCLK (AXI) ở VOS0/1
     if board == "nucleo_f411re":
         steps = (30, 64, 90, 100)
     return next((i for i, s in enumerate(steps) if mhz <= s), len(steps) - 1)
@@ -1813,7 +1948,8 @@ def _hal_sym(pin, labels):
 
 def _board_labels(board):
     """Nhãn mặc định trong main.h của board ({pin: label}) + các dòng `#define X_IRQn Y`."""
-    fam = {"f4": "stm32f4", "l4": "stm32l4", "f1": "stm32f1", "g0": "stm32g0", "g4": "stm32g4"}[_bc(board)["chip"]]
+    fam = {"f4": "stm32f4", "l4": "stm32l4", "f1": "stm32f1", "g0": "stm32g0", "g4": "stm32g4",
+           "h7": "stm32h7"}[_bc(board)["chip"]]
     try:
         text = (P.CRUNTIME / "boards" / fam / "include" / "main.h").read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -1839,9 +1975,61 @@ def _ifblock(var, i, per, body):
     return [f"  {'else ' if i else ''}if ({var}->Instance == {per})", "  {"] + body + ["  }"]
 
 
+def _gen_h7_clock(full, tree):
+    """M6 (41.3): SystemClock_Config cho STM32H743 (LDO, VOS, PLL1, D1CPRE/HPRE/D1PPRE/D2PPRE1/2/D3PPRE)."""
+    src = full.get("source", "pll")
+    osc = {"hsi": "HSI", "hse": "HSE", "csi": "CSI"}[full.get("pll_src", "hsi") if src == "pll" else src]
+    vos = int(full.get("vos", 3))
+    L = ["void SystemClock_Config(void)", "{", "  RCC_OscInitTypeDef RCC_OscInitStruct = {0};",
+         "  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};", "",
+         "  HAL_PWREx_ConfigSupply(PWR_LDO_SUPPLY);",
+         f"  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE{vos});",
+         "  while(!__HAL_PWR_GET_FLAG(PWR_FLAG_VOSRDY)) {}", "",
+         f"  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_{osc};"]
+    if osc == "HSI":
+        L += ["  RCC_OscInitStruct.HSIState = RCC_HSI_DIV1;",
+              "  RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;"]
+    elif osc == "HSE":
+        L.append("  RCC_OscInitStruct.HSEState = RCC_HSE_BYPASS;")
+    else:
+        L += ["  RCC_OscInitStruct.CSIState = RCC_CSI_ON;",
+              "  RCC_OscInitStruct.CSICalibrationValue = RCC_CSICALIBRATION_DEFAULT;"]
+    if src == "pll":
+        vin = CHIPS["h7"][str(full.get("pll_src") or "hsi").lower()] / int(full["m"])
+        rge = 0 if vin < 2 else 1 if vin < 4 else 2 if vin < 8 else 3
+        vco = vin * int(full["n"])
+        L += ["  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;",
+              f"  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_{osc};",
+              f"  RCC_OscInitStruct.PLL.PLLM = {full['m']};", f"  RCC_OscInitStruct.PLL.PLLN = {full['n']};",
+              f"  RCC_OscInitStruct.PLL.PLLP = {full['p']};", f"  RCC_OscInitStruct.PLL.PLLQ = {full.get('q', 2)};",
+              "  RCC_OscInitStruct.PLL.PLLR = 2;",
+              f"  RCC_OscInitStruct.PLL.PLLRGE = RCC_PLL1VCIRANGE_{rge};",
+              f"  RCC_OscInitStruct.PLL.PLLVCOSEL = RCC_PLL1VCO{'MEDIUM' if vco <= 420 and vin < 2 else 'WIDE'};",
+              "  RCC_OscInitStruct.PLL.PLLFRACN = 0;"]
+    else:
+        L.append("  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_NONE;")
+    hclk_mhz = (tree.get("hclk") or 0) / MHZ
+    lat = next((i for i, s in enumerate((70, 140, 185, 225, 240)) if hclk_mhz <= s), 4)
+    L += ["  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)", "  {", "    Error_Handler();", "  }",
+          "  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK",
+          "                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2",
+          "                              |RCC_CLOCKTYPE_D3PCLK1|RCC_CLOCKTYPE_D1PCLK1;",
+          f"  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_{ {'pll': 'PLLCLK', 'hsi': 'HSI', 'hse': 'HSE', 'csi': 'CSI'}[src]};",
+          f"  RCC_ClkInitStruct.SYSCLKDivider = RCC_SYSCLK_DIV{int(full.get('d1cpre') or 1)};",
+          f"  RCC_ClkInitStruct.AHBCLKDivider = RCC_HCLK_DIV{full.get('ahb', 1)};",
+          f"  RCC_ClkInitStruct.APB3CLKDivider = RCC_APB3_DIV{full.get('apb3', 1)};",
+          f"  RCC_ClkInitStruct.APB1CLKDivider = RCC_APB1_DIV{full.get('apb1', 1)};",
+          f"  RCC_ClkInitStruct.APB2CLKDivider = RCC_APB2_DIV{full.get('apb2', 1)};",
+          f"  RCC_ClkInitStruct.APB4CLKDivider = RCC_APB4_DIV{full.get('apb4', 1)};", "",
+          f"  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_{lat}) != HAL_OK)",
+          "  {", "    Error_Handler();", "  }", "}"]
+    return "\n".join(L)
+
+
 def _gen_hal(po, profile, board, nfiles):
     chip = _bc(board)["chip"]
-    fam = {"f4": "stm32f4xx", "l4": "stm32l4xx", "f1": "stm32f1xx", "g0": "stm32g0xx", "g4": "stm32g4xx"}[chip]
+    fam = {"f4": "stm32f4xx", "l4": "stm32l4xx", "f1": "stm32f1xx", "g0": "stm32g0xx", "g4": "stm32g4xx",
+           "h7": "stm32h7xx"}[chip]
     tree = clock_tree(board, po.get("clock"))
     errs = [e for e in tree["errors"] if e["code"] != "clock_boost"]      # 40.8: codegen tự sinh boost
     if errs:
@@ -1862,7 +2050,7 @@ def _gen_hal(po, profile, board, nfiles):
             periph.setdefault(per, {})
         elif c["func"] == "adc" and s:
             per = s.split("_")[0]
-            uses.setdefault(per, {})[s.split("_IN")[-1]] = pin
+            uses.setdefault(per, {})[s.split("_IN")[-1].lstrip("P")] = pin
             periph.setdefault(per, {})
     for per in list(periph):    # UART/I2C khai ở periph mà chân không ra header (VD USART2 VCP) -> chân mặc định
         if re.match(r"(?:LP)?US?ART|UART|I2C", per) and per not in uses:
@@ -1883,7 +2071,7 @@ def _gen_hal(po, profile, board, nfiles):
 
     # ---- SystemClock_Config
     src = full.get("source", "pll")
-    osc = {"hsi": "HSI", "hse": "HSE", "msi": "MSI"}[full.get("pll_src", "hsi") if src == "pll" else src]
+    osc = {"hsi": "HSI", "hse": "HSE", "msi": "MSI", "csi": "CSI"}[full.get("pll_src", "hsi") if src == "pll" else src]
     L = ["void SystemClock_Config(void)", "{", "  RCC_OscInitTypeDef RCC_OscInitStruct = {0};",
          "  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};", ""]
     if chip == "f4":
@@ -1941,6 +2129,8 @@ def _gen_hal(po, profile, board, nfiles):
           f"  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_{_latency(board, sysmhz)}) != HAL_OK)",
           "  {", "    Error_Handler();", "  }", "}"]
     funcs.append("\n".join(L))
+    if chip == "h7":                                       # M6 (41.3): SystemClock_Config riêng của H7
+        funcs[-1] = _gen_h7_clock(full, tree)
 
     # ---- ngoại vi
     for per in order:
@@ -1959,7 +2149,8 @@ def _gen_hal(po, profile, board, nfiles):
                 f"  {h}.Init.HwFlowCtl = UART_HWCONTROL_NONE;", f"  {h}.Init.OverSampling = UART_OVERSAMPLING_16;",
                 *([f"  {h}.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;",
                    f"  {h}.Init.ClockPrescaler = UART_PRESCALER_DIV1;",
-                   f"  {h}.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;"] if chip in G_CHIPS else []),
+                   f"  {h}.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;"] if chip in G_CHIPS + ("h7",)
+                  else []),
                 f"  if (HAL_UART_Init(&{h}) != HAL_OK)", "  {", "    Error_Handler();", "  }", "}"]))
             msp["uart"].append((per, [(u.get("TX"), "AF_PP"), (u.get("RX"), "INPUT" if chip == "f1" else "AF_PP")]))
         elif per.startswith("I2C"):
@@ -1967,7 +2158,8 @@ def _gen_hal(po, profile, board, nfiles):
             protos.append(f"static void MX_{per}_Init(void);")
             inits.append(f"  MX_{per}_Init();")
             hz = int(d.get("hz") or 100000)
-            speed = ([f"  {h}.Init.Timing = {'0x00702991' if hz >= 400000 else '0x10909CEC'};"] if chip in PLLR_CHIPS else
+            speed = ([f"  {h}.Init.Timing = {'0x00702991' if hz >= 400000 else '0x10909CEC'};"]
+                     if chip in PLLR_CHIPS + ("h7",) else
                      [f"  {h}.Init.ClockSpeed = {hz};", f"  {h}.Init.DutyCycle = I2C_DUTYCYCLE_2;"])
             funcs.append("\n".join([
                 f"static void MX_{per}_Init(void)", "{", f"  {h}.Instance = {per};", *speed,
@@ -2004,23 +2196,27 @@ def _gen_hal(po, profile, board, nfiles):
             inits.append(f"  MX_{per}_Init();")
             chs = sorted(int(c) for c in u if str(c).isdigit()) or [0]
             samp = {"f4": "ADC_SAMPLETIME_3CYCLES", "l4": "ADC_SAMPLETIME_2CYCLES_5", "f1": "ADC_SAMPLETIME_1CYCLE_5",
-                    "g0": "ADC_SAMPLINGTIME_COMMON_1", "g4": "ADC_SAMPLETIME_2CYCLES_5"}
+                    "g0": "ADC_SAMPLINGTIME_COMMON_1", "g4": "ADC_SAMPLETIME_2CYCLES_5",
+                    "h7": "ADC_SAMPLETIME_1CYCLE_5"}
             body = [f"static void MX_{per}_Init(void)", "{", "  ADC_ChannelConfTypeDef sConfig = {0};", "",
                     f"  {h}.Instance = {per};"]
             if chip != "f1":
                 body += [f"  {h}.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV4;",
-                         f"  {h}.Init.Resolution = ADC_RESOLUTION_{int(d.get('bits') or 12)}B;"]
+                         f"  {h}.Init.Resolution = ADC_RESOLUTION_{int(d.get('bits') or (16 if chip == 'h7' else 12))}B;"]
             body += [f"  {h}.Init.ScanConvMode = DISABLE;", f"  {h}.Init.ContinuousConvMode = DISABLE;",
                      f"  {h}.Init.DiscontinuousConvMode = DISABLE;",
                      f"  {h}.Init.ExternalTrigConv = ADC_SOFTWARE_START;",
-                     f"  {h}.Init.DataAlign = ADC_DATAALIGN_RIGHT;", f"  {h}.Init.NbrOfConversion = 1;",
+                     *([f"  {h}.Init.ConversionDataManagement = ADC_CONVERSIONDATA_DR;",
+                        f"  {h}.Init.LeftBitShift = ADC_LEFTBITSHIFT_NONE;"] if chip == "h7"
+                       else [f"  {h}.Init.DataAlign = ADC_DATAALIGN_RIGHT;"]),
+                     f"  {h}.Init.NbrOfConversion = 1;",
                      *([f"  {h}.Init.SamplingTimeCommon1 = ADC_SAMPLETIME_1CYCLE_5;"] if chip == "g0" else []),
                      f"  if (HAL_ADC_Init(&{h}) != HAL_OK)", "  {", "    Error_Handler();", "  }",
                      f"  sConfig.Channel = ADC_CHANNEL_{chs[0]};",
                      f"  sConfig.Rank = {'1' if chip == 'f4' else 'ADC_REGULAR_RANK_1'};",
                      f"  sConfig.SamplingTime = {samp[chip]};",
                      *(["  sConfig.SingleDiff = ADC_SINGLE_ENDED;", "  sConfig.OffsetNumber = ADC_OFFSET_NONE;"]
-                       if chip == "g4" else []),
+                       if chip in ("g4", "h7") else []),
                      f"  if (HAL_ADC_ConfigChannel(&{h}, &sConfig) != HAL_OK)", "  {", "    Error_Handler();", "  }",
                      "}"]
             funcs.append("\n".join(body))
@@ -2111,7 +2307,7 @@ def _gen_hal(po, profile, board, nfiles):
         out, by = [], {}
         for pin, mode in pins_modes:
             if pin:
-                num = _af_num(profile, pin, af) if chip in G_CHIPS else _AF_F4.get(af)
+                num = _af_num(profile, pin, af) if chip in G_CHIPS + ("h7",) else _AF_F4.get(af)
                 by.setdefault((_pin_parts(pin)[0], mode, num), []).append(pin)
         for (port, mode, num), ps in by.items():
             out += [f"    __HAL_RCC_GPIO{port}_CLK_ENABLE();",
@@ -2136,7 +2332,7 @@ def _gen_hal(po, profile, board, nfiles):
             M += ["", f"void {fn}({typ} *{var})", "{", "  GPIO_InitTypeDef GPIO_InitStruct = {0};"]
             for i, (per, pm) in enumerate(msp[kind]):
                 clk = ("ADC" if chip in ("l4", "g0") and kind == "adc" else
-                       "ADC12" if chip == "g4" and per in ("ADC1", "ADC2") and kind == "adc" else per)
+                       "ADC12" if chip in ("g4", "h7") and per in ("ADC1", "ADC2") and kind == "adc" else per)
                 M += _ifblock(var, i, per, [f"    __HAL_RCC_{clk}_CLK_ENABLE();"] + gpio_block(pm, per))
             M.append("}")
     if msp["tim"]:
