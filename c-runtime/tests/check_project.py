@@ -259,7 +259,7 @@ def t_wiring_c_sync():
     src = (project.CRUNTIME / "src" / "vhal_wiring.c").read_text(encoding="utf-8")
     c_defaults = re.findall(r'#\s*define VHAL_WIRING_DEFAULT "([^"]+)"', src)
     for b in ("nucleo_f446re", "nucleo_f411re", "nucleo_l476rg", "esp32_arduino", "esp32_idf", "bluepill_f103",
-              "uno_r3", "nano_v3", "mega2560_r3"):
+              "uno_r3", "nano_v3", "mega2560_r3", "pico_sdk", "pico2_arduino"):
         prof = project.board_profile(b)
         w, _ = project.resolve_wiring(prof, None)
         env = project.wiring_env(prof, w)["VHAL_WIRING"]
@@ -1283,7 +1283,7 @@ def t_f2_layout():
                 pos.append((x, y, h["name"], name))
                 if name is None:
                     continue
-                if re.fullmatch(r"P[A-H]\d{1,2}|GPIO\d{1,2}|[DA]\d{1,2}", name):        # M3: chân Arduino D*/A*
+                if re.fullmatch(r"P[A-H]\d{1,2}|GPIO\d{1,2}|[DA]\d{1,2}|GP\d{1,2}", name):  # M3: D*/A*, M4: GPn
                     if name in pins:
                         seen.add(name)
                     elif name not in reserved:
@@ -1298,6 +1298,9 @@ def t_f2_layout():
         for part in lay.get("parts", []):
             if part.get("pin") and part["pin"] not in pins:
                 bad.append(f"parts {part['name']}: chân {part['pin']} không có")
+        # M4: chân chỉ nối linh kiện trên mạch (Pico GP25 = LED, không ra header) tính là có chỗ nối
+        seen |= {p["name"] for p in prof["pins"] if p.get("onboard")
+                 and any(x.get("pin") == p["name"] for x in lay.get("parts", []))}
         missing = sorted(pins - seen)
         report(f"F2 layout {bid}: mọi chân của pins nằm trên header, tên/nhãn hợp lệ, header trong bo và không chồng",
                not bad and not missing, {"thiếu": missing, "lỗi": bad[:6]})
@@ -4100,13 +4103,202 @@ void loop() { }
            not ok and "TCCR1A" in uart, uart[-400:])
 
 
+M4_IDS = ("pico_sdk", "pico_arduino", "pico2_sdk", "pico2_arduino")
+
+
+def _m4_errs(chk):
+    return [i["message"] for i in chk.get("issues", []) if i.get("level") == "error"]
+
+
+def t_m4():
+    """M4 (39.1–39.2): 4 profile Pico, engine M4b, chân GPn, I2C theo cặp chân, serial, H2 dải clock + codegen."""
+    import re
+    sys.path.insert(0, str(project.CRUNTIME / "emu"))
+    import api as emu_api
+    eng = emu_api.engines()
+    for b in M4_IDS:
+        p = project.board_profile(b)
+        two = b.startswith("pico2")
+        lay = p.get("layout") or {}
+        parts = {x.get("kind") for x in lay.get("parts", [])}
+        report(f"M4 {b}: family rp2, chip/framework/specs, power_rails, layout pico{'2' if two else ''} castellated + swd/qfn",
+               p["family"] == "rp2" and p["chip"] == ("rp2350" if two else "rp2040")
+               and p["framework"] == ("pico_sdk" if b.endswith("_sdk") else "arduino")
+               and p["specs"]["adc_bits"] == 12 and p["specs"]["clock_mhz"] == (150 if two else 133)
+               and p["power_rails"]["VBUS"] == "5V" and lay.get("model") == ("pico2" if two else "pico")
+               and lay.get("castellated") is True and {"swd", "mcu", "led", "button", "usb"} <= parts
+               and "GP25" in {x["name"] for x in p["pins"]} and "GP23" not in {x["name"] for x in p["pins"]},
+               (p["family"], p.get("chip"), lay.get("model"), parts))
+        e = eng.get(b) or {}
+        report(f"M4 {b}: engine available:false + reason M4b", e.get("available") is False and "M4b" in (e.get("reason") or ""), e)
+    chk = project.check_wiring("pico_sdk", {"leds": [25, "gp15"], "i2c": {"sda": "GP4", "scl": "GP5", "lm75": 72}})
+    report("M4: chân '25'/'gp15' chuẩn hóa thành GP25/GP15; I2C GP4/GP5 = bus I2C0",
+           chk["ok"] and chk["wiring"]["leds"] == ["GP25", "GP15"] and chk["wiring"]["i2c"]["bus"] == "I2C0",
+           _m4_errs(chk) or chk["wiring"].get("leds"))
+    chk = project.check_wiring("pico_sdk", {"i2c": {"sda": "GP2", "scl": "GP3", "lm75": 72}})
+    report("M4: I2C GP2/GP3 = bus I2C1", chk["ok"] and chk["wiring"]["i2c"]["bus"] == "I2C1", _m4_errs(chk))
+    chk = project.check_wiring("pico_sdk", {"i2c": {"sda": "GP4", "scl": "GP7", "lm75": 72}})
+    report("M4: SDA GP4 + SCL GP7 khác bus -> lỗi nêu bảng chân I2C0/I2C1",
+           not chk["ok"] and any("không cùng một bus I2C" in e for e in _m4_errs(chk)), _m4_errs(chk))
+    chk = project.check_wiring("pico_sdk", {"leds": ["GP23"]})
+    report("M4: GP23 (nội bộ) không dùng được", not chk["ok"] and any("GP23" in e for e in _m4_errs(chk)), _m4_errs(chk))
+    ok1 = project.check_wiring("pico_sdk", {"serial": "USB"})
+    w2 = project.check_wiring("pico_arduino", {"serial": "UART0"})
+    report("M4: serial SDK nhận USB; Arduino chỉ USB (UART0 -> cảnh báo, không lỗi)",
+           ok1["ok"] and ok1["wiring"]["serial"] == "USB" and w2["ok"]
+           and any(i.get("slot") == "serial" and i["level"] == "warning" for i in w2.get("issues", [])),
+           (_m4_errs(ok1), w2.get("issues")))
+    env = project.wiring_env(project.board_profile("pico_sdk"), ok1["wiring"])
+    report("M4: serial USB -> env VHAL_RP2_CONSOLE=USB", env.get("VHAL_RP2_CONSOLE") == "USB", env)
+    t0, t2 = project.clock_tree("pico_sdk"), project.clock_tree("pico2_arduino")
+    over = project.clock_tree("pico_sdk", {"sysclk_mhz": 200})
+    report("M4 H2: clock_tree mode range, Pico SDK 125 MHz (max 133), Pico 2 150 MHz; 200 MHz -> clock_over",
+           t0["mode"] == "range" and t0["fixed"] is False and t0["sysclk"] == 125_000_000 and t0["max"]["sysclk"] == 133_000_000
+           and t2["sysclk"] == 150_000_000 and any(e["code"] == "clock_over" for e in over["errors"]),
+           (t0.get("sysclk"), t2.get("sysclk"), over["errors"]))
+    ch = project.pin_choices("pico_sdk")["pins"]
+    report("M4 H2: GP15 PWM7_B, GP26 ADC0 + PWM5_A, GP4 I2C0_SDA + UART1_TX",
+           ("pwm", "PWM7_B") in [(c["func"], c["signal"]) for c in ch["GP15"] if c["ok"]]
+           and ("adc", "ADC0") in [(c["func"], c["signal"]) for c in ch["GP26"] if c["ok"]]
+           and {("i2c", "I2C0_SDA"), ("uart", "UART1_TX")} <= {(c["func"], c["signal"]) for c in ch["GP4"] if c["ok"]},
+           [(c["func"], c["signal"]) for c in ch["GP4"] if c["ok"]])
+    po = {"version": 1, "board": "pico_sdk", "clock": {"sysclk_mhz": 125},
+          "pins": {"GP25": {"func": "gpio_out", "label": "LED"}, "GP15": {"func": "pwm", "signal": "PWM7_B", "hz": 1000},
+                   "GP4": {"func": "i2c", "signal": "I2C0_SDA"}, "GP5": {"func": "i2c", "signal": "I2C0_SCL"}}}
+    files = [{"path": "main.c", "content": '#include "pico/stdlib.h"\nint main(void) {\n    stdio_init_all();\n}\n'},
+             {"path": "vhal.json", "content": json.dumps({"board": "pico_sdk"})},
+             {"path": "pinout.json", "content": json.dumps(po)}]
+    g = project.config_codegen(files)
+    txt = g["files"][0]["content"]
+    report("M4 H2: codegen style pico_sdk (gpio_init, i2c_init(i2c0), GPIO_FUNC_PWM, gọi vhal_board_init() đầu main)",
+           g["style"] == "pico_sdk" and "gpio_init(LED_PIN)" in txt and "i2c_init(i2c0" in txt and "GPIO_FUNC_PWM" in txt
+           and re.search(r"int main\(void\) \{\n  vhal_board_init\(\);", txt) is not None, txt[-500:])
+    try:
+        project.config_codegen(files, style="arduino")
+        bad = False
+    except project.ProjectError:
+        bad = True
+    report("M4 H2: style arduino trên pico_sdk -> lỗi", bad)
+    sdk = '#include "pico/stdlib.h"\n#include "hardware/pwm.h"\nint main(void){ set_sys_clock_khz(100000, true); ' \
+          'gpio_init(25); gpio_set_dir(25, GPIO_OUT); gpio_init(16); gpio_set_dir(16, GPIO_IN); gpio_pull_up(16); ' \
+          'gpio_set_function(15, GPIO_FUNC_PWM); uart_init(uart1, 9600); gpio_set_function(8, GPIO_FUNC_UART); }\n'
+    cfg = project.config_from_code({"main.c": sdk}, project.board_profile("pico_sdk"), "pico_sdk")
+    pins = {p: [(r["func"], r.get("signal"), r.get("pull")) for r in rs] for p, rs in cfg["pins"].items()}
+    report("M4 H2: đọc tĩnh Pico SDK — GP25 out, GP16 in pull-up, GP15 PWM7_B, GP8 UART1_TX, UART1 9600, clock 100 MHz",
+           cfg["style"] == "pico_sdk" and pins.get("GP25") == [("gpio_out", None, None)]
+           and pins.get("GP16") == [("gpio_in", None, "up")] and pins.get("GP15") == [("pwm", "PWM7_B", None)]
+           and pins.get("GP8") == [("uart", "UART1_TX", None)] and cfg["periph"]["UART1"]["baud"] == 9600
+           and cfg["clock"]["sysclk_mhz"] == 100, (pins, cfg["periph"], cfg["clock"]))
+
+
+def t_m4_import():
+    """M4 (39.3): nhận diện CMakeLists.txt / .ino / C Pico SDK; board_hint; console USB; cảnh báo core1."""
+    C = '#include "pico/stdlib.h"\nint main(void){ stdio_init_all(); while(1) sleep_ms(1); }\n'
+    CM = ('cmake_minimum_required(VERSION 3.13)\n# set(PICO_BOARD pico2)  comment\ninclude(pico_sdk_import.cmake)\n'
+          'project(x)\npico_sdk_init()\nadd_executable(x main.c)\npico_enable_stdio_usb(x 1)\npico_enable_stdio_uart(x 0)\n')
+    CM2 = CM.replace("include(", 'set(PICO_BOARD "pico2" CACHE STRING "b")\ninclude(')
+    ino = "void setup(){}\nvoid loop(){}\n"
+    cases = [
+        ("C Pico SDK, không hint -> pico_sdk + board_guess", [{"path": "main.c", "content": C}], None, "pico_sdk", ["board_guess"]),
+        ("C Pico SDK, hint pico2_sdk -> giữ", [{"path": "main.c", "content": C}], "pico2_sdk", "pico2_sdk", []),
+        ("C Pico SDK, hint pico2_arduino -> pico2_sdk + board_conflict", [{"path": "main.c", "content": C}],
+         "pico2_arduino", "pico2_sdk", ["board_conflict"]),
+        ("CMake (PICO_BOARD trong comment) -> pico_sdk + board_guess",
+         [{"path": "p/main.c", "content": C}, {"path": "p/CMakeLists.txt", "content": CM}], None, "pico_sdk", ["board_guess"]),
+        ("CMake set(PICO_BOARD \"pico2\" CACHE) -> pico2_sdk dù hint pico_sdk",
+         [{"path": "main.c", "content": C}, {"path": "CMakeLists.txt", "content": CM2}], "pico_sdk", "pico2_sdk", []),
+        (".ino trơn, hint pico_arduino -> giữ", [{"path": "s.ino", "content": ino}], "pico_arduino", "pico_arduino", []),
+        (".ino trơn, hint pico2_sdk -> pico2_arduino + board_conflict", [{"path": "s.ino", "content": ino}],
+         "pico2_sdk", "pico2_arduino", ["board_conflict"]),
+        (".ino có setup1/loop1, không hint -> pico_arduino + board_guess",
+         [{"path": "s.ino", "content": ino + "void setup1(){}\nvoid loop1(){}\n"}], None, "pico_arduino", ["board_guess"]),
+        ("sketch.yaml FQBN rp2040:rp2040:rpipico2 -> pico2_arduino",
+         [{"path": "s/s.ino", "content": ino}, {"path": "s/sketch.yaml", "content": "default_fqbn: rp2040:rp2040:rpipico2\n"}],
+         None, "pico2_arduino", []),
+        ("platformio board = rpipico -> pico_arduino",
+         [{"path": "src/main.cpp", "content": "#include <Arduino.h>\n" + ino},
+          {"path": "platformio.ini", "content": "[env:pico]\nplatform = raspberrypi\nboard = rpipico\nframework = arduino\n"}],
+         None, "pico_arduino", []),
+        (".ino trơn, hint uno_r3 -> giữ (hồi quy M3)", [{"path": "s.ino", "content": ino}], "uno_r3", "uno_r3", []),
+        ("app_main, hint esp32s3_idf -> giữ (hồi quy M2)", [{"path": "main/main.c", "content": "void app_main(void){}\n"}],
+         "esp32s3_idf", "esp32s3_idf", []),
+    ]
+    for name, files, hint, want, notes in cases:
+        a = project.analyze(files, board_hint=hint)
+        got = [n["code"] for n in a["board_notes"]]
+        report(f"M4 import: {name}", a["board"] == want and got == notes and not a["errors"],
+               (a["board"], a["board_reason"], got, a["errors"][:1]))
+    pl = project.plan("pico_sdk", [{"path": "main.c", "content": C}, {"path": "CMakeLists.txt", "content": CM}])
+    report("M4 import: pico_enable_stdio_usb(x 1) -> env VHAL_RP2_CONSOLE=USB + cảnh báo",
+           pl["env"].get("VHAL_RP2_CONSOLE") == "USB" and any("stdio USB" in w for w in pl.get("warnings", [])),
+           (pl["env"].get("VHAL_RP2_CONSOLE"), pl.get("warnings")))
+    mc = '#include "pico/stdlib.h"\n#include "pico/multicore.h"\nvoid c1(void){}\nint main(void){\n  multicore_launch_core1(c1);\n}\n'
+    pl = project.plan("pico_sdk", [{"path": "main.c", "content": mc}])
+    report("M4: multicore_launch_core1 -> cảnh báo rp2_core1_unsupported có số dòng",
+           any("rp2_core1_unsupported" in w and ":5:" in w for w in pl.get("warnings", [])), pl.get("warnings"))
+
+
+_M4_SCRIPT = [(0.3, {"type": "adc", "ch": 0, "val": 2048}), (0.4, {"type": "adc", "ch": 0, "val": 4095}),
+              (0.4, {"type": "btn", "id": 0, "state": 1}), (0.15, {"type": "btn", "id": 0, "state": 0}), (0.4, None)]
+
+
+def t_m4_native():
+    """M4 (39.3): ví dụ Pico chạy ở Mô phỏng nhanh: ADC 12/10 bit, PWM, nút (ngắt), I2C LM75, console, core1."""
+    import os
+    if not os.environ.get("VHAL_CC"):
+        print("[SKIP] M4 native: chưa đặt VHAL_CC")
+        return
+    for b in M4_IDS:
+        sdk = b.endswith("_sdk")
+        ex = project.CRUNTIME / "examples" / b
+        ext, fw = (".c", "firmware.c") if sdk else (".ino", "firmware.ino")
+        ok, uart, ev, err = _p2a_run(b, {fw: (ex / ("02_button_pwm_adc" + ext)).read_text(encoding="utf-8")}, _M4_SCRIPT)
+        lines = _p2a_lines(uart)
+        pw = [e.get("duty") for e in ev if e.get("type") == "pwm"]
+        full, half = ("ADC=4095", "ADC=2048") if sdk else ("ADC=1023", "ADC=512")
+        report(f"M4 native {b} 02: ADC 2048 -> {half}, 4095 -> {full}; PWM GP15 theo biến trở; nút GP16 đảo LED GP14",
+               ok and half in lines and full in lines and "LED GP14 ON" in lines and pw and pw[-1] >= 250,
+               (lines[-6:], pw[-3:], err[-300:]))
+        ok, uart, ev, err = _p2a_run(b, {fw: (ex / ("03_i2c_lm75" + ext)).read_text(encoding="utf-8")}, [(1.2, None)])
+        lines = _p2a_lines(uart)
+        report(f"M4 native {b} 03: I2C0 GP4/GP5 -> LM75 25.0 C" + (", nhiệt chip ~27 C" if sdk else ""),
+               ok and "LM75: 25.0 C" in lines and (not sdk or any(ln.startswith("Chip: 2") for ln in lines))
+               and "NACK" not in uart, (lines[-4:], err[-300:]))
+    code = """#include "pico/stdlib.h"
+#include "pico/multicore.h"
+#include "hardware/uart.h"
+void core1(void) { printf("core1 chay\\n"); }
+int main(void) {
+    stdio_init_all();
+    multicore_launch_core1(core1);
+    uart_init(uart1, 9600);
+    gpio_set_function(8, GPIO_FUNC_UART);
+    gpio_set_function(9, GPIO_FUNC_UART);
+    uart_puts(uart1, "khong ra monitor\\n");
+    printf("pop=%lu core=%u clk=%lu\\n", (unsigned long)multicore_fifo_pop_blocking(), get_core_num(),
+           (unsigned long)clock_get_hz(clk_sys));
+    int c = getchar_timeout_us(1000);
+    printf("timeout=%d\\n", c == PICO_ERROR_TIMEOUT);
+    while (1) sleep_ms(100);
+}
+"""
+    ok, uart, ev, err = _p2a_run("pico_sdk", {"firmware.c": code}, [(0.5, None)])
+    lines = _p2a_lines(uart)
+    report("M4 native SDK: core1 không chạy (cảnh báo), fifo_pop trả 0, UART1 không lẫn console, clk 125 MHz, "
+           "getchar_timeout_us hết giờ",
+           ok and "pop=0 core=0 clk=125000000" in lines and "timeout=1" in lines and "core1 chay" not in uart
+           and "khong ra monitor" not in uart and "core1" in err, (lines, err[-300:]))
+    ok, uart, ev, err = _p2a_run("pico_sdk", {"firmware.c": '#include "hardware/pio.h"\nint main(void){}\n'}, [(0.1, None)])
+    report("M4 native: #include hardware/pio.h -> lỗi biên dịch 'chua ho tro'", not ok and "chua ho tro" in uart, uart[-300:])
+
+
 if __name__ == "__main__":
     for t in (t_cubemx, t_arduino, t_pio_idf, t_wiring, t_e4, t_paths, t_wiring_c_sync, t_f1, t_f2_layout, t_f3_scene,
               t_f4_scene, t_f5, t_f6, t_f7, t_g1, t_g2, t_native_cubemx, t_native_sketch, t_g1_native,
               t_g2_native, t_g3, t_g3_native, t_g3_native_alt, t_h1, t_h1_native, t_g4a, t_g4a_native, t_g4b, t_g4b_native, t_u1,
               t_h2, t_h2_native, t_p1, t_p1_native, t_p2a, t_p2a_native, t_p2b, t_p2b_native, t_p2_libs_native, t_p2c, t_p2c_native, t_p2c_models,
               t_p3, t_p3_native, t_p3_models, t_m1, t_m2, t_m3, t_m3_import, t_m3_avrcheck, t_m3_native,
-              t_code_compat):
+              t_m4, t_m4_import, t_m4_native, t_code_compat):
         t()
     print(f"\n{sum(results)}/{len(results)} passed")
     sys.exit(0 if all(results) else 1)

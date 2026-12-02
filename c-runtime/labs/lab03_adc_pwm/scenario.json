@@ -67,7 +67,7 @@
         {"adc": 0, "val": 4000},
         {"wait": 50},
         {"uart": "adc\r\n", "desc": "Gửi lệnh adc (kết thúc \\r\\n)"},
-        {"expect": {"uart_re": "ADC0\\s*=\\s*(4000|999)\\b"}, "within": 200, "desc": "Trả lời \"ADC0=4000\" (AVR 10 bit: 999)"}
+        {"expect": {"uart_re": "ADC0\\s*=\\s*(4000|999|1000)\\b"}, "within": 200, "desc": "Trả lời \"ADC0=4000\" (10 bit: AVR 999, Pico 1000)"}
       ]
     }
   ]

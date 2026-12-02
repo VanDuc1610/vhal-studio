@@ -20,7 +20,4 @@ int main(void)
     pwm_set_enabled(slice, true);
 
     /* TODO: Mỗi ~10 ms: mức PWM = ADC0 >> 4; lệnh UART "adc" -> in "ADC0=<giá trị>". */
-    while (true) {
-        sleep_ms(10);
-    }
 }

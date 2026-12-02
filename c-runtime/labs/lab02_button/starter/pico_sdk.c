@@ -17,7 +17,4 @@ int main(void)
     gpio_pull_up(BTN_PIN);
 
     /* TODO: Mỗi lần nhấn (chống dội ~20 ms) đảo LED và in "LED0 ON"/"LED0 OFF". */
-    while (true) {
-        sleep_ms(5);
-    }
 }
