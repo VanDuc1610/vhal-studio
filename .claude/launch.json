@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "bridge-ui",
+      "runtimeExecutable": "C:\\Users\\USER\\.gemini\\antigravity-ide\\scratch\\vọc_code\\bridge\\.venv\\Scripts\\python.exe",
+      "runtimeArgs": ["-m", "uvicorn", "bridge.server:app", "--port", "8040"],
+      "env": {"PYTHONIOENCODING": "utf-8", "VHAL_CC": "C:\\msys64\\ucrt64\\bin\\gcc.exe"},
+      "port": 8040
+    }
+  ]
+}

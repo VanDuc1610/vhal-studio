@@ -1,0 +1,6 @@
+{
+  "completed": false,
+  "reason": "foreign uvicorn/renode restarted after empty preflight",
+  "own_launcher_pid_terminated": 42692,
+  "foreign_server_port": 8019
+}

@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "title": "Lab 07 — Máy cho thú cưng ăn",
+  "tests": [
+    {
+      "name": "Hiện giờ DS3231 và khối lượng",
+      "points": 2,
+      "initial": {"rtc": "2026-01-01T07:59:50", "weight": {"0": 50}},
+      "steps": [
+        {"expect": {"all": [{"lcd": 0, "is": "07:59:50 F:  50"}, {"lcd": 1, "is": "DONG"}]}, "within": 1000,
+         "desc": "Dòng 0 \"07:59:50 F:  50\", dòng 1 \"DONG\""},
+        {"expect": {"lcd": 0, "is": "07:59:51 F:  50"}, "within": 1500, "desc": "Đồng hồ chạy: \"07:59:51\""},
+        {"weight": {"ch": 0, "g": 73.6}},
+        {"expect": {"lcd": 0, "re": "F:  74$"}, "within": 1000, "desc": "73,6 g làm tròn -> \"F:  74\""}
+      ]
+    },
+    {
+      "name": "Cho ăn đầu phút khi thiếu",
+      "points": 3,
+      "initial": {"rtc": "2026-01-01T07:59:55", "weight": {"0": 30}},
+      "steps": [
+        {"expect": {"servo": 0, "min": 40, "max": 50}, "within": 500, "desc": "Khởi động: cửa xả đóng (1000 µs)"},
+        {"hold": {"servo": 0, "min": 40, "max": 50}, "for": 3500, "desc": "Trước 08:00:00 cửa xả vẫn đóng"},
+        {"expect": {"all": [{"servo": 0, "min": 130, "max": 140}, {"gpio": 0, "is": 1}, {"lcd": 1, "is": "MO"}]},
+         "within": 3000, "desc": "08:00:00, 30 g < 100 g -> mở (2000 µs), LED0 sáng, \"MO\""},
+        {"weight": {"ch": 0, "g": 120}},
+        {"expect": {"all": [{"servo": 0, "min": 40, "max": 50}, {"gpio": 0, "is": 0}, {"lcd": 1, "is": "DONG"}]},
+         "within": 1000, "desc": "Đủ 120 g -> đóng, LED0 tắt, \"DONG\""}
+      ]
+    },
+    {
+      "name": "Đủ thức ăn thì không mở",
+      "points": 2,
+      "initial": {"rtc": "2026-01-01T07:59:57", "weight": {"0": 150}},
+      "steps": [
+        {"expect": {"servo": 0, "min": 40, "max": 50}, "within": 500, "desc": "Khởi động: cửa xả đóng"},
+        {"hold": {"all": [{"servo": 0, "min": 40, "max": 50}, {"gpio": 0, "is": 0}]}, "for": 6000,
+         "desc": "150 g: qua 08:00:00 cửa xả vẫn đóng"}
+      ]
+    },
+    {
+      "name": "Ghi log UART khi cho ăn",
+      "points": 2,
+      "initial": {"rtc": "2026-01-01T07:59:58", "weight": {"0": 0}},
+      "steps": [
+        {"expect": {"uart": "FEED 08:00:00"}, "within": 4000, "desc": "UART \"FEED 08:00:00\""}
+      ]
+    },
+    {
+      "name": "Nút B1 trừ bì",
+      "points": 1,
+      "initial": {"rtc": "2026-01-01T12:00:05", "weight": {"0": 40}},
+      "steps": [
+        {"expect": {"lcd": 0, "re": "F:  40$"}, "within": 1000, "desc": "Bát rỗng 40 g"},
+        {"press": 0, "ms": 400},
+        {"expect": {"lcd": 0, "re": "F:   0$"}, "within": 1000, "desc": "Sau B1: \"F:   0\""},
+        {"weight": {"ch": 0, "g": 140}},
+        {"expect": {"lcd": 0, "re": "F: 100$"}, "within": 1000, "desc": "Thêm 100 g -> \"F: 100\""}
+      ]
+    }
+  ]
+}

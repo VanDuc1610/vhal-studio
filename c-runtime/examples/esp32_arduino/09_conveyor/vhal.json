@@ -1,0 +1,20 @@
+{
+  "board": "esp32_arduino",
+  "wiring": {
+    "leds": false,
+    "buttons": [],
+    "adc": false,
+    "buzzer": false,
+    "seg7": false,
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "servo": false,
+    "i2c": false,
+    "motors": [{"in1": "GPIO25", "in2": "GPIO26", "en": "GPIO27"}],
+    "steppers": [{"in1": "GPIO4", "in2": "GPIO5", "in3": "GPIO23", "in4": "GPIO15"}],
+    "sr595": [{"ds": "GPIO2", "shcp": "GPIO12", "stcp": "GPIO0"}],
+    "encoders": [{"clk": "GPIO32", "dt": "GPIO33", "sw": "GPIO34"}],
+    "keypad": {"rows": ["GPIO13", "GPIO14", "GPIO16", "GPIO17"], "cols": ["GPIO18", "GPIO19", "GPIO21", "GPIO22"]}
+  }
+}

@@ -1,0 +1,2059 @@
+[
+ {
+  "id": "generic",
+  "name": "Generic VHAL",
+  "family": "generic",
+  "lang": "c",
+  "user_file": "firmware.c",
+  "examples_dir": "examples",
+  "leds": [
+   {
+    "label": "LED0"
+   },
+   {
+    "label": "LED1"
+   },
+   {
+    "label": "LED2"
+   },
+   {
+    "label": "LED3"
+   },
+   {
+    "label": "LED4"
+   },
+   {
+    "label": "LED5"
+   },
+   {
+    "label": "LED6"
+   },
+   {
+    "label": "LED7"
+   }
+  ],
+  "buttons": [
+   {
+    "label": "BTN0",
+    "default_active_low": false
+   },
+   {
+    "label": "BTN1",
+    "default_active_low": false
+   },
+   {
+    "label": "BTN2",
+    "default_active_low": false
+   },
+   {
+    "label": "BTN3",
+    "default_active_low": false
+   }
+  ],
+  "adc": [
+   {
+    "label": "ADC0"
+   },
+   {
+    "label": "ADC1"
+   }
+  ],
+  "uart": "UART",
+  "oled": "SSD1306 128×64 · vhal_oled_* hoặc I2C @0x3C",
+  "i2c": {
+   "label": "vhal_i2c_*",
+   "devices": [
+    {
+     "addr": 60,
+     "type": "ssd1306",
+     "label": "OLED SSD1306"
+    },
+    {
+     "addr": 72,
+     "type": "lm75",
+     "label": "LM75 nhiệt độ"
+    }
+   ]
+  },
+  "seg7": {
+   "type": "tm1637",
+   "label": "vhal_seg7_write"
+  },
+  "buzzer": {
+   "label": "vhal_tone"
+  },
+  "temp": {
+   "label": "LM75 @0x48 · vhal_temp_read_mc"
+  }
+ },
+ {
+  "id": "nucleo_f446re",
+  "name": "NUCLEO-F446RE (STM32F446RE, 180 MHz)",
+  "family": "stm32f4",
+  "lang": "c",
+  "user_file": "firmware.c",
+  "examples_dir": "examples/nucleo_f446re",
+  "leds": [
+   {
+    "label": "PA5 · D13 · LD2"
+   },
+   {
+    "label": "PA6 · D12"
+   },
+   {
+    "label": "PA7 · D11"
+   },
+   {
+    "label": "PB6 · D10"
+   },
+   {
+    "label": "PC7 · D9"
+   },
+   {
+    "label": "PA9 · D8"
+   },
+   {
+    "label": "PA8 · D7"
+   },
+   {
+    "label": "PB10 · D6"
+   }
+  ],
+  "buttons": [
+   {
+    "label": "PC13 · B1 USER",
+    "default_active_low": true
+   },
+   {
+    "label": "PA10 · D2",
+    "default_active_low": false
+   },
+   {
+    "label": "PB3 · D3",
+    "default_active_low": false
+   },
+   {
+    "label": "PB5 · D4",
+    "default_active_low": false
+   }
+  ],
+  "adc": [
+   {
+    "label": "PA0 · A0 · ADC1_IN0"
+   },
+   {
+    "label": "PA1 · A1 · ADC1_IN1"
+   }
+  ],
+  "uart": "USART2 · ST-LINK VCP (PA2/PA3)",
+  "oled": "SSD1306 128×64 · I2C1 @0x3C",
+  "i2c": {
+   "label": "I2C1 · PB8 SCL (D15) / PB9 SDA (D14)",
+   "devices": [
+    {
+     "addr": 60,
+     "type": "ssd1306",
+     "label": "OLED SSD1306"
+    },
+    {
+     "addr": 72,
+     "type": "lm75",
+     "label": "LM75 nhiệt độ"
+    }
+   ]
+  },
+  "seg7": {
+   "type": "tm1637",
+   "label": "TM1637 · CLK PA4 (A2) / DIO PB0 (A3)"
+  },
+  "buzzer": {
+   "label": "PB4 · D5 · TIM3_CH1"
+  },
+  "temp": {
+   "label": "LM75 @0x48 (I2C1)"
+  },
+  "wiring": {
+   "leds": [
+    "PA5",
+    "PA6",
+    "PA7",
+    "PB6",
+    "PC7",
+    "PA9",
+    "PA8",
+    "PB10"
+   ],
+   "buttons": [
+    {
+     "pin": "PC13",
+     "active_low": true
+    },
+    "PA10",
+    "PB3",
+    "PB5"
+   ],
+   "adc": [
+    "PA0",
+    "PA1"
+   ],
+   "buzzer": "PB4",
+   "seg7": {
+    "clk": "PA4",
+    "dio": "PB0"
+   },
+   "i2c": {
+    "bus": "I2C1",
+    "oled": 60,
+    "lm75": 72,
+    "lcd1602": 39
+   },
+   "dht": {
+    "pin": "PC10",
+    "type": "DHT22"
+   },
+   "servo": [
+    "PA11"
+   ],
+   "hcsr04": {
+    "trig": "PB12",
+    "echo": "PB13"
+   },
+   "rgb": {
+    "r": "PC8",
+    "g": "PC9",
+    "b": "PA15",
+    "common_anode": false
+   }
+  },
+  "pins": [
+   {
+    "name": "PA0",
+    "label": "PA0 · A0",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM2_CH1",
+     "TIM5_CH1",
+     "ADC1_IN0"
+    ]
+   },
+   {
+    "name": "PA1",
+    "label": "PA1 · A1",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM2_CH2",
+     "TIM5_CH2",
+     "ADC1_IN1"
+    ]
+   },
+   {
+    "name": "PA4",
+    "label": "PA4 · A2",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN4"
+    ]
+   },
+   {
+    "name": "PA5",
+    "label": "PA5 · D13 · LD2",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM2_CH1",
+     "ADC1_IN5"
+    ]
+   },
+   {
+    "name": "PA6",
+    "label": "PA6 · D12",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM3_CH1",
+     "TIM13_CH1",
+     "ADC1_IN6"
+    ]
+   },
+   {
+    "name": "PA7",
+    "label": "PA7 · D11",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM3_CH2",
+     "TIM14_CH1",
+     "ADC1_IN7"
+    ]
+   },
+   {
+    "name": "PA8",
+    "label": "PA8 · D7",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM1_CH1"
+    ]
+   },
+   {
+    "name": "PA9",
+    "label": "PA9 · D8",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM1_CH2"
+    ]
+   },
+   {
+    "name": "PA10",
+    "label": "PA10 · D2",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM1_CH3"
+    ]
+   },
+   {
+    "name": "PA11",
+    "label": "PA11",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM1_CH4"
+    ]
+   },
+   {
+    "name": "PA12",
+    "label": "PA12",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PA15",
+    "label": "PA15",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM2_CH1"
+    ]
+   },
+   {
+    "name": "PB0",
+    "label": "PB0 · A3",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM3_CH3",
+     "ADC1_IN8"
+    ]
+   },
+   {
+    "name": "PB1",
+    "label": "PB1",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM3_CH4",
+     "ADC1_IN9"
+    ]
+   },
+   {
+    "name": "PB2",
+    "label": "PB2",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PB3",
+    "label": "PB3 · D3",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM2_CH2"
+    ]
+   },
+   {
+    "name": "PB4",
+    "label": "PB4 · D5",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH1"
+    ]
+   },
+   {
+    "name": "PB5",
+    "label": "PB5 · D4",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH2"
+    ]
+   },
+   {
+    "name": "PB6",
+    "label": "PB6 · D10",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM4_CH1"
+    ]
+   },
+   {
+    "name": "PB7",
+    "label": "PB7",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM4_CH2"
+    ]
+   },
+   {
+    "name": "PB8",
+    "label": "PB8 · D15",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM4_CH3",
+     "TIM10_CH1"
+    ]
+   },
+   {
+    "name": "PB9",
+    "label": "PB9 · D14",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM4_CH4",
+     "TIM11_CH1"
+    ]
+   },
+   {
+    "name": "PB10",
+    "label": "PB10 · D6",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM2_CH3"
+    ]
+   },
+   {
+    "name": "PB12",
+    "label": "PB12",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PB13",
+    "label": "PB13",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PB14",
+    "label": "PB14",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM12_CH1"
+    ]
+   },
+   {
+    "name": "PB15",
+    "label": "PB15",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM12_CH2"
+    ]
+   },
+   {
+    "name": "PC0",
+    "label": "PC0 · A5",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN10"
+    ]
+   },
+   {
+    "name": "PC1",
+    "label": "PC1 · A4",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN11"
+    ]
+   },
+   {
+    "name": "PC2",
+    "label": "PC2",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN12"
+    ]
+   },
+   {
+    "name": "PC3",
+    "label": "PC3",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN13"
+    ]
+   },
+   {
+    "name": "PC4",
+    "label": "PC4",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN14"
+    ]
+   },
+   {
+    "name": "PC5",
+    "label": "PC5",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN15"
+    ]
+   },
+   {
+    "name": "PC6",
+    "label": "PC6",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH1",
+     "TIM8_CH1"
+    ]
+   },
+   {
+    "name": "PC7",
+    "label": "PC7 · D9",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH2",
+     "TIM8_CH2"
+    ]
+   },
+   {
+    "name": "PC8",
+    "label": "PC8",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH3",
+     "TIM8_CH3"
+    ]
+   },
+   {
+    "name": "PC9",
+    "label": "PC9",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH4",
+     "TIM8_CH4"
+    ]
+   },
+   {
+    "name": "PC10",
+    "label": "PC10",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PC11",
+    "label": "PC11",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PC12",
+    "label": "PC12",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PC13",
+    "label": "PC13 · B1 USER",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PD2",
+    "label": "PD2",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   }
+  ],
+  "i2c_buses": {
+   "I2C1": [
+    "PB8",
+    "PB9"
+   ],
+   "I2C1_ALT": [
+    "PB6",
+    "PB7"
+   ],
+   "I2C2": [
+    "PB10",
+    "PC12"
+   ],
+   "I2C3": [
+    "PA8",
+    "PC9"
+   ]
+  }
+ },
+ {
+  "id": "nucleo_f411re",
+  "name": "NUCLEO-F411RE (STM32F411RE, 100 MHz)",
+  "family": "stm32f4",
+  "lang": "c",
+  "user_file": "firmware.c",
+  "examples_dir": "examples/nucleo_f411re",
+  "leds": [
+   {
+    "label": "PA5 · D13 · LD2"
+   },
+   {
+    "label": "PA6 · D12"
+   },
+   {
+    "label": "PA7 · D11"
+   },
+   {
+    "label": "PB6 · D10"
+   },
+   {
+    "label": "PC7 · D9"
+   },
+   {
+    "label": "PA9 · D8"
+   },
+   {
+    "label": "PA8 · D7"
+   },
+   {
+    "label": "PB10 · D6"
+   }
+  ],
+  "buttons": [
+   {
+    "label": "PC13 · B1 USER",
+    "default_active_low": true
+   },
+   {
+    "label": "PA10 · D2",
+    "default_active_low": false
+   },
+   {
+    "label": "PB3 · D3",
+    "default_active_low": false
+   },
+   {
+    "label": "PB5 · D4",
+    "default_active_low": false
+   }
+  ],
+  "adc": [
+   {
+    "label": "PA0 · A0 · ADC1_IN0"
+   },
+   {
+    "label": "PA1 · A1 · ADC1_IN1"
+   }
+  ],
+  "uart": "USART2 · ST-LINK VCP (PA2/PA3)",
+  "oled": "SSD1306 128×64 · I2C1 @0x3C",
+  "i2c": {
+   "label": "I2C1 · PB8 SCL (D15) / PB9 SDA (D14)",
+   "devices": [
+    {
+     "addr": 60,
+     "type": "ssd1306",
+     "label": "OLED SSD1306"
+    },
+    {
+     "addr": 72,
+     "type": "lm75",
+     "label": "LM75 nhiệt độ"
+    }
+   ]
+  },
+  "seg7": {
+   "type": "tm1637",
+   "label": "TM1637 · CLK PA4 (A2) / DIO PB0 (A3)"
+  },
+  "buzzer": {
+   "label": "PB4 · D5 · TIM3_CH1"
+  },
+  "temp": {
+   "label": "LM75 @0x48 (I2C1)"
+  },
+  "wiring": {
+   "leds": [
+    "PA5",
+    "PA6",
+    "PA7",
+    "PB6",
+    "PC7",
+    "PA9",
+    "PA8",
+    "PB10"
+   ],
+   "buttons": [
+    {
+     "pin": "PC13",
+     "active_low": true
+    },
+    "PA10",
+    "PB3",
+    "PB5"
+   ],
+   "adc": [
+    "PA0",
+    "PA1"
+   ],
+   "buzzer": "PB4",
+   "seg7": {
+    "clk": "PA4",
+    "dio": "PB0"
+   },
+   "i2c": {
+    "bus": "I2C1",
+    "oled": 60,
+    "lm75": 72,
+    "lcd1602": 39
+   },
+   "dht": {
+    "pin": "PC10",
+    "type": "DHT22"
+   },
+   "servo": [
+    "PA11"
+   ],
+   "hcsr04": {
+    "trig": "PB12",
+    "echo": "PB13"
+   },
+   "rgb": {
+    "r": "PC8",
+    "g": "PC9",
+    "b": "PA15",
+    "common_anode": false
+   }
+  },
+  "pins": [
+   {
+    "name": "PA0",
+    "label": "PA0 · A0",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM2_CH1",
+     "TIM5_CH1",
+     "ADC1_IN0"
+    ]
+   },
+   {
+    "name": "PA1",
+    "label": "PA1 · A1",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM2_CH2",
+     "TIM5_CH2",
+     "ADC1_IN1"
+    ]
+   },
+   {
+    "name": "PA4",
+    "label": "PA4 · A2",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN4"
+    ]
+   },
+   {
+    "name": "PA5",
+    "label": "PA5 · D13 · LD2",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM2_CH1",
+     "ADC1_IN5"
+    ]
+   },
+   {
+    "name": "PA6",
+    "label": "PA6 · D12",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM3_CH1",
+     "ADC1_IN6"
+    ]
+   },
+   {
+    "name": "PA7",
+    "label": "PA7 · D11",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM3_CH2",
+     "ADC1_IN7"
+    ]
+   },
+   {
+    "name": "PA8",
+    "label": "PA8 · D7",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM1_CH1"
+    ]
+   },
+   {
+    "name": "PA9",
+    "label": "PA9 · D8",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM1_CH2"
+    ]
+   },
+   {
+    "name": "PA10",
+    "label": "PA10 · D2",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM1_CH3"
+    ]
+   },
+   {
+    "name": "PA11",
+    "label": "PA11",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM1_CH4"
+    ]
+   },
+   {
+    "name": "PA12",
+    "label": "PA12",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PA15",
+    "label": "PA15",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM2_CH1"
+    ]
+   },
+   {
+    "name": "PB0",
+    "label": "PB0 · A3",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM3_CH3",
+     "ADC1_IN8"
+    ]
+   },
+   {
+    "name": "PB1",
+    "label": "PB1",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "TIM3_CH4",
+     "ADC1_IN9"
+    ]
+   },
+   {
+    "name": "PB2",
+    "label": "PB2",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PB3",
+    "label": "PB3 · D3",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM2_CH2"
+    ]
+   },
+   {
+    "name": "PB4",
+    "label": "PB4 · D5",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH1"
+    ]
+   },
+   {
+    "name": "PB5",
+    "label": "PB5 · D4",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH2"
+    ]
+   },
+   {
+    "name": "PB6",
+    "label": "PB6 · D10",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM4_CH1"
+    ]
+   },
+   {
+    "name": "PB7",
+    "label": "PB7",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM4_CH2"
+    ]
+   },
+   {
+    "name": "PB8",
+    "label": "PB8 · D15",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM4_CH3",
+     "TIM10_CH1"
+    ]
+   },
+   {
+    "name": "PB9",
+    "label": "PB9 · D14",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM4_CH4",
+     "TIM11_CH1"
+    ]
+   },
+   {
+    "name": "PB10",
+    "label": "PB10 · D6",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM2_CH3"
+    ]
+   },
+   {
+    "name": "PB12",
+    "label": "PB12",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PB13",
+    "label": "PB13",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PB14",
+    "label": "PB14",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PB15",
+    "label": "PB15",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PC0",
+    "label": "PC0 · A5",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN10"
+    ]
+   },
+   {
+    "name": "PC1",
+    "label": "PC1 · A4",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN11"
+    ]
+   },
+   {
+    "name": "PC2",
+    "label": "PC2",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN12"
+    ]
+   },
+   {
+    "name": "PC3",
+    "label": "PC3",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN13"
+    ]
+   },
+   {
+    "name": "PC4",
+    "label": "PC4",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN14"
+    ]
+   },
+   {
+    "name": "PC5",
+    "label": "PC5",
+    "caps": [
+     "gpio",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_IN15"
+    ]
+   },
+   {
+    "name": "PC6",
+    "label": "PC6",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH1"
+    ]
+   },
+   {
+    "name": "PC7",
+    "label": "PC7 · D9",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH2"
+    ]
+   },
+   {
+    "name": "PC8",
+    "label": "PC8",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH3"
+    ]
+   },
+   {
+    "name": "PC9",
+    "label": "PC9",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": [
+     "TIM3_CH4"
+    ]
+   },
+   {
+    "name": "PC10",
+    "label": "PC10",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PC11",
+    "label": "PC11",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PC12",
+    "label": "PC12",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PC13",
+    "label": "PC13 · B1 USER",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "PD2",
+    "label": "PD2",
+    "caps": [
+     "gpio"
+    ],
+    "funcs": []
+   }
+  ],
+  "i2c_buses": {
+   "I2C1": [
+    "PB8",
+    "PB9"
+   ],
+   "I2C1_ALT": [
+    "PB6",
+    "PB7"
+   ],
+   "I2C2": [
+    "PB10",
+    "PB3"
+   ],
+   "I2C3": [
+    "PA8",
+    "PC9"
+   ]
+  }
+ },
+ {
+  "id": "esp32_arduino",
+  "name": "ESP32 DevKit · Arduino",
+  "family": "esp32",
+  "lang": "cpp",
+  "user_file": "firmware.cpp",
+  "examples_dir": "examples/esp32_arduino",
+  "leds": [
+   {
+    "label": "GPIO2 · LED_BUILTIN"
+   },
+   {
+    "label": "GPIO4"
+   },
+   {
+    "label": "GPIO5"
+   },
+   {
+    "label": "GPIO18"
+   },
+   {
+    "label": "GPIO19"
+   },
+   {
+    "label": "GPIO23"
+   },
+   {
+    "label": "GPIO25"
+   },
+   {
+    "label": "GPIO26"
+   }
+  ],
+  "buttons": [
+   {
+    "label": "GPIO0 · BOOT",
+    "default_active_low": true
+   },
+   {
+    "label": "GPIO13",
+    "default_active_low": false
+   },
+   {
+    "label": "GPIO14",
+    "default_active_low": false
+   },
+   {
+    "label": "GPIO27",
+    "default_active_low": false
+   }
+  ],
+  "adc": [
+   {
+    "label": "GPIO34 · ADC1_CH6"
+   },
+   {
+    "label": "GPIO35 · ADC1_CH7"
+   }
+  ],
+  "uart": "UART0 · USB Serial",
+  "oled": "SSD1306 128×64 · I2C @0x3C",
+  "i2c": {
+   "label": "I2C0 · GPIO21 SDA / GPIO22 SCL",
+   "devices": [
+    {
+     "addr": 60,
+     "type": "ssd1306",
+     "label": "OLED SSD1306"
+    },
+    {
+     "addr": 72,
+     "type": "lm75",
+     "label": "LM75 nhiệt độ"
+    }
+   ]
+  },
+  "seg7": {
+   "type": "tm1637",
+   "label": "TM1637 · CLK GPIO16 / DIO GPIO17"
+  },
+  "buzzer": {
+   "label": "GPIO32"
+  },
+  "temp": {
+   "label": "LM75 @0x48 (I2C0)"
+  },
+  "wiring": {
+   "leds": [
+    "GPIO2",
+    "GPIO4",
+    "GPIO5",
+    "GPIO18",
+    "GPIO19",
+    "GPIO23",
+    "GPIO25",
+    "GPIO26"
+   ],
+   "buttons": [
+    {
+     "pin": "GPIO0",
+     "active_low": true
+    },
+    "GPIO13",
+    "GPIO14",
+    "GPIO27"
+   ],
+   "adc": [
+    "GPIO34",
+    "GPIO35"
+   ],
+   "buzzer": "GPIO32",
+   "seg7": {
+    "clk": "GPIO16",
+    "dio": "GPIO17"
+   },
+   "i2c": {
+    "sda": "GPIO21",
+    "scl": "GPIO22",
+    "oled": 60,
+    "lm75": 72,
+    "lcd1602": 39
+   },
+   "dht": {
+    "pin": "GPIO15",
+    "type": "DHT22"
+   },
+   "servo": [
+    "GPIO33"
+   ],
+   "hcsr04": {
+    "trig": "GPIO12",
+    "echo": "GPIO39"
+   },
+   "rgb": false
+  },
+  "pins": [
+   {
+    "name": "GPIO0",
+    "label": "GPIO0 · BOOT",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO2",
+    "label": "GPIO2 · LED_BUILTIN",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO4",
+    "label": "GPIO4",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO5",
+    "label": "GPIO5",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO12",
+    "label": "GPIO12 · strapping",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO13",
+    "label": "GPIO13",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO14",
+    "label": "GPIO14",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO15",
+    "label": "GPIO15 · strapping",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO16",
+    "label": "GPIO16",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO17",
+    "label": "GPIO17",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO18",
+    "label": "GPIO18",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO19",
+    "label": "GPIO19",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO21",
+    "label": "GPIO21 · SDA",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO22",
+    "label": "GPIO22 · SCL",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO23",
+    "label": "GPIO23",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO25",
+    "label": "GPIO25",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO26",
+    "label": "GPIO26",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO27",
+    "label": "GPIO27",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO32",
+    "label": "GPIO32",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH4"
+    ]
+   },
+   {
+    "name": "GPIO33",
+    "label": "GPIO33",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH5"
+    ]
+   },
+   {
+    "name": "GPIO34",
+    "label": "GPIO34",
+    "caps": [
+     "gpio",
+     "input_only",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH6"
+    ]
+   },
+   {
+    "name": "GPIO35",
+    "label": "GPIO35",
+    "caps": [
+     "gpio",
+     "input_only",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH7"
+    ]
+   },
+   {
+    "name": "GPIO36",
+    "label": "GPIO36 · VP",
+    "caps": [
+     "gpio",
+     "input_only",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH0"
+    ]
+   },
+   {
+    "name": "GPIO39",
+    "label": "GPIO39 · VN",
+    "caps": [
+     "gpio",
+     "input_only",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH3"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "esp32_idf",
+  "name": "ESP32 DevKit · ESP-IDF",
+  "family": "esp32",
+  "lang": "c",
+  "user_file": "firmware.c",
+  "examples_dir": "examples/esp32_idf",
+  "leds": [
+   {
+    "label": "GPIO2 · LED"
+   },
+   {
+    "label": "GPIO4"
+   },
+   {
+    "label": "GPIO5"
+   },
+   {
+    "label": "GPIO18"
+   },
+   {
+    "label": "GPIO19"
+   },
+   {
+    "label": "GPIO23"
+   },
+   {
+    "label": "GPIO25"
+   },
+   {
+    "label": "GPIO26"
+   }
+  ],
+  "buttons": [
+   {
+    "label": "GPIO0 · BOOT",
+    "default_active_low": true
+   },
+   {
+    "label": "GPIO13",
+    "default_active_low": false
+   },
+   {
+    "label": "GPIO14",
+    "default_active_low": false
+   },
+   {
+    "label": "GPIO27",
+    "default_active_low": false
+   }
+  ],
+  "adc": [
+   {
+    "label": "GPIO34 · ADC1_CH6"
+   },
+   {
+    "label": "GPIO35 · ADC1_CH7"
+   }
+  ],
+  "uart": "UART0 · USB Serial",
+  "oled": "SSD1306 128×64 · I2C @0x3C",
+  "i2c": {
+   "label": "I2C0 · GPIO21 SDA / GPIO22 SCL",
+   "devices": [
+    {
+     "addr": 60,
+     "type": "ssd1306",
+     "label": "OLED SSD1306"
+    },
+    {
+     "addr": 72,
+     "type": "lm75",
+     "label": "LM75 nhiệt độ"
+    }
+   ]
+  },
+  "seg7": {
+   "type": "tm1637",
+   "label": "TM1637 · CLK GPIO16 / DIO GPIO17"
+  },
+  "buzzer": {
+   "label": "GPIO32"
+  },
+  "temp": {
+   "label": "LM75 @0x48 (I2C0)"
+  },
+  "wiring": {
+   "leds": [
+    "GPIO2",
+    "GPIO4",
+    "GPIO5",
+    "GPIO18",
+    "GPIO19",
+    "GPIO23",
+    "GPIO25",
+    "GPIO26"
+   ],
+   "buttons": [
+    {
+     "pin": "GPIO0",
+     "active_low": true
+    },
+    "GPIO13",
+    "GPIO14",
+    "GPIO27"
+   ],
+   "adc": [
+    "GPIO34",
+    "GPIO35"
+   ],
+   "buzzer": "GPIO32",
+   "seg7": {
+    "clk": "GPIO16",
+    "dio": "GPIO17"
+   },
+   "i2c": {
+    "sda": "GPIO21",
+    "scl": "GPIO22",
+    "oled": 60,
+    "lm75": 72,
+    "lcd1602": 39
+   },
+   "dht": {
+    "pin": "GPIO15",
+    "type": "DHT22"
+   },
+   "servo": [
+    "GPIO33"
+   ],
+   "hcsr04": {
+    "trig": "GPIO12",
+    "echo": "GPIO39"
+   },
+   "rgb": false
+  },
+  "pins": [
+   {
+    "name": "GPIO0",
+    "label": "GPIO0 · BOOT",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO2",
+    "label": "GPIO2 · LED_BUILTIN",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO4",
+    "label": "GPIO4",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO5",
+    "label": "GPIO5",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO12",
+    "label": "GPIO12 · strapping",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO13",
+    "label": "GPIO13",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO14",
+    "label": "GPIO14",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO15",
+    "label": "GPIO15 · strapping",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO16",
+    "label": "GPIO16",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO17",
+    "label": "GPIO17",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO18",
+    "label": "GPIO18",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO19",
+    "label": "GPIO19",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO21",
+    "label": "GPIO21 · SDA",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO22",
+    "label": "GPIO22 · SCL",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO23",
+    "label": "GPIO23",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO25",
+    "label": "GPIO25",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO26",
+    "label": "GPIO26",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO27",
+    "label": "GPIO27",
+    "caps": [
+     "gpio",
+     "pwm"
+    ],
+    "funcs": []
+   },
+   {
+    "name": "GPIO32",
+    "label": "GPIO32",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH4"
+    ]
+   },
+   {
+    "name": "GPIO33",
+    "label": "GPIO33",
+    "caps": [
+     "gpio",
+     "pwm",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH5"
+    ]
+   },
+   {
+    "name": "GPIO34",
+    "label": "GPIO34",
+    "caps": [
+     "gpio",
+     "input_only",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH6"
+    ]
+   },
+   {
+    "name": "GPIO35",
+    "label": "GPIO35",
+    "caps": [
+     "gpio",
+     "input_only",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH7"
+    ]
+   },
+   {
+    "name": "GPIO36",
+    "label": "GPIO36 · VP",
+    "caps": [
+     "gpio",
+     "input_only",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH0"
+    ]
+   },
+   {
+    "name": "GPIO39",
+    "label": "GPIO39 · VN",
+    "caps": [
+     "gpio",
+     "input_only",
+     "adc"
+    ],
+    "funcs": [
+     "ADC1_CH3"
+    ]
+   }
+  ]
+ }
+]

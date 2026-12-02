@@ -1,0 +1,47 @@
+{
+  "id": "lab08_smart_home",
+  "title": "Lab 08 — Nhà thông minh",
+  "summary": "PIR + quang trở bật đèn (relay) khi có người lúc trời tối, MQ-2 báo gas bằng còi; LCD 2004 hiện giờ DS1307, độ sáng, đèn, gas.",
+  "order": 8,
+  "requires": [
+    "btn",
+    "adc",
+    "gpio",
+    "tone",
+    "lcd2004",
+    "ds1307"
+  ],
+  "wiring": {
+    "leds": ["PA5", "PB5"],
+    "buttons": [{"pin": "PA10", "active_low": false}],
+    "adc": ["PA0", "PA1"],
+    "buzzer": "PB4",
+    "i2c": {"bus": "I2C1", "oled": false, "lm75": false, "lcd1602": false, "lcd2004": 39, "ds1307": 104}
+  },
+  "solutions": {
+    "nucleo_f446re": "solutions/nucleo.c",
+    "nucleo_f411re": "solutions/nucleo.c",
+    "nucleo_f401re": "solutions/nucleo.c"
+  },
+  "starters": {
+    "nucleo_f446re": "starter/nucleo.c",
+    "nucleo_f411re": "starter/nucleo.c",
+    "nucleo_f401re": "starter/nucleo.c"
+  },
+  "mutants": [
+    {
+      "file": "wrong/no_dark.c",
+      "board": "nucleo_f446re",
+      "must_fail": [
+        "Trời sáng thì không bật đèn"
+      ]
+    },
+    {
+      "file": "wrong/no_gas.c",
+      "board": "nucleo_f446re",
+      "must_fail": [
+        "Cảnh báo gas"
+      ]
+    }
+  ]
+}

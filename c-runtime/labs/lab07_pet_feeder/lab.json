@@ -1,0 +1,44 @@
+{
+  "id": "lab07_pet_feeder",
+  "title": "Lab 07 — Máy cho thú cưng ăn",
+  "summary": "Đọc cân HX711 và đồng hồ DS3231, hiện lên LCD; đầu mỗi phút mở cửa xả (servo) nếu bát dưới 100 g, đủ thì đóng; nút B1 trừ bì.",
+  "order": 7,
+  "requires": [
+    "lcd",
+    "servo",
+    "hx711",
+    "ds3231"
+  ],
+  "wiring": {
+    "hx711": [{"sck": "PC0", "dt": "PC1", "scale": 420, "offset": 0}],
+    "i2c": {"bus": "I2C1", "oled": 60, "lm75": 72, "lcd1602": 39, "ds3231": 104}
+  },
+  "solutions": {
+    "nucleo_l476rg": "solutions/nucleo.c",
+    "nucleo_f446re": "solutions/nucleo.c",
+    "nucleo_f411re": "solutions/nucleo.c",
+    "nucleo_f401re": "solutions/nucleo.c"
+  },
+  "starters": {
+    "nucleo_l476rg": "starter/nucleo.c",
+    "nucleo_f446re": "starter/nucleo.c",
+    "nucleo_f411re": "starter/nucleo.c",
+    "nucleo_f401re": "starter/nucleo.c"
+  },
+  "mutants": [
+    {
+      "file": "wrong/threshold_200.c",
+      "board": "nucleo_l476rg",
+      "must_fail": [
+        "Đủ thức ăn thì không mở"
+      ]
+    },
+    {
+      "file": "wrong/no_tare.c",
+      "board": "nucleo_l476rg",
+      "must_fail": [
+        "Nút B1 trừ bì"
+      ]
+    }
+  ]
+}

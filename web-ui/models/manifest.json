@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "models": {
+    "hx711": {
+      "kind": "part",
+      "file": "hx711.glb",
+      "source": "Tự tạo bằng text-to-cad (MIT) từ hx711.py; chip theo datasheet Avia HX711, kích thước bo và vị trí hàng chân là ước lượng",
+      "license": "Tự tạo, dùng nội bộ dự án",
+      "verified": false
+    },
+    "feeder": {
+      "kind": "object",
+      "file": "feeder.glb",
+      "name": "Máy cho thú cưng ăn",
+      "source": "Tự tạo bằng text-to-cad (MIT) từ feeder.py (bản 2, có 6 mount_* và pivot_door); kích thước ước lượng",
+      "license": "Tự tạo, dùng nội bộ dự án",
+      "size": [
+        288,
+        342,
+        280
+      ]
+    }
+  }
+}

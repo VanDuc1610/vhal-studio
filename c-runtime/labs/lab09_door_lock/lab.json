@@ -1,0 +1,37 @@
+{
+  "id": "lab09_door_lock",
+  "title": "Lab 09 — Khóa cửa mật mã",
+  "summary": "Bàn phím 4×4 nhập mã, động cơ bước mở chốt 90°, 74HC595 báo sai, encoder chỉnh thời gian mở; sai 3 lần thì khóa 10 giây.",
+  "order": 9,
+  "requires": ["gpio", "exti", "uart", "keypad", "stepper", "sr595", "encoder"],
+  "wiring": {
+    "leds": ["PA5"],
+    "buttons": [{"pin": "PC13", "active_low": true}],
+    "adc": false,
+    "seg7": false,
+    "hcsr04": false,
+    "dht": false,
+    "rgb": false,
+    "servo": false,
+    "buzzer": false,
+    "i2c": false,
+    "steppers": [{"in1": "PB12", "in2": "PB13", "in3": "PB14", "in4": "PB15"}],
+    "sr595": [{"ds": "PA7", "shcp": "PA6", "stcp": "PC4"}],
+    "encoders": [{"clk": "PA0", "dt": "PA1"}],
+    "keypad": {"rows": ["PB0", "PB1", "PB2", "PB10"], "cols": ["PC0", "PC1", "PC2", "PC3"]}
+  },
+  "solutions": {
+    "nucleo_f446re": "solutions/nucleo.c",
+    "nucleo_f411re": "solutions/nucleo.c",
+    "nucleo_f401re": "solutions/nucleo.c"
+  },
+  "starters": {
+    "nucleo_f446re": "starter/nucleo.c",
+    "nucleo_f411re": "starter/nucleo.c",
+    "nucleo_f401re": "starter/nucleo.c"
+  },
+  "mutants": [
+    {"file": "wrong/no_check.c", "board": "nucleo_f446re", "must_fail": ["Sai mật mã thì không mở, nháy 8 LED"]},
+    {"file": "wrong/no_lockout.c", "board": "nucleo_f446re", "must_fail": ["Sai 3 lần thì khóa 10 giây"]}
+  ]
+}

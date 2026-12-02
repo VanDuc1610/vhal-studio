@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "title": "Lab 05 — Nhiệt kế báo động",
+  "tests": [
+    {
+      "name": "LED0 nháy 1 Hz (± 30 ms)",
+      "points": 2,
+      "steps": [
+        {"period": {"gpio": 0}, "ms": 1000, "tol": 30, "cycles": 3, "within": 4500,
+         "desc": "Đo 3 chu kỳ nháy của LED0"}
+      ]
+    },
+    {
+      "name": "Hiện nhiệt độ lúc khởi động",
+      "points": 2,
+      "initial": {"temp": 25.5},
+      "steps": [
+        {"expect": {"seg7": "25.5"}, "within": 300, "desc": "LED 7 đoạn hiện \"25.5\""}
+      ]
+    },
+    {
+      "name": "Cập nhật khi nhiệt độ thay đổi (kể cả âm)",
+      "points": 3,
+      "steps": [
+        {"wait": 300},
+        {"temp": 18.0},
+        {"expect": {"seg7": "18.0"}, "within": 300, "desc": "18,0 °C -> \"18.0\""},
+        {"temp": 9.5},
+        {"expect": {"seg7": "9.5"}, "within": 300, "desc": "9,5 °C -> \"9.5\""},
+        {"temp": -5.5},
+        {"expect": {"seg7": "-5.5"}, "within": 300, "desc": "-5,5 °C -> \"-5.5\" (số âm bù 2 của LM75)"}
+      ]
+    },
+    {
+      "name": "Buzzer báo động khi > 30 °C",
+      "points": 2,
+      "steps": [
+        {"wait": 300},
+        {"temp": 31.0},
+        {"expect": {"tone": 2000}, "within": 300, "desc": "31 °C -> buzzer 2 kHz"},
+        {"temp": 29.0},
+        {"expect": {"tone": 0}, "within": 300, "desc": "29 °C -> buzzer tắt"}
+      ]
+    },
+    {
+      "name": "Đúng 30,0 °C thì chưa báo động",
+      "points": 1,
+      "initial": {"temp": 30.0},
+      "steps": [
+        {"hold": {"tone": 0}, "for": 1000, "desc": "30,0 °C: buzzer im suốt 1 s"}
+      ]
+    }
+  ]
+}

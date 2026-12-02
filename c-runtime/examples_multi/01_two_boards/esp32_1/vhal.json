@@ -1,0 +1,10 @@
+{
+  "board": "esp32_arduino",
+  "wiring": {
+    "leds": [], "adc": [],
+    "buzzer": false, "seg7": false, "dht": false, "hcsr04": false, "rgb": false,
+    "i2c": {"sda": "GPIO21", "scl": "GPIO22", "oled": false, "lm75": false, "lcd1602": false},
+    "buttons": [{"pin": "GPIO4", "active_low": true}],
+    "servo": ["GPIO18"]
+  }
+}

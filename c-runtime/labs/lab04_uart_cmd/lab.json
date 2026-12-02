@@ -1,0 +1,26 @@
+{
+  "id": "lab04_uart_cmd",
+  "title": "Lab 04 — Điều khiển LED bằng lệnh UART",
+  "summary": "Bộ thông dịch lệnh qua UART: on/off/toggle N, status; lệnh sai trả ERR.",
+  "order": 4,
+  "solutions": {
+    "generic": "solutions/generic.c",
+    "nucleo_f446re": "solutions/nucleo.c",
+    "nucleo_f411re": "solutions/nucleo.c",
+    "nucleo_f401re": "solutions/nucleo.c",
+    "esp32_arduino": "solutions/esp32_arduino.ino",
+    "esp32_idf": "solutions/esp32_idf.c"
+  },
+  "starters": {
+    "generic": "starter/generic.c",
+    "nucleo_f446re": "starter/nucleo.c",
+    "nucleo_f411re": "starter/nucleo.c",
+    "nucleo_f401re": "starter/nucleo.c",
+    "esp32_arduino": "starter/esp32_arduino.ino",
+    "esp32_idf": "starter/esp32_idf.c"
+  },
+  "mutants": [
+    {"file": "wrong/naive_parser.c", "board": "generic",
+     "must_fail": ["Lệnh sai trả ERR", "Chấp nhận dòng kết thúc \\r\\n", "Lệnh đến thành nhiều mảnh"]}
+  ]
+}

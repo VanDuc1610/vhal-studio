@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "nodes": [
+    {"id": "main", "name": "Trạm nhiệt độ", "dir": ""},
+    {"id": "esp32_1", "name": "Cửa servo", "dir": "esp32_1"}
+  ],
+  "links": []
+}

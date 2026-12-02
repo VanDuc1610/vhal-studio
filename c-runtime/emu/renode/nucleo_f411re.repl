@@ -1,0 +1,65 @@
+// nucleo_f411re: STM32F411RE @ 100 MHz (CubeMX mặc định). Sinh bởi tay từ c-runtime/emu/renode (giai đoạn D).
+// Renode không mô phỏng cây clock RCC -> đặt tần số SysTick/timer theo cấu hình CubeMX mặc định.
+using "platforms/cpus/stm32f4.repl"
+
+nvic:
+    systickFrequency: 100000000
+
+adc1: Analog.STM32_ADC @ sysbus 0x40012000
+    IRQ -> nvic@18
+    // ADC1 -> DMA2 Stream0 / Stream4 (kênh 0): HAL_ADC_Start_DMA của CubeMX
+    DMARequest -> dma2@0 | dma2@4
+
+timer2:
+    frequency: 100000000
+
+timer3:
+    frequency: 100000000
+
+timer4:
+    frequency: 100000000
+
+timer5:
+    frequency: 100000000
+
+timer6:
+    frequency: 100000000
+
+timer7:
+    frequency: 100000000
+
+timer12:
+    frequency: 100000000
+
+timer13:
+    frequency: 100000000
+
+timer14:
+    frequency: 100000000
+
+timer1:
+    frequency: 100000000
+
+timer8:
+    frequency: 100000000
+
+timer9:
+    frequency: 100000000
+
+timer10:
+    frequency: 100000000
+
+timer11:
+    frequency: 100000000
+
+// Thiết bị I2C1 (PB8/PB9) giống board ảo: c-runtime/emu/renode/vhal_i2c.cs
+lm75: Sensors.VhalLM75 @ i2c1 0x48
+
+oled: Sensors.VhalSSD1306 @ i2c1 0x3C
+
+lcd: Sensors.VhalLCD1602 @ i2c1 0x27
+
+// Cân HX711 x2 (E4.2): mô hình mức chân, ô địa chỉ dành riêng (vhal_i2c.cs, gắn chân bằng vhal_wire_dev)
+hx711: Sensors.VhalHX711 @ sysbus <0x5FF00000, +0x4>
+keypad: Sensors.VhalKeypad @ sysbus <0x5FF00010, +0x4>
+onewire: Sensors.VhalOneWire @ sysbus <0x5FF00020, +0x4>

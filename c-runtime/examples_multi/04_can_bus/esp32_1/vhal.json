@@ -1,0 +1,8 @@
+{
+  "board": "esp32_arduino",
+  "wiring": {
+    "leds": [], "buttons": [], "adc": [], "servo": [],
+    "buzzer": false, "seg7": false, "dht": false, "hcsr04": false, "rgb": false, "i2c": false,
+    "can": [{"tx": "GPIO5", "rx": "GPIO4", "chip": "sn65hvd230"}]
+  }
+}

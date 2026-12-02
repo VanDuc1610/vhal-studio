@@ -1,0 +1,9 @@
+{
+  "board": "nucleo_f446re",
+  "wiring": {
+    "leds": [], "buttons": [], "adc": [], "servo": [],
+    "buzzer": false, "seg7": false, "hcsr04": false, "rgb": false,
+    "dht": {"pin": "PA0", "type": "DHT22"},
+    "i2c": {"bus": "I2C1", "oled": false, "lm75": false, "lcd1602": 39}
+  }
+}

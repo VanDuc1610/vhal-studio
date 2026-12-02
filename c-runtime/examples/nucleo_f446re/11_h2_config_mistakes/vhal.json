@@ -1,0 +1,7 @@
+{
+  "board": "nucleo_f446re",
+  "wiring": {
+    "leds": ["PA5", "PA6"],
+    "buttons": [{"pin": "PC13", "active_low": true}]
+  }
+}

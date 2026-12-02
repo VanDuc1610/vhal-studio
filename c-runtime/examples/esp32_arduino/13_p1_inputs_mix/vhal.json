@@ -1,0 +1,23 @@
+{
+  "board": "esp32_arduino",
+  "wiring": {
+    "leds": false,
+    "buttons": [
+      {"pin": "GPIO27", "active_low": true},
+      {"pin": "GPIO26", "active_low": true},
+      {"pin": "GPIO14", "active_low": false},
+      {"pin": "GPIO13", "active_low": false}
+    ],
+    "adc": false,
+    "buzzer": "GPIO23",
+    "seg7": false,
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "servo": ["GPIO18", "GPIO19"],
+    "i2c": false,
+    "motors": [{"in1": "GPIO16", "in2": "GPIO17"}],
+    "joysticks": [{"x": "GPIO34", "y": "GPIO35", "sw": "GPIO25"}]
+  },
+  "power": {"source": "adapter", "pin": "5V", "v": 5}
+}

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "nodes": [
+    {"id": "main", "name": "Bảng điều khiển", "dir": ""},
+    {"id": "esp32_1", "name": "Cảm biến ESP32", "dir": "esp32_1"}
+  ],
+  "links": [
+    {"id": "w1", "a": {"node": "main", "pin": "PB9"}, "b": {"node": "esp32_1", "pin": "GPIO21"}},
+    {"id": "w2", "a": {"node": "main", "pin": "PB8"}, "b": {"node": "esp32_1", "pin": "GPIO22"}},
+    {"id": "w3", "a": {"node": "main", "pin": "GND"}, "b": {"node": "esp32_1", "pin": "GND"}}
+  ]
+}

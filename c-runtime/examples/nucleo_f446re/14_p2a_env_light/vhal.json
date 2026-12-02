@@ -1,0 +1,15 @@
+{
+  "board": "nucleo_f446re",
+  "wiring": {
+    "leds": ["PA5"],
+    "buttons": [],
+    "adc": false,
+    "buzzer": "PB10",
+    "seg7": false,
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "servo": false,
+    "i2c": {"bus": "I2C1", "oled": false, "lm75": false, "lcd1602": false, "bme280": 118, "bh1750": 35}
+  }
+}

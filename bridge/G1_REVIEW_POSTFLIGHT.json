@@ -1,0 +1,19 @@
+{
+  "checked_at_utc": "2026-11-26T16:03:48.1802523Z",
+  "processes": [
+    {
+      "ProcessId": 31128,
+      "ParentProcessId": 10468,
+      "Name": "python.exe",
+      "CommandLine": "C:\\Users\\USER\\.gemini\\antigravity-ide\\scratch\\vọc_code\\bridge\\.venv\\Scripts\\python.exe -m uvicorn bridge.server:app --host 127.0.0.1 --port 8794",
+      "CreationDate": "2026-11-26T23:03:47.729036+07:00"
+    },
+    {
+      "ProcessId": 49168,
+      "ParentProcessId": 31128,
+      "Name": "python.exe",
+      "CommandLine": "C:\\Users\\USER\\.gemini\\antigravity-ide\\scratch\\vọc_code\\bridge\\.venv\\Scripts\\python.exe -m uvicorn bridge.server:app --host 127.0.0.1 --port 8794",
+      "CreationDate": "2026-11-26T23:03:47.752217+07:00"
+    }
+  ]
+}

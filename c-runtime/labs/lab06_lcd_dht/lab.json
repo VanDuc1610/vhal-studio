@@ -1,0 +1,42 @@
+{
+  "id": "lab06_lcd_dht",
+  "title": "Lab 06 — Trạm thời tiết LCD",
+  "summary": "Đọc DHT22, hiện nhiệt độ / độ ẩm trên LCD 1602 I2C, cảnh báo nóng (LED0) và lạnh.",
+  "order": 6,
+  "requires": [
+    "lcd",
+    "dht"
+  ],
+  "solutions": {
+    "generic": "solutions/generic.c",
+    "nucleo_f446re": "solutions/nucleo.c",
+    "nucleo_f411re": "solutions/nucleo.c",
+    "nucleo_f401re": "solutions/nucleo.c",
+    "esp32_idf": "solutions/esp32_idf.c",
+    "esp32_arduino": "solutions/esp32_arduino.ino"
+  },
+  "starters": {
+    "generic": "starter/generic.c",
+    "nucleo_f446re": "starter/nucleo.c",
+    "nucleo_f411re": "starter/nucleo.c",
+    "nucleo_f401re": "starter/nucleo.c",
+    "esp32_idf": "starter/esp32_idf.c",
+    "esp32_arduino": "starter/esp32_arduino.ino"
+  },
+  "mutants": [
+    {
+      "file": "wrong/threshold_ge.c",
+      "board": "generic",
+      "must_fail": [
+        "Đúng 30,0 °C thì chưa báo"
+      ]
+    },
+    {
+      "file": "wrong/no_negative.c",
+      "board": "generic",
+      "must_fail": [
+        "Nhiệt độ âm + cảnh báo lạnh"
+      ]
+    }
+  ]
+}

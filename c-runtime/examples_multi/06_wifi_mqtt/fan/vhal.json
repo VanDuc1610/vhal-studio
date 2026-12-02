@@ -1,0 +1,1 @@
+{"board": "esp32_arduino", "wiring": {"leds": ["GPIO26"], "dht": false, "buzzer": false, "seg7": false, "hcsr04": false, "rgb": false, "servo": false, "adc": false, "buttons": false, "i2c": false}}

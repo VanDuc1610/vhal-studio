@@ -1,0 +1,156 @@
+// bluepill_f103: STM32F103C8T6 (Cortex-M3, 64/128 KB flash, 20 KB SRAM), giai đoạn F5 (PROJECT_SPEC 20.4).
+// Ghép từ platforms/cpus/stm32f103.repl của Renode 1.17 (GPIO/AFIO/EXTI/USART/I2C/TIM kiểu F1), nhưng:
+//   - bỏ "ApplySVD @https://..." (tải từ mạng lúc chạy);
+//   - RCC F1 tự viết (cờ RDY theo bit ON, SWS = SW) để HAL_RCC_OscConfig/ClockConfig không chờ mãi;
+//   - Renode không có ADC F1 -> VhalF1ADC (vhal_i2c.cs): SWSTART chuyển đổi kênh SQR3, CAL/RSTCAL tự xóa;
+//   - FLASH->ACR, PWR, BKP là bộ nhớ đọc lại được.
+// Tần số SysTick/timer do vhal_renode.py đặt lại theo RCC (_clock_sync_f1); giá trị dưới đây là lúc reset (HSI 8 MHz).
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m3"
+    nvic: nvic
+
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    priorityMask: 0xF0
+    systickFrequency: 8000000
+    IRQ -> cpu@0
+
+flash: Memory.MappedMemory @ sysbus 0x08000000
+    size: 0x20000
+
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x5000
+
+// Bit-band của Cortex-M3: HAL F1 bật HSI/PLL/ADC... qua địa chỉ bí danh 0x42xxxxxx (RCC_CR_PLLON_BB...)
+bitbandPeripherals: Miscellaneous.BitBanding @ sysbus <0x42000000, +0x2000000>
+    peripheralBase: 0x40000000
+
+bitbandSram: Miscellaneous.BitBanding @ sysbus <0x22000000, +0x2000000>
+    peripheralBase: 0x20000000
+
+// Vùng hệ thống (UID, kích thước flash) - HAL chỉ đọc
+sysmem: Memory.MappedMemory @ sysbus 0x1FFFF000
+    size: 0x1000
+
+// RCC STM32F1 (RM0008 7.3): CR 0x00 (HSIRDY = HSION, HSERDY = HSEON, PLLRDY = PLLON), CFGR 0x04 (SWS = SW),
+// BDCR 0x20 (LSERDY = LSEON), CSR 0x24 (LSIRDY = LSION). Mọi thanh ghi khác giữ giá trị đã ghi.
+rcc: Python.PythonPeripheral @ sysbus 0x40021000
+    size: 0x400
+    initable: true
+    script: '''
+if request.IsInit:
+    regs = {0x00: 0x83}
+elif request.IsWrite:
+    regs[int(request.Offset)] = int(request.Value)
+elif request.IsRead:
+    o = int(request.Offset)
+    v = regs.get(o, 0)
+    if o == 0x00:
+        rdy = ((v & 1) << 1) | (((v >> 16) & 1) << 17) | (((v >> 24) & 1) << 25)
+        v = (v & ~0x02020002) | rdy
+    elif o == 0x04:
+        v = (v & ~0xC) | ((v & 3) << 2)
+    elif o in (0x20, 0x24):
+        v = (v & ~2) | ((v & 1) << 1)
+    request.Value = v
+'''
+
+pwr: Memory.ArrayMemory @ sysbus 0x40007000
+    size: 0x400
+
+bkp: Memory.ArrayMemory @ sysbus 0x40006C00
+    size: 0x400
+
+flash_regs: Memory.ArrayMemory @ sysbus 0x40022000
+    size: 0x400
+
+usart1: UART.STM32_UART @ sysbus <0x40013800, +0x100>
+    -> nvic@37
+
+usart2: UART.STM32_UART @ sysbus <0x40004400, +0x100>
+    -> nvic@38
+
+usart3: UART.STM32_UART @ sysbus <0x40004800, +0x100>
+    -> nvic@39
+
+i2c1: I2C.STM32F1_I2C @ sysbus 0x40005400
+    EventInterrupt -> nvic@31
+    ErrorInterrupt -> nvic@32
+
+i2c2: I2C.STM32F1_I2C @ sysbus 0x40005800
+    EventInterrupt -> nvic@33
+    ErrorInterrupt -> nvic@34
+
+exti: IRQControllers.STM32F4_EXTI @ sysbus 0x40010400
+    numberOfOutputLines: 19
+    [0-4] -> nvic@[6-10]
+    [5-9] -> nvicInput23@[0-4]
+    [10-15] -> nvicInput40@[0-5]
+
+nvicInput23: Miscellaneous.CombinedInput @ none
+    numberOfInputs: 5
+    -> nvic@23
+
+nvicInput40: Miscellaneous.CombinedInput @ none
+    numberOfInputs: 6
+    -> nvic@40
+
+gpioPortA: GPIOPort.STM32F1GPIOPort @ sysbus <0x40010800, +0x400>
+
+gpioPortB: GPIOPort.STM32F1GPIOPort @ sysbus <0x40010C00, +0x400>
+
+gpioPortC: GPIOPort.STM32F1GPIOPort @ sysbus <0x40011000, +0x400>
+
+gpioPortD: GPIOPort.STM32F1GPIOPort @ sysbus <0x40011400, +0x400>
+
+// E..G không có trên gói 48 chân nhưng model AFIO của Renode cần đủ 7 cổng
+gpioPortE: GPIOPort.STM32F1GPIOPort @ sysbus <0x40011800, +0x400>
+
+gpioPortF: GPIOPort.STM32F1GPIOPort @ sysbus <0x40011C00, +0x400>
+
+gpioPortG: GPIOPort.STM32F1GPIOPort @ sysbus <0x40012000, +0x400>
+
+afio: GPIOPort.STM32F1AFIO @ sysbus 0x40010000
+    gpioPorts: [gpioPortA, gpioPortB, gpioPortC, gpioPortD, gpioPortE, gpioPortF, gpioPortG]
+    [0-15] -> exti@[0-15]
+
+dma1: DMA.STM32G0DMA @ sysbus 0x40020000
+    numberOfChannels: 7
+    [0-6] -> nvic@[11-17]
+
+adc1: Sensors.VhalF1ADC @ sysbus <0x40012400, +0x400>
+
+timer1: Timers.STM32_Timer @ sysbus 0x40012C00
+    BreakInterrupt -> nvic@24
+    UpdateInterrupt -> nvic@25
+    [TriggerInterrupt, CommutationInterrupt] -> nvic@[26, 26]
+    CaptureCompareInterrupt -> nvic@27
+    frequency: 8000000
+    initialLimit: 0xFFFF
+
+timer2: Timers.STM32_Timer @ sysbus 0x40000000
+    -> nvic@28
+    frequency: 8000000
+    initialLimit: 0xFFFF
+
+timer3: Timers.STM32_Timer @ sysbus 0x40000400
+    -> nvic@29
+    frequency: 8000000
+    initialLimit: 0xFFFF
+
+timer4: Timers.STM32_Timer @ sysbus 0x40000800
+    -> nvic@30
+    frequency: 8000000
+    initialLimit: 0xFFFF
+
+// Thiết bị I2C1 (PB6/PB7) giống board ảo: c-runtime/emu/renode/vhal_i2c.cs
+lm75: Sensors.VhalLM75 @ i2c1 0x48
+
+oled: Sensors.VhalSSD1306 @ i2c1 0x3C
+
+lcd: Sensors.VhalLCD1602 @ i2c1 0x27
+
+// Cân HX711 x2: mô hình mức chân, ô địa chỉ dành riêng (vhal_i2c.cs, gắn chân bằng vhal_wire_dev)
+hx711: Sensors.VhalHX711 @ sysbus <0x5FF00000, +0x4>
+keypad: Sensors.VhalKeypad @ sysbus <0x5FF00010, +0x4>
+onewire: Sensors.VhalOneWire @ sysbus <0x5FF00020, +0x4>

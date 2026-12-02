@@ -1,0 +1,25 @@
+{
+  "schema_version": 4,
+  "boards": [
+    {"node": "main", "pos": [-170, 0], "rot": 0},
+    {"node": "nucleo_2", "pos": [0, 0], "rot": 0},
+    {"node": "esp32_1", "pos": [170, 0], "rot": 0}
+  ],
+  "instances": [
+    {"id": "dht0", "type": "dht", "name": "DHT22", "node": "main", "slot": "dht", "pos": [-220, 100], "rot": 0},
+    {"id": "can0", "type": "can_xcvr", "name": "SN65HVD230", "node": "main", "slot": "can.0", "pos": [-130, 100], "rot": 0},
+    {"id": "can1", "type": "can_xcvr", "name": "SN65HVD230", "node": "nucleo_2", "slot": "can.0", "pos": [30, 100], "rot": 0},
+    {"id": "srv0", "type": "servo", "name": "Servo", "node": "nucleo_2", "slot": "servo.0", "pos": [-30, 110], "rot": 0},
+    {"id": "can2", "type": "can_xcvr", "name": "SN65HVD230", "node": "esp32_1", "slot": "can.0", "pos": [170, 100], "rot": 0}
+  ],
+  "wires": [],
+  "links": [
+    {"id": "w1", "color": "#e8c21a", "via": []},
+    {"id": "w2", "color": "#2fae4a", "via": []},
+    {"id": "w3", "color": "#e8c21a", "via": []},
+    {"id": "w4", "color": "#2fae4a", "via": []},
+    {"id": "w5", "color": "#222222", "via": []},
+    {"id": "w6", "color": "#222222", "via": []}
+  ],
+  "view": {}
+}

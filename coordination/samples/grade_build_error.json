@@ -1,0 +1,9 @@
+{
+  "ok": false,
+  "error": "C:\\Users\\USER\\AppData\\Local\\Temp\\vhal-lab-kpb3aln8\\firmware.c: In function 'main':\nC:\\Users\\USER\\AppData\\Local\\Temp\\vhal-lab-kpb3aln8\\firmware.c:2:30: error: 'oops' undeclared (first use in this function)\n    2 | int main(void){ vhal_init(); oops }\n      |                              ^~~~\nC:\\Users\\USER\\AppData\\Local\\Temp\\vhal-lab-kpb3aln8\\firmware.c:2:30: note: each undeclared identifier is reported only once for each function it appears in\nC:\\Users\\USER\\AppData\\Local\\Temp\\vhal-lab-kpb3aln8\\firmware.c:2:34: error: expected ';' before '}' token\n    2 | int main(void){ vhal_init(); oops }\n      |                                  ^~\n      |                                  ;\n",
+  "lab": "lab01_blink",
+  "board": "generic",
+  "score": 0,
+  "max_score": 10,
+  "tests": []
+}

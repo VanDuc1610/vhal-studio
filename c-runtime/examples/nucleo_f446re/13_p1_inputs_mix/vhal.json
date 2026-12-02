@@ -1,0 +1,23 @@
+{
+  "board": "nucleo_f446re",
+  "wiring": {
+    "leds": false,
+    "buttons": [
+      {"pin": "PC0", "active_low": true},
+      {"pin": "PA10", "active_low": true},
+      {"pin": "PC1", "active_low": false},
+      {"pin": "PC2", "active_low": false}
+    ],
+    "adc": false,
+    "buzzer": "PB10",
+    "seg7": false,
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "servo": ["PA6", "PA7"],
+    "i2c": false,
+    "motors": [{"in1": "PB4", "in2": "PB5"}],
+    "joysticks": [{"x": "PA0", "y": "PA1", "sw": "PB0"}]
+  },
+  "power": {"source": "adapter", "pin": "E5V", "v": 5}
+}

@@ -1,0 +1,42 @@
+{
+  "id": "lab02_button",
+  "title": "Lab 02 — Nút nhấn đảo LED",
+  "summary": "Mỗi lần nhấn BTN0 đảo trạng thái LED0, có chống dội phím, báo trạng thái qua UART.",
+  "order": 2,
+  "solutions": {
+    "generic": "solutions/generic.c",
+    "nucleo_f446re": "solutions/nucleo.c",
+    "nucleo_f411re": "solutions/nucleo.c",
+    "nucleo_f401re": "solutions/nucleo.c",
+    "stm32f407g_disc1": "solutions/disc1.c",
+    "esp32_arduino": "solutions/esp32_arduino.ino",
+    "esp32_idf": "solutions/esp32_idf.c",
+    "esp32c3_idf": "solutions/esp32c3_idf.c",
+    "esp32c3_arduino": "solutions/esp32c3_arduino.ino",
+    "esp32s3_idf": "solutions/esp32s3_idf.c",
+    "esp32s3_arduino": "solutions/esp32s3_arduino.ino",
+    "uno_r3": "solutions/arduino_avr.ino",
+    "nano_v3": "solutions/arduino_avr.ino",
+    "mega2560_r3": "solutions/arduino_avr.ino"
+  },
+  "starters": {
+    "generic": "starter/generic.c",
+    "nucleo_f446re": "starter/nucleo.c",
+    "nucleo_f411re": "starter/nucleo.c",
+    "nucleo_f401re": "starter/nucleo.c",
+    "stm32f407g_disc1": "starter/disc1.c",
+    "esp32_arduino": "starter/esp32_arduino.ino",
+    "esp32_idf": "starter/esp32_idf.c",
+    "esp32c3_idf": "starter/esp32c3_idf.c",
+    "esp32c3_arduino": "starter/esp32c3_arduino.ino",
+    "esp32s3_idf": "starter/esp32s3_idf.c",
+    "esp32s3_arduino": "starter/esp32s3_arduino.ino",
+    "uno_r3": "starter/arduino_avr.ino",
+    "nano_v3": "starter/arduino_avr.ino",
+    "mega2560_r3": "starter/arduino_avr.ino"
+  },
+  "mutants": [
+    {"file": "wrong/no_debounce.c", "board": "generic", "must_fail": ["Chống dội phím"]},
+    {"file": "wrong/level_toggle.c", "board": "generic", "must_fail": ["Giữ nút lâu chỉ đảo một lần"]}
+  ]
+}

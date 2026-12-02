@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "instances": [
+    {"id": "bme", "type": "bme280", "slot": "i2c.bme280", "pos": [-90, -60]},
+    {"id": "bh", "type": "bh1750", "slot": "i2c.bh1750", "pos": [-90, 20]},
+    {"id": "ads", "type": "ads1115", "slot": "i2c.ads1115", "pos": [60, -60]},
+    {"id": "ina", "type": "ina219", "slot": "i2c.ina219", "pos": [60, 20]}
+  ],
+  "wires": [
+    {"inst": "bme", "role": "vcc", "to": "3V3"}, {"inst": "bme", "role": "gnd", "to": "GND"},
+    {"inst": "bh", "role": "vcc", "to": "3V3"}, {"inst": "bh", "role": "gnd", "to": "GND"},
+    {"inst": "ads", "role": "vcc", "to": "3V3"}, {"inst": "ads", "role": "gnd", "to": "GND"},
+    {"inst": "ina", "role": "vcc", "to": "3V3"}, {"inst": "ina", "role": "gnd", "to": "GND"}
+  ]
+}

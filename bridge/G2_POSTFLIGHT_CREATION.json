@@ -1,0 +1,79 @@
+[
+  {
+    "ProcessId": 14720,
+    "ParentProcessId": 12420,
+    "Name": "python.exe",
+    "created_utc": "2026-11-27T02:53:52.3853960Z",
+    "CommandLine": "C:\\Users\\USER\\.gemini\\antigravity-ide\\scratch\\vọc_code\\bridge\\.venv\\Scripts\\python.exe -m uvicorn bridge.server:app --port 8026"
+  },
+  {
+    "ProcessId": 41540,
+    "ParentProcessId": 14720,
+    "Name": "python.exe",
+    "created_utc": "2026-11-27T02:53:52.4146110Z",
+    "CommandLine": "C:\\Users\\USER\\.gemini\\antigravity-ide\\scratch\\vọc_code\\bridge\\.venv\\Scripts\\python.exe -m uvicorn bridge.server:app --port 8026"
+  },
+  {
+    "ProcessId": 46736,
+    "ParentProcessId": 41540,
+    "Name": "python.exe",
+    "created_utc": "2026-11-27T02:53:53.4262400Z",
+    "CommandLine": "C:\\Users\\USER\\.gemini\\antigravity-ide\\scratch\\vọc_code\\bridge\\.venv\\Scripts\\python.exe C:\\Users\\USER\\.gemini\\antigravity-ide\\scratch\\vọc_code\\c-runtime\\emu\\renode_pool.py"
+  },
+  {
+    "ProcessId": 41332,
+    "ParentProcessId": 46736,
+    "Name": "python.exe",
+    "created_utc": "2026-11-27T02:53:53.5175300Z",
+    "CommandLine": "C:\\Users\\USER\\.gemini\\antigravity-ide\\scratch\\vọc_code\\bridge\\.venv\\Scripts\\python.exe C:\\Users\\USER\\.gemini\\antigravity-ide\\scratch\\vọc_code\\c-runtime\\emu\\renode_pool.py"
+  },
+  {
+    "ProcessId": 33496,
+    "ParentProcessId": 41332,
+    "Name": "renode.exe",
+    "created_utc": "2026-11-27T02:53:53.7084470Z",
+    "CommandLine": "C:\\vhal-tools\\renode_1.17.0-portable\\renode.exe --disable-gui --hide-log --config C:\\Users\\USER\\AppData\\Local\\Temp\\vhal-renode-pool-p3s_g6et\\renode.config --port 54233"
+  },
+  {
+    "ProcessId": 8616,
+    "ParentProcessId": 41332,
+    "Name": "renode.exe",
+    "created_utc": "2026-11-27T02:53:53.7096530Z",
+    "CommandLine": "C:\\vhal-tools\\renode_1.17.0-portable\\renode.exe --disable-gui --hide-log --config C:\\Users\\USER\\AppData\\Local\\Temp\\vhal-renode-pool-zpqmz7sg\\renode.config --port 54234"
+  },
+  {
+    "ProcessId": 42700,
+    "ParentProcessId": 41332,
+    "Name": "renode.exe",
+    "created_utc": "2026-11-27T02:53:53.7103220Z",
+    "CommandLine": "C:\\vhal-tools\\renode_1.17.0-portable\\renode.exe --disable-gui --hide-log --config C:\\Users\\USER\\AppData\\Local\\Temp\\vhal-renode-pool-71gh6ilp\\renode.config --port 54235"
+  },
+  {
+    "ProcessId": 45328,
+    "ParentProcessId": 12420,
+    "Name": "chrome.exe",
+    "created_utc": "2026-11-27T02:53:54.8099430Z",
+    "CommandLine": "\"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\" --headless=new --remote-debugging-port=9486 --user-data-dir=C:\\Users\\USER\\AppData\\Local\\Temp\\cdp-g2-2ggidyhe --no-first-run --disable-gpu-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=1366,768 about:blank"
+  },
+  {
+    "ProcessId": 26260,
+    "ParentProcessId": 45328,
+    "Name": "chrome.exe",
+    "created_utc": "2026-11-27T02:53:55.6333780Z",
+    "CommandLine": "\"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\" --type=renderer --top-chrome-webui --noerrdialogs --user-data-dir=\"C:\\Users\\USER\\AppData\\Local\\Temp\\cdp-g2-2ggidyhe\" --no-pre-read-main-dll --remote-debugging-port=9486 --video-capture-use-gpu-memory-buffer --lang=en-US --device-scale-factor=1 --num-raster-threads=4 --enable-main-frame-before-activation --renderer-client-id=5 --launch-time-ticks=260058997089 --field-trial-handle=2108,i,1206906676084531753,1816924023526943875,262144 --disable-features=PaintHolding --variations-seed-version --pseudonymization-salt-handle=2116,i,13665538553856338237,18213306906654139527,4 --trace-process-track-uuid=3190708990997080739 --mojo-platform-channel-handle=4172 /prefetch:1"
+  },
+  {
+    "ProcessId": 43968,
+    "ParentProcessId": 45328,
+    "Name": "chrome.exe",
+    "created_utc": "2026-11-27T02:53:55.6772770Z",
+    "CommandLine": "\"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\" --type=renderer --noerrdialogs --user-data-dir=\"C:\\Users\\USER\\AppData\\Local\\Temp\\cdp-g2-2ggidyhe\" --no-pre-read-main-dll --remote-debugging-port=9486 --video-capture-use-gpu-memory-buffer --lang=en-US --device-scale-factor=1 --num-raster-threads=4 --enable-main-frame-before-activation --renderer-client-id=6 --launch-time-ticks=260059041153 --field-trial-handle=2108,i,1206906676084531753,1816924023526943875,262144 --disable-features=PaintHolding --variations-seed-version --pseudonymization-salt-handle=2116,i,13665538553856338237,18213306906654139527,4 --trace-process-track-uuid=3190708991934122588 --mojo-platform-channel-handle=4668 /prefetch:1"
+  },
+  {
+    "ProcessId": 15160,
+    "ParentProcessId": 45328,
+    "Name": "chrome.exe",
+    "created_utc": "2026-11-27T02:54:09.5081570Z",
+    "CommandLine": "\"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\" --type=renderer --noerrdialogs --user-data-dir=\"C:\\Users\\USER\\AppData\\Local\\Temp\\cdp-g2-2ggidyhe\" --no-pre-read-main-dll --remote-debugging-port=9486 --video-capture-use-gpu-memory-buffer --lang=en-US --device-scale-factor=1 --num-raster-threads=4 --enable-main-frame-before-activation --renderer-client-id=32 --launch-time-ticks=260072872697 --field-trial-handle=2108,i,1206906676084531753,1816924023526943875,262144 --disable-features=PaintHolding --variations-seed-version --pseudonymization-salt-handle=2116,i,13665538553856338237,18213306906654139527,4 --trace-process-track-uuid=3190709016297210662 --mojo-platform-channel-handle=8808 /prefetch:1"
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "instances": [
+    {"id": "ads", "type": "ads1115", "slot": "i2c.ads1115", "pos": [-80, -50]},
+    {"id": "ina", "type": "ina219", "slot": "i2c.ina219", "pos": [-80, 40]},
+    {"id": "lamp", "type": "led", "name": "Đèn quá tải", "slot": "leds.0", "pos": [70, 0]}
+  ],
+  "wires": [
+    {"inst": "ads", "role": "vcc", "to": "3V3"}, {"inst": "ads", "role": "gnd", "to": "GND"},
+    {"inst": "ina", "role": "vcc", "to": "3V3"}, {"inst": "ina", "role": "gnd", "to": "GND"},
+    {"inst": "lamp", "role": "gnd", "to": "GND"}
+  ]
+}

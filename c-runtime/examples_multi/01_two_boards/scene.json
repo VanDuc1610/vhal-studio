@@ -1,0 +1,15 @@
+{
+  "schema_version": 4,
+  "boards": [
+    {"node": "main", "pos": [-90, 0], "rot": 0},
+    {"node": "esp32_1", "pos": [110, 0], "rot": 0}
+  ],
+  "instances": [
+    {"id": "dht0", "type": "dht", "name": "DHT22", "node": "main", "slot": "dht", "pos": [-150, 90], "rot": 0},
+    {"id": "lcd0", "type": "lcd1602", "name": "LCD 1602", "node": "main", "slot": "i2c.lcd1602", "pos": [-60, 100], "rot": 0},
+    {"id": "btn0", "type": "button", "name": "Nút cửa", "node": "esp32_1", "slot": "buttons.0", "pos": [80, 90], "rot": 0},
+    {"id": "srv0", "type": "servo", "name": "Servo cửa", "node": "esp32_1", "slot": "servo.0", "pos": [150, 95], "rot": 0}
+  ],
+  "wires": [],
+  "view": {}
+}

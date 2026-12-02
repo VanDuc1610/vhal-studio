@@ -1,0 +1,42 @@
+/* Code mẫu — Lab 03 (ESP32-S3 · ESP-IDF)
+ * ADC0 = GPIO1 (ADC1_CH0, adc_oneshot), LED0 = GPIO2 (LEDC 8 bit), UART0. */
+#include <stdio.h>
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/ledc.h"
+#include "driver/uart.h"
+#include "esp_adc/adc_oneshot.h"
+
+#define LED_GPIO 2
+#define POT_CH   ADC_CHANNEL_0        /* GPIO1 */
+
+void app_main(void)
+{
+    ledc_timer_config_t timer = {
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .duty_resolution = LEDC_TIMER_8_BIT,
+        .timer_num = LEDC_TIMER_0,
+        .freq_hz = 5000,
+        .clk_cfg = LEDC_AUTO_CLK,
+    };
+    ledc_channel_config_t channel = {
+        .gpio_num = LED_GPIO,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = LEDC_CHANNEL_0,
+        .timer_sel = LEDC_TIMER_0,
+        .duty = 0,
+    };
+    ESP_ERROR_CHECK(ledc_timer_config(&timer));
+    ESP_ERROR_CHECK(ledc_channel_config(&channel));
+
+    adc_oneshot_unit_handle_t adc;
+    adc_oneshot_unit_init_cfg_t unit_cfg = { .unit_id = ADC_UNIT_1 };
+    adc_oneshot_chan_cfg_t chan_cfg = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_12 };
+    ESP_ERROR_CHECK(adc_oneshot_new_unit(&unit_cfg, &adc));
+    ESP_ERROR_CHECK(adc_oneshot_config_channel(adc, POT_CH, &chan_cfg));
+
+    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 256, 0, 0, NULL, 0));
+
+    /* TODO: Mỗi ~10 ms: duty LEDC = ADC0 >> 4; lệnh UART "adc" -> in "ADC0=<giá trị>". */
+}

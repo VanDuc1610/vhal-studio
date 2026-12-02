@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "nodes": [
+    {"id": "main", "name": "Trạm nhiệt độ", "dir": ""},
+    {"id": "esp32_1", "name": "Cửa servo", "dir": "esp32_1"}
+  ],
+  "links": [
+    {"id": "w1", "a": {"node": "main", "pin": "PA9"}, "b": {"node": "esp32_1", "pin": "GPIO16"}},
+    {"id": "w2", "a": {"node": "esp32_1", "pin": "GPIO17"}, "b": {"node": "main", "pin": "PA10"}},
+    {"id": "w3", "a": {"node": "main", "pin": "GND"}, "b": {"node": "esp32_1", "pin": "GND"}},
+    {"id": "w4", "a": {"node": "main", "pin": "PB0"}, "b": {"node": "esp32_1", "pin": "GPIO27"}}
+  ]
+}

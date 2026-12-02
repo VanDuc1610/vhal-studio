@@ -1,0 +1,19 @@
+{
+  "schema_version": 4,
+  "boards": [
+    {"node": "hub", "pos": [0, 0], "rot": 0},
+    {"node": "remote", "pos": [-140, 0], "rot": 0},
+    {"node": "sensor", "pos": [140, 0], "rot": 0}
+  ],
+  "instances": [
+    {"id": "led0", "type": "led", "name": "LED lệnh", "node": "hub", "slot": "leds.0", "pos": [10, 70], "rot": 0},
+    {"id": "sv0", "type": "servo", "name": "Servo", "node": "hub", "slot": "servo.0", "pos": [-30, 80], "rot": 0},
+    {"id": "oled0", "type": "oled", "name": "OLED", "node": "hub", "slot": "i2c.oled", "pos": [40, -70], "rot": 0},
+    {"id": "btn0", "type": "button", "name": "Nút lệnh", "node": "remote", "slot": "buttons.0", "pos": [-170, 70], "rot": 0},
+    {"id": "pot0", "type": "pot", "name": "Biến trở", "node": "remote", "slot": "adc.0", "pos": [-120, 80], "rot": 0},
+    {"id": "dht0", "type": "dht", "name": "DHT22", "node": "sensor", "slot": "dht", "pos": [150, 80], "rot": 0}
+  ],
+  "wires": [],
+  "links": [],
+  "view": {}
+}

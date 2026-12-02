@@ -1,0 +1,17 @@
+{
+  "board": "nucleo_f446re",
+  "wiring": {
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "onewire": {
+      "pin": "PC10",
+      "sensors": 2,
+      "pullup": true
+    },
+    "ws2812": {
+      "pin": "PB15",
+      "count": 8
+    }
+  }
+}

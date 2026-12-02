@@ -1,0 +1,26 @@
+{
+  "id": "lab05_thermo_alarm",
+  "title": "Lab 05 — Nhiệt kế báo động",
+  "summary": "Ngắt timer nháy LED, đọc LM75 qua I2C, hiện nhiệt độ trên LED 7 đoạn, buzzer báo khi > 30 °C.",
+  "order": 5,
+  "solutions": {
+    "generic": "solutions/generic.c",
+    "nucleo_f446re": "solutions/nucleo.c",
+    "nucleo_f411re": "solutions/nucleo.c",
+    "nucleo_f401re": "solutions/nucleo.c",
+    "esp32_arduino": "solutions/esp32_arduino.ino",
+    "esp32_idf": "solutions/esp32_idf.c"
+  },
+  "starters": {
+    "generic": "starter/generic.c",
+    "nucleo_f446re": "starter/nucleo.c",
+    "nucleo_f411re": "starter/nucleo.c",
+    "nucleo_f401re": "starter/nucleo.c",
+    "esp32_arduino": "starter/esp32_arduino.ino",
+    "esp32_idf": "starter/esp32_idf.c"
+  },
+  "mutants": [
+    {"file": "wrong/unsigned_temp.c", "board": "generic", "must_fail": ["Cập nhật khi nhiệt độ thay đổi (kể cả âm)"]},
+    {"file": "wrong/threshold_ge.c", "board": "generic", "must_fail": ["Đúng 30,0 °C thì chưa báo động"]}
+  ]
+}

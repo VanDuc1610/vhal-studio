@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "title": "Lab 06 — Trạm thời tiết LCD",
+  "tests": [
+    {
+      "name": "Hiện số đo lúc khởi động",
+      "points": 2,
+      "initial": {"dht": {"temp": 25.0, "hum": 60}},
+      "steps": [
+        {"expect": {"all": [{"lcd": 0, "is": "T:25.0C H:60%"}, {"lcd": 1, "is": "OK"}]}, "within": 1500,
+         "desc": "Dòng 0 \"T:25.0C H:60%\", dòng 1 \"OK\""}
+      ]
+    },
+    {
+      "name": "Cập nhật khi DHT thay đổi",
+      "points": 3,
+      "initial": {"dht": {"temp": 25.0, "hum": 60}},
+      "steps": [
+        {"wait": 1000},
+        {"dht": {"temp": 28.7, "hum": 65}},
+        {"expect": {"lcd": 0, "is": "T:28.7C H:65%"}, "within": 1000, "desc": "28,7 °C / 65 % -> \"T:28.7C H:65%\""},
+        {"dht": {"temp": 18.2, "hum": 45.6}},
+        {"expect": {"lcd": 0, "is": "T:18.2C H:46%"}, "within": 1000, "desc": "45,6 % làm tròn -> \"H:46%\""}
+      ]
+    },
+    {
+      "name": "Nhiệt độ âm + cảnh báo lạnh",
+      "points": 2,
+      "initial": {"dht": {"temp": 25.0, "hum": 60}},
+      "steps": [
+        {"wait": 1000},
+        {"dht": {"temp": -5.2, "hum": 30}},
+        {"expect": {"all": [{"lcd": 0, "is": "T:-5.2C H:30%"}, {"lcd": 1, "is": "LANH!"}]}, "within": 1000,
+         "desc": "-5,2 °C -> \"T:-5.2C\" (bit dấu của DHT22) và \"LANH!\""}
+      ]
+    },
+    {
+      "name": "Cảnh báo nóng + LED0",
+      "points": 2,
+      "initial": {"dht": {"temp": 25.0, "hum": 60}},
+      "steps": [
+        {"wait": 1000},
+        {"dht": {"temp": 31.0, "hum": 50}},
+        {"expect": {"all": [{"lcd": 1, "is": "NONG!"}, {"gpio": 0, "is": 1}]}, "within": 1000,
+         "desc": "31 °C -> \"NONG!\" và LED0 sáng"},
+        {"dht": {"temp": 29.0, "hum": 50}},
+        {"expect": {"all": [{"lcd": 1, "is": "OK"}, {"gpio": 0, "is": 0}]}, "within": 1000,
+         "desc": "29 °C -> \"OK\" và LED0 tắt"}
+      ]
+    },
+    {
+      "name": "Đúng 30,0 °C thì chưa báo",
+      "points": 1,
+      "initial": {"dht": {"temp": 30.0, "hum": 55}},
+      "steps": [
+        {"expect": {"all": [{"lcd": 0, "is": "T:30.0C H:55%"}, {"lcd": 1, "is": "OK"}]}, "within": 1500,
+         "desc": "Đã hiện \"T:30.0C\" và \"OK\""},
+        {"hold": {"all": [{"lcd": 1, "is": "OK"}, {"gpio": 0, "is": 0}]}, "for": 1500,
+         "desc": "Giữ \"OK\" và LED0 tắt suốt 1,5 s"}
+      ]
+    }
+  ]
+}

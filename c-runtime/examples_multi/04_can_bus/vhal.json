@@ -1,0 +1,9 @@
+{
+  "board": "nucleo_f446re",
+  "wiring": {
+    "leds": [], "buttons": [], "adc": [], "servo": [],
+    "buzzer": false, "seg7": false, "hcsr04": false, "rgb": false, "i2c": false,
+    "dht": {"pin": "PA0", "type": "DHT22"},
+    "can": [{"tx": "PA12", "rx": "PA11", "chip": "sn65hvd230"}]
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "id": "lab03_adc_pwm",
+  "title": "Lab 03 — Biến trở chỉnh độ sáng LED",
+  "summary": "Đọc ADC0, xuất PWM LED0 tỉ lệ thuận; lệnh UART \"adc\" in giá trị hiện tại.",
+  "order": 3,
+  "wiring_by_board": {"uno_r3": {"leds": ["D10", "D12", "D11", "D13"]}, "nano_v3": {"leds": ["D10", "D12", "D11", "D13"]}},
+  "solutions": {
+    "generic": "solutions/generic.c",
+    "nucleo_f446re": "solutions/nucleo.c",
+    "nucleo_f411re": "solutions/nucleo.c",
+    "nucleo_f401re": "solutions/nucleo.c",
+    "stm32f407g_disc1": "solutions/disc1.c",
+    "esp32_arduino": "solutions/esp32_arduino.ino",
+    "esp32_idf": "solutions/esp32_idf.c",
+    "esp32c3_idf": "solutions/esp32c3_idf.c",
+    "esp32c3_arduino": "solutions/esp32c3_arduino.ino",
+    "esp32s3_idf": "solutions/esp32s3_idf.c",
+    "esp32s3_arduino": "solutions/esp32s3_arduino.ino",
+    "uno_r3": "solutions/arduino_avr.ino",
+    "nano_v3": "solutions/arduino_avr.ino",
+    "mega2560_r3": "solutions/arduino_avr.ino"
+  },
+  "starters": {
+    "generic": "starter/generic.c",
+    "nucleo_f446re": "starter/nucleo.c",
+    "nucleo_f411re": "starter/nucleo.c",
+    "nucleo_f401re": "starter/nucleo.c",
+    "stm32f407g_disc1": "starter/disc1.c",
+    "esp32_arduino": "starter/esp32_arduino.ino",
+    "esp32_idf": "starter/esp32_idf.c",
+    "esp32c3_idf": "starter/esp32c3_idf.c",
+    "esp32c3_arduino": "starter/esp32c3_arduino.ino",
+    "esp32s3_idf": "starter/esp32s3_idf.c",
+    "esp32s3_arduino": "starter/esp32s3_arduino.ino",
+    "uno_r3": "starter/arduino_avr.ino",
+    "nano_v3": "starter/arduino_avr.ino",
+    "mega2560_r3": "starter/arduino_avr.ino"
+  },
+  "mutants": [
+    {"file": "wrong/wrong_scale.c", "board": "generic",
+     "must_fail": ["ADC0 tối đa → LED0 sáng tối đa", "Độ sáng tỉ lệ tuyến tính với ADC0"]},
+    {"file": "wrong/slow_and_no_cr.c", "board": "generic",
+     "must_fail": ["Cập nhật nhanh (≤ 50 ms)", "Lệnh UART \"adc\" trả giá trị ADC0"]}
+  ]
+}

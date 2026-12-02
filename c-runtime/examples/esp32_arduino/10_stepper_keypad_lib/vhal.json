@@ -1,0 +1,17 @@
+{
+  "board": "esp32_arduino",
+  "wiring": {
+    "leds": ["GPIO2"],
+    "buttons": [{"pin": "GPIO0", "active_low": true}],
+    "adc": false,
+    "buzzer": false,
+    "seg7": false,
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "servo": false,
+    "i2c": false,
+    "steppers": [{"in1": "GPIO4", "in2": "GPIO5", "in3": "GPIO23", "in4": "GPIO15"}],
+    "keypad": {"rows": ["GPIO13", "GPIO14", "GPIO16", "GPIO17"], "cols": ["GPIO18", "GPIO19", "GPIO21", "GPIO22"]}
+  }
+}

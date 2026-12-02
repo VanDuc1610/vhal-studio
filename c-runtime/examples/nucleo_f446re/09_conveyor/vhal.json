@@ -1,0 +1,20 @@
+{
+  "board": "nucleo_f446re",
+  "wiring": {
+    "leds": ["PA5"],
+    "buttons": [{"pin": "PC13", "active_low": true}],
+    "adc": false,
+    "buzzer": false,
+    "seg7": false,
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "servo": false,
+    "i2c": false,
+    "motors": [{"in1": "PB4", "in2": "PB5", "en": "PA8"}],
+    "steppers": [{"in1": "PB12", "in2": "PB13", "in3": "PB14", "in4": "PB15"}],
+    "sr595": [{"ds": "PA7", "shcp": "PA6", "stcp": "PC4"}],
+    "encoders": [{"clk": "PA0", "dt": "PA1", "sw": "PA4"}],
+    "keypad": {"rows": ["PB0", "PB1", "PB2", "PB10"], "cols": ["PC0", "PC1", "PC2", "PC3"]}
+  }
+}

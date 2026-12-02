@@ -1,0 +1,74 @@
+{
+  "ok": true,
+  "lab": "lab02_button",
+  "board": "generic",
+  "score": 8,
+  "max_score": 10,
+  "tests": [
+    {
+      "name": "LED0 tắt khi khởi động",
+      "points": 1,
+      "passed": true,
+      "earned": 1,
+      "t_end": 300,
+      "failure": null,
+      "uart": "",
+      "warnings": []
+    },
+    {
+      "name": "Nhấn BTN0 lần 1 → LED0 sáng",
+      "points": 2,
+      "passed": true,
+      "earned": 2,
+      "t_end": 701,
+      "failure": null,
+      "uart": "LED0 ON\n",
+      "warnings": []
+    },
+    {
+      "name": "Nhấn lần 2 → LED0 tắt",
+      "points": 2,
+      "passed": true,
+      "earned": 2,
+      "t_end": 1051,
+      "failure": null,
+      "uart": "LED0 ON\nLED0 OFF\n",
+      "warnings": []
+    },
+    {
+      "name": "Giữ nút lâu chỉ đảo một lần",
+      "points": 2,
+      "passed": true,
+      "earned": 2,
+      "t_end": 2201,
+      "failure": null,
+      "uart": "LED0 ON\n",
+      "warnings": []
+    },
+    {
+      "name": "Chống dội phím",
+      "points": 2,
+      "passed": false,
+      "earned": 0,
+      "t_end": 213,
+      "failure": {
+        "step": 16,
+        "desc": "Giữ đúng LED0 = 1 trong 300 ms",
+        "message": "sai ở t=213 ms: LED0 = 0 (đổi lần cuối ở t=212 ms)",
+        "t": 213
+      },
+      "uart": "LED0 ON\nLED0 OFF\nLED0 ON\nLED0 OFF\n",
+      "warnings": []
+    },
+    {
+      "name": "Báo trạng thái qua UART",
+      "points": 1,
+      "passed": true,
+      "earned": 1,
+      "t_end": 600,
+      "failure": null,
+      "uart": "LED0 ON\nLED0 OFF\n",
+      "warnings": []
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "board": "bluepill_f103",
+  "wiring": {
+    "leds": [
+      "PC13"
+    ],
+    "buttons": [],
+    "adc": false,
+    "buzzer": "PA2",
+    "seg7": false,
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "servo": false,
+    "i2c": {
+      "bus": "I2C1",
+      "oled": false,
+      "lm75": false,
+      "lcd1602": false,
+      "bme280": 118,
+      "bh1750": 35
+    }
+  }
+}

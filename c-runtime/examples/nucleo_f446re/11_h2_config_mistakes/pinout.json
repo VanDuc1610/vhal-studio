@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "board": "nucleo_f446re",
+  "pins": {
+    "PA5": {"func": "gpio_out", "label": "LD2", "level": 0},
+    "PC13": {"func": "exti", "edge": "falling", "pull": "none", "label": "B1"},
+    "PA4": {"func": "pwm", "signal": "TIM3_CH1", "label": "DIM"}
+  },
+  "clock": {"sysclk_mhz": 200},
+  "periph": {
+    "USART2": {"baud": 115200, "bits": 8, "parity": "none", "stop": 1},
+    "TIM3": {"psc": 89, "arr": 999}
+  }
+}

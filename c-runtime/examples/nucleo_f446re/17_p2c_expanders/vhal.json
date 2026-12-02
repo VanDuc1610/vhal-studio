@@ -1,0 +1,75 @@
+{
+  "board": "nucleo_f446re",
+  "wiring": {
+    "leds": [
+      "MCP0:GPB0",
+      "MCP0:GPB1",
+      "MCP0:GPB2",
+      "MCP0:GPB3",
+      "MCP0:GPB4",
+      "MCP0:GPB5",
+      "MCP0:GPB6",
+      "MCP0:GPB7"
+    ],
+    "buttons": [
+      {
+        "pin": "MCP0:GPA0",
+        "active_low": true
+      },
+      {
+        "pin": "MCP0:GPA1",
+        "active_low": true
+      },
+      {
+        "pin": "MCP0:GPA2",
+        "active_low": true
+      },
+      {
+        "pin": "MCP0:GPA3",
+        "active_low": true
+      },
+      {
+        "pin": "MCP0:GPA4",
+        "active_low": true
+      },
+      {
+        "pin": "MCP0:GPA5",
+        "active_low": true
+      },
+      {
+        "pin": "MCP0:GPA6",
+        "active_low": true
+      },
+      {
+        "pin": "MCP0:GPA7",
+        "active_low": true
+      }
+    ],
+    "adc": false,
+    "buzzer": false,
+    "seg7": false,
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "servo": [
+      "PCA0:0",
+      "PCA0:1"
+    ],
+    "i2c": {
+      "bus": "I2C1",
+      "oled": false,
+      "lm75": false,
+      "lcd1602": false,
+      "mcp23017": {
+        "addr": 32,
+        "inta": "PA0"
+      },
+      "pca9685": 64
+    }
+  },
+  "power": {
+    "source": "adapter",
+    "pin": "E5V",
+    "v": 5
+  }
+}

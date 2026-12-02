@@ -1,0 +1,7 @@
+{
+  "board": "mega2560_r3",
+  "wiring": {
+    "leds": ["D13"], "buttons": ["D2"], "adc": [], "servo": [],
+    "buzzer": false, "seg7": false, "dht": false, "hcsr04": false, "rgb": false, "i2c": false, "ws2812": false
+  }
+}

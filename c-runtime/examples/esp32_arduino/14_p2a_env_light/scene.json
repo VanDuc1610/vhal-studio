@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "instances": [
+    {"id": "bme", "type": "bme280", "slot": "i2c.bme280", "pos": [-80, -50]},
+    {"id": "bh", "type": "bh1750", "slot": "i2c.bh1750", "pos": [-80, 40]},
+    {"id": "lamp", "type": "led", "name": "Đèn tối", "slot": "leds.0", "pos": [70, -40]},
+    {"id": "buzzer", "type": "buzzer", "slot": "buzzer", "pos": [70, 50]}
+  ],
+  "wires": [
+    {"inst": "bme", "role": "vcc", "to": "3V3"}, {"inst": "bme", "role": "gnd", "to": "GND"},
+    {"inst": "bh", "role": "vcc", "to": "3V3"}, {"inst": "bh", "role": "gnd", "to": "GND"},
+    {"inst": "lamp", "role": "gnd", "to": "GND"}, {"inst": "buzzer", "role": "gnd", "to": "GND"}
+  ]
+}

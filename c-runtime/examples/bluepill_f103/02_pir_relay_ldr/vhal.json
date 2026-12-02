@@ -1,0 +1,15 @@
+{
+  "board": "bluepill_f103",
+  "wiring": {
+    "leds": ["PC13", "PB13"],
+    "buttons": [{"pin": "PB12", "active_low": false}],
+    "adc": ["PA0"],
+    "buzzer": false,
+    "seg7": false,
+    "i2c": false,
+    "dht": false,
+    "servo": false,
+    "hcsr04": false,
+    "rgb": false
+  }
+}

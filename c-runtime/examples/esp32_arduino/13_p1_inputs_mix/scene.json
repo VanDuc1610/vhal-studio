@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "instances": [
+    {"id": "joy", "type": "joystick", "slot": "joysticks.0", "pos": [-90, -60]},
+    {"id": "pan", "type": "servo", "name": "Servo pan", "slot": "servo.0", "pos": [-90, 40]},
+    {"id": "tilt_servo", "type": "servo", "name": "Servo tilt", "slot": "servo.1", "pos": [-40, 40]},
+    {"id": "limit", "type": "limit_switch", "slot": "buttons.0", "pos": [60, -70]},
+    {"id": "hall", "type": "hall_a3144", "slot": "buttons.1", "pos": [60, -20]},
+    {"id": "vib", "type": "vibration_sw420", "slot": "buttons.2", "pos": [60, 30]},
+    {"id": "tilt", "type": "tilt", "slot": "buttons.3", "pos": [60, 80]},
+    {"id": "motor", "type": "motor", "slot": "motors.0", "pos": [130, -40]},
+    {"id": "buzzer", "type": "buzzer", "slot": "buzzer", "pos": [130, 50]}
+  ],
+  "wires": [
+    {"inst": "joy", "role": "vcc", "to": "3V3"}, {"inst": "joy", "role": "gnd", "to": "GND"},
+    {"inst": "pan", "role": "vcc", "to": "5V"}, {"inst": "pan", "role": "gnd", "to": "GND"},
+    {"inst": "tilt_servo", "role": "vcc", "to": "5V"}, {"inst": "tilt_servo", "role": "gnd", "to": "GND"},
+    {"inst": "limit", "role": "gnd", "to": "GND"},
+    {"inst": "hall", "role": "vcc", "to": "3V3"}, {"inst": "hall", "role": "gnd", "to": "GND"},
+    {"inst": "vib", "role": "vcc", "to": "3V3"}, {"inst": "vib", "role": "gnd", "to": "GND"},
+    {"inst": "tilt", "role": "gnd", "to": "GND"},
+    {"inst": "motor", "role": "vcc", "to": "5V"}, {"inst": "motor", "role": "gnd", "to": "GND"},
+    {"inst": "buzzer", "role": "gnd", "to": "GND"}
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "board": "nucleo_l476rg",
+  "wiring": {
+    "leds": [], "buttons": [], "adc": [], "servo": ["PA0"],
+    "buzzer": false, "seg7": false, "hcsr04": false, "rgb": false, "i2c": false, "dht": false,
+    "can": [{"tx": "PA12", "rx": "PA11", "chip": "sn65hvd230"}]
+  }
+}

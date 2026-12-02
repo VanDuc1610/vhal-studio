@@ -1,0 +1,117 @@
+{
+ "ok": true,
+ "analysis": {
+  "kind": "cubemx",
+  "board": "nucleo_f446re",
+  "board_reason": "vhal.json: board",
+  "config": {
+   "board": "nucleo_f446re",
+   "wiring": {
+    "leds": [
+     "PA5",
+     "PC8"
+    ],
+    "buttons": [
+     {
+      "pin": "PC13",
+      "active_low": true
+     }
+    ],
+    "adc": [
+     "PA0",
+     "PA4"
+    ],
+    "seg7": false,
+    "rgb": false
+   }
+  },
+  "errors": [],
+  "files": 8,
+  "ignored": [
+   {
+    "path": "05_cubemx_uart_adc_dma/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c",
+    "reason": "thư mục Drivers/ không cần (HAL/CMSIS và file build do công cụ cung cấp)"
+   }
+  ],
+  "root": "05_cubemx_uart_adc_dma"
+ },
+ "plan": {
+  "board": "nucleo_f446re",
+  "units": [
+   {
+    "path": "Core/Src/main.c",
+    "lang": "c",
+    "user": true,
+    "force_include": [
+     "vhal_prelude.h"
+    ]
+   },
+   {
+    "path": "Core/Src/stm32f4xx_hal_msp.c",
+    "lang": "c",
+    "user": true,
+    "force_include": [
+     "vhal_prelude.h"
+    ]
+   },
+   {
+    "path": "Core/Src/stm32f4xx_it.c",
+    "lang": "c",
+    "user": true,
+    "force_include": [
+     "vhal_prelude.h"
+    ]
+   }
+  ],
+  "ignored": [
+   {
+    "path": "05_cubemx_uart_adc_dma/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c",
+    "reason": "thư mục Drivers/ không cần (HAL/CMSIS và file build do công cụ cung cấp)"
+   },
+   {
+    "path": "Core/Src/system_stm32f4xx.c",
+    "reason": "đã có sẵn trong runtime (clock/syscalls)"
+   }
+  ],
+  "warnings": [],
+  "wiring": {
+   "leds": [
+    "PA5",
+    "PC8"
+   ],
+   "buttons": [
+    {
+     "pin": "PC13",
+     "active_low": true
+    }
+   ],
+   "adc": [
+    "PA0",
+    "PA4"
+   ],
+   "servo": [
+    "PA11"
+   ],
+   "buzzer": "PB4",
+   "seg7": null,
+   "i2c": {
+    "bus": "I2C1",
+    "scl": "PB8",
+    "sda": "PB9",
+    "oled": 60,
+    "lm75": 72,
+    "lcd1602": 39
+   },
+   "dht": {
+    "pin": "PC10",
+    "type": "DHT22"
+   },
+   "hcsr04": {
+    "trig": "PB12",
+    "echo": "PB13"
+   },
+   "rgb": null
+  },
+  "libraries": []
+ }
+}

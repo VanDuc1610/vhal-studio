@@ -1,0 +1,5 @@
+{
+  "board": "esp32_arduino",
+  "wiring": {"leds": false, "buttons": [{"pin": "GPIO13", "active_low": true}], "adc": ["GPIO34"], "dht": false,
+             "servo": false, "buzzer": false, "seg7": false, "hcsr04": false, "rgb": false, "i2c": false}
+}

@@ -1,0 +1,6 @@
+#MicroXplorer Configuration settings - do not modify
+Mcu.Family=STM32L4
+Mcu.Name=STM32L476R(C-E-G)Tx
+Mcu.UserName=STM32L476RGTx
+ProjectManager.ProjectName=06_pet_feeder
+RCC.SYSCLKFreq_VALUE=80000000

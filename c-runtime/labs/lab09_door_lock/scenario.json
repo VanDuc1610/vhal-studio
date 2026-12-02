@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "title": "Lab 09 — Khóa cửa mật mã",
+  "tests": [
+    {
+      "name": "Đúng mã thì mở cửa rồi tự đóng",
+      "points": 3,
+      "steps": [
+        {"expect": {"uart": "T=3"}, "within": 1500, "desc": "Khởi động: UART \"T=3\""},
+        {"key": "1", "ms": 60}, {"key": "2", "ms": 60}, {"key": "3", "ms": 60}, {"key": "4", "ms": 60},
+        {"key": "#", "ms": 60, "desc": "Nhập 1234 rồi #"},
+        {"expect": {"uart": "OPEN"}, "within": 500, "desc": "UART \"OPEN\""},
+        {"expect": {"all": [{"uart": "OPENED"}, {"stepper": 0, "min": 1020, "max": 1028}]}, "within": 4500,
+         "desc": "Chốt quay 90° (1024 nửa bước, khoảng 3 s), UART \"OPENED\""},
+        {"hold": {"stepper": 0, "min": 1020, "max": 1028}, "for": 2500, "desc": "Cửa mở ít nhất 2,5 s (T = 3 s)"},
+        {"expect": {"all": [{"uart": "CLOSED"}, {"stepper": 0, "min": -4, "max": 4}]}, "within": 5000,
+         "desc": "Hết 3 s -> chốt quay về 0, UART \"CLOSED\""}
+      ]
+    },
+    {
+      "name": "Sai mật mã thì không mở, nháy 8 LED",
+      "points": 2,
+      "steps": [
+        {"wait": 300},
+        {"key": "5", "ms": 60}, {"key": "6", "ms": 60}, {"key": "7", "ms": 60}, {"key": "8", "ms": 60},
+        {"key": "#", "ms": 60, "desc": "Nhập 5678 rồi #"},
+        {"expect": {"uart": "SAI 1"}, "within": 500, "desc": "UART \"SAI 1\""},
+        {"expect": {"sr595": 0, "is": 255}, "within": 300, "desc": "8 LED (74HC595) sáng hết"},
+        {"expect": {"sr595": 0, "is": 0}, "within": 400, "desc": "rồi tắt (nháy)"},
+        {"hold": {"stepper": 0, "min": -2, "max": 2}, "for": 1500, "desc": "Chốt không quay"}
+      ]
+    },
+    {
+      "name": "Sai 3 lần thì khóa 10 giây",
+      "points": 2,
+      "steps": [
+        {"wait": 300},
+        {"key": "5", "ms": 60}, {"key": "#", "ms": 60, "desc": "Sai lần 1 (mã \"5\")"},
+        {"expect": {"uart": "SAI 1"}, "within": 500},
+        {"wait": 1500},
+        {"key": "6", "ms": 60}, {"key": "#", "ms": 60, "desc": "Sai lần 2"},
+        {"expect": {"uart": "SAI 2"}, "within": 500},
+        {"wait": 1500},
+        {"key": "7", "ms": 60}, {"key": "#", "ms": 60, "desc": "Sai lần 3"},
+        {"expect": {"uart": "KHOA"}, "within": 2000, "desc": "UART \"KHOA ...\""},
+        {"hold": {"sr595": 0, "is": 255}, "for": 3000, "desc": "Đang khóa: 8 LED sáng liên tục"},
+        {"key": "1", "ms": 60}, {"key": "2", "ms": 60}, {"key": "3", "ms": 60}, {"key": "4", "ms": 60},
+        {"key": "#", "ms": 60, "desc": "Nhập đúng mã lúc đang khóa"},
+        {"hold": {"stepper": 0, "min": -2, "max": 2}, "for": 2000, "desc": "Đang khóa -> không mở"},
+        {"expect": {"all": [{"uart": "MO KHOA"}, {"sr595": 0, "is": 0}]}, "within": 6000,
+         "desc": "Sau 10 s: UART \"MO KHOA\", 8 LED tắt"}
+      ]
+    },
+    {
+      "name": "Encoder chỉnh thời gian mở",
+      "points": 2,
+      "steps": [
+        {"expect": {"uart": "T=3"}, "within": 1500, "desc": "Khởi động: T=3"},
+        {"encoder": 0, "steps": 2, "desc": "Xoay thuận 2 nấc"},
+        {"expect": {"uart": "T=5"}, "within": 500, "desc": "UART \"T=5\""},
+        {"encoder": 0, "steps": -10, "desc": "Xoay ngược 10 nấc"},
+        {"expect": {"uart": "T=1"}, "within": 500, "desc": "Kẹp dưới: UART \"T=1\""},
+        {"key": "1", "ms": 60}, {"key": "2", "ms": 60}, {"key": "3", "ms": 60}, {"key": "4", "ms": 60},
+        {"key": "#", "ms": 60, "desc": "Nhập 1234 rồi #"},
+        {"expect": {"uart": "OPENED"}, "within": 4500, "desc": "Cửa mở"},
+        {"expect": {"uart": "CLOSE"}, "within": 1300, "desc": "Chỉ mở khoảng 1 s rồi đóng"}
+      ]
+    },
+    {
+      "name": "Phím * xóa mã đang nhập",
+      "points": 1,
+      "steps": [
+        {"wait": 300},
+        {"key": "1", "ms": 60}, {"key": "2", "ms": 60}, {"key": "9", "ms": 60},
+        {"key": "*", "ms": 60, "desc": "Nhập 129 rồi * (xóa)"},
+        {"key": "1", "ms": 60}, {"key": "2", "ms": 60}, {"key": "3", "ms": 60}, {"key": "4", "ms": 60},
+        {"key": "#", "ms": 60, "desc": "Nhập lại 1234 rồi #"},
+        {"expect": {"uart": "OPEN"}, "within": 500, "desc": "UART \"OPEN\""}
+      ]
+    }
+  ]
+}

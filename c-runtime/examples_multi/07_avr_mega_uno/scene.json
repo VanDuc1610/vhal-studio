@@ -1,0 +1,15 @@
+{
+  "schema_version": 4,
+  "boards": [
+    {"node": "mega", "pos": [-110, 0], "rot": 0},
+    {"node": "uno", "pos": [110, 0], "rot": 0}
+  ],
+  "instances": [],
+  "wires": [],
+  "links": [
+    {"id": "w1", "color": "#2a7de1", "via": []},
+    {"id": "w2", "color": "#e19b2a", "via": []},
+    {"id": "w3", "color": "#222222", "via": []}
+  ],
+  "view": {}
+}

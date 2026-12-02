@@ -1,0 +1,69 @@
+{
+  "ok": true,
+  "lab": "lab02_button",
+  "board": "nucleo_f446re",
+  "score": 10,
+  "max_score": 10,
+  "tests": [
+    {
+      "name": "LED0 tắt khi khởi động",
+      "points": 1,
+      "passed": true,
+      "earned": 1,
+      "t_end": 300,
+      "failure": null,
+      "uart": "",
+      "warnings": []
+    },
+    {
+      "name": "Nhấn BTN0 lần 1 → LED0 sáng",
+      "points": 2,
+      "passed": true,
+      "earned": 2,
+      "t_end": 729,
+      "failure": null,
+      "uart": "LED0 ON\r\n",
+      "warnings": []
+    },
+    {
+      "name": "Nhấn lần 2 → LED0 tắt",
+      "points": 2,
+      "passed": true,
+      "earned": 2,
+      "t_end": 1077,
+      "failure": null,
+      "uart": "LED0 ON\r\nLED0 OFF\r\n",
+      "warnings": []
+    },
+    {
+      "name": "Giữ nút lâu chỉ đảo một lần",
+      "points": 2,
+      "passed": true,
+      "earned": 2,
+      "t_end": 2229,
+      "failure": null,
+      "uart": "LED0 ON\r\n",
+      "warnings": []
+    },
+    {
+      "name": "Chống dội phím",
+      "points": 2,
+      "passed": true,
+      "earned": 2,
+      "t_end": 945,
+      "failure": null,
+      "uart": "LED0 ON\r\n",
+      "warnings": []
+    },
+    {
+      "name": "Báo trạng thái qua UART",
+      "points": 1,
+      "passed": true,
+      "earned": 1,
+      "t_end": 600,
+      "failure": null,
+      "uart": "LED0 ON\r\nLED0 OFF\r\n",
+      "warnings": []
+    }
+  ]
+}

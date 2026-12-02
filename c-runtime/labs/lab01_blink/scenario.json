@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "title": "Lab 01 — Nháy LED0 với chu kỳ 1 giây",
+  "tests": [
+    {
+      "name": "LED0 sáng ngay khi khởi động",
+      "points": 2,
+      "steps": [
+        {"expect": {"gpio": 0, "is": 1}, "within": 20, "desc": "LED0 sáng trong 20 ms đầu"}
+      ]
+    },
+    {
+      "name": "Chu kỳ nháy 1000 ms (± 30 ms)",
+      "points": 4,
+      "steps": [
+        {"period": {"gpio": 0}, "ms": 1000, "tol": 30, "cycles": 4, "within": 5500,
+         "desc": "Đo 4 chu kỳ liên tiếp của LED0"}
+      ]
+    },
+    {
+      "name": "Sáng 500 ms, tắt 500 ms",
+      "points": 3,
+      "steps": [
+        {"wait": 100},
+        {"expect": {"gpio": 0, "is": 0}, "within": 1100, "desc": "Chờ LED0 tắt"},
+        {"hold": {"gpio": 0, "is": 0}, "for": 470, "desc": "LED0 tắt liên tục ~500 ms"},
+        {"expect": {"gpio": 0, "is": 1}, "within": 60, "desc": "LED0 sáng lại đúng lúc"},
+        {"hold": {"gpio": 0, "is": 1}, "for": 470, "desc": "LED0 sáng liên tục ~500 ms"},
+        {"expect": {"gpio": 0, "is": 0}, "within": 60, "desc": "LED0 tắt lại đúng lúc"}
+      ]
+    },
+    {
+      "name": "Các LED khác không bị bật",
+      "points": 1,
+      "steps": [
+        {"hold": {"all": [{"gpio": 1, "is": 0}, {"gpio": 2, "is": 0}, {"gpio": 3, "is": 0},
+                          {"gpio": 4, "is": 0}, {"gpio": 5, "is": 0}, {"gpio": 6, "is": 0},
+                          {"gpio": 7, "is": 0}]}, "for": 2500, "desc": "LED1..LED7 tắt suốt 2,5 s"}
+      ]
+    }
+  ]
+}

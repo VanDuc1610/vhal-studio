@@ -1,0 +1,64 @@
+{
+  "ok": true,
+  "lab": "lab05_thermo_alarm",
+  "board": "generic",
+  "score": 7,
+  "max_score": 10,
+  "tests": [
+    {
+      "name": "LED0 nháy 1 Hz (± 30 ms)",
+      "points": 2,
+      "passed": true,
+      "earned": 2,
+      "t_end": 3500,
+      "failure": null,
+      "uart": "",
+      "warnings": []
+    },
+    {
+      "name": "Hiện nhiệt độ lúc khởi động",
+      "points": 2,
+      "passed": true,
+      "earned": 2,
+      "t_end": 1,
+      "failure": null,
+      "uart": "",
+      "warnings": []
+    },
+    {
+      "name": "Cập nhật khi nhiệt độ thay đổi (kể cả âm)",
+      "points": 3,
+      "passed": false,
+      "earned": 0,
+      "t_end": 701,
+      "failure": {
+        "step": 7,
+        "desc": "-5,5 °C -> \"-5.5\" (số âm bù 2 của LM75)",
+        "message": "sau 300 ms: LED 7 đoạn hiện ' 50.5' (cần '-5.5')",
+        "t": 701
+      },
+      "uart": "",
+      "warnings": []
+    },
+    {
+      "name": "Buzzer báo động khi > 30 °C",
+      "points": 2,
+      "passed": true,
+      "earned": 2,
+      "t_end": 401,
+      "failure": null,
+      "uart": "",
+      "warnings": []
+    },
+    {
+      "name": "Đúng 30,0 °C thì chưa báo động",
+      "points": 1,
+      "passed": true,
+      "earned": 1,
+      "t_end": 1000,
+      "failure": null,
+      "uart": "",
+      "warnings": []
+    }
+  ]
+}

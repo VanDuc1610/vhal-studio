@@ -1,0 +1,1801 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VHAL Studio — Bàn lắp mạch &amp; Mô phỏng Vi điều khiển</title>
+  <script>
+    (function () {
+      try {
+        var saved = window.localStorage.getItem("vhal_studio_theme");
+        var theme =
+          saved === "light" || saved === "dark"
+            ? saved
+            : window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
+            ? "light"
+            : "dark";
+        document.documentElement.dataset.theme = theme;
+      } catch (_e) {
+        document.documentElement.dataset.theme = "dark";
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css?v=u1b" />
+</head>
+<body class="studio-mode u1a-layout">
+  <div class="app-shell studio-shell">
+    <!-- Top Bar (§30.2 U1a: 1 single row at 1366x768, overflow-y: visible) -->
+    <header class="topbar studio-topbar">
+      <div class="studio-topbar-left">
+        <button
+          id="btn-sidebar-toggle"
+          class="btn btn-icon-only"
+          type="button"
+          aria-label="Ẩn hoặc hiện bảng linh kiện"
+          aria-expanded="true"
+          title="Ẩn/hiện bảng linh kiện (Toggle Parts Panel)"
+        >
+          ☰
+        </button>
+
+        <div class="brand studio-brand">
+          <span class="brand-chip" aria-hidden="true">VH</span>
+          <div class="brand-text">
+            <h1>VHAL</h1>
+          </div>
+        </div>
+
+        <div class="studio-tb-sep" aria-hidden="true"></div>
+
+        <!-- Dự án ▾ (keeps #btn-open-menu & #open-menu-dropdown contract) -->
+        <div class="studio-dropdown-wrap">
+          <button
+            id="btn-open-menu"
+            class="btn btn-xs studio-tb-btn"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            title="Thao tác dự án (Project: New, Open, Save, Export)"
+          >
+            Dự án ▾
+          </button>
+          <div id="open-menu-dropdown" class="studio-dropdown-menu" role="menu" hidden>
+            <button id="btn-project-new" class="studio-menu-item" type="button" role="menuitem" title="Tạo bàn trống mới (New Project)">
+              <span>Mới</span>
+              <span class="studio-menu-kbd">Bàn trống</span>
+            </button>
+            <button id="btn-open-recent" class="studio-menu-item" type="button" role="menuitem" disabled title="Mở dự án đã lưu gần đây (Open Recent)">
+              <span>Mở gần đây</span>
+            </button>
+            <button id="btn-open-folder" class="studio-menu-item" type="button" role="menuitem" title="Mở thư mục dự án — tự bỏ qua Drivers/, .git/ (Open Folder)">
+              <span>Mở thư mục…</span>
+            </button>
+            <button id="btn-open-zip" class="studio-menu-item" type="button" role="menuitem" title="Mở file dự án .zip (Open Zip)">
+              <span>Mở file .zip…</span>
+            </button>
+            <div class="studio-menu-divider" role="separator"></div>
+            <button id="btn-project-save" class="studio-menu-item" type="button" role="menuitem" title="Lưu dự án vào trình duyệt (Save) — Ctrl+S">
+              <span>Lưu</span>
+              <span class="studio-menu-kbd">Ctrl+S</span>
+            </button>
+            <button id="btn-export-zip" class="studio-menu-item" type="button" role="menuitem" title="Xuất dự án hiện tại ra file .zip (Export Zip)">
+              <span>Xuất zip</span>
+            </button>
+            <div class="studio-menu-divider" role="separator"></div>
+            <button id="btn-menu-wifi-config" class="studio-menu-item" type="button" role="menuitem" title="Cấu hình mạng Wi-Fi ảo của dự án (Wi-Fi Settings)">
+              <span>Mạng Wi-Fi…</span>
+            </button>
+            <button id="btn-menu-tour" class="studio-menu-item" type="button" role="menuitem" title="Xem lại hướng dẫn 4 bước làm quen VHAL (Quick Tour)">
+              <span>Hướng dẫn nhanh</span>
+            </button>
+          </div>
+          <input id="input-open-folder" type="file" webkitdirectory multiple hidden />
+          <input id="input-open-zip" type="file" accept=".zip,application/zip" hidden />
+        </div>
+
+        <!-- Mẫu ▾ (keeps #btn-samples-menu & #samples-menu-dropdown contract) -->
+        <div class="studio-dropdown-wrap">
+          <button
+            id="btn-samples-menu"
+            class="btn btn-xs studio-tb-btn studio-btn-samples"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            title="Mở bài mẫu hoặc bài tập có chấm điểm (Examples &amp; Labs)"
+          >
+            Mẫu ▾
+          </button>
+          <div id="samples-menu-dropdown" class="studio-dropdown-menu studio-samples-menu" role="menu" hidden>
+            <div class="studio-samples-cols">
+              <div class="studio-samples-col">
+                <div class="studio-menu-heading">Bài mẫu (Examples)</div>
+                <div id="samples-examples-list" class="studio-menu-scroll"></div>
+              </div>
+              <div class="studio-samples-col">
+                <div class="studio-menu-heading">Bài tập có chấm điểm (Labs)</div>
+                <div id="samples-labs-list" class="studio-menu-scroll"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="studio-tb-sep" aria-hidden="true"></div>
+
+        <!-- Undo / Redo -->
+        <div class="studio-tb-group">
+          <button id="btn-undo" class="btn btn-icon-only" type="button" disabled aria-label="Hoàn tác" title="Hoàn tác (Undo) — Ctrl+Z">↶</button>
+          <button id="btn-redo" class="btn btn-icon-only" type="button" disabled aria-label="Làm lại" title="Làm lại (Redo) — Ctrl+Y">↷</button>
+        </div>
+      </div>
+
+      <!-- Center: Run / Stop + Fast | Real Engine -->
+      <div class="studio-topbar-center">
+        <div class="studio-run-group">
+          <button id="btn-run" class="btn btn-xs btn-primary studio-btn-run" type="button" disabled title="Chạy (Run) — Ctrl+Enter">
+            <span class="btn-icon" aria-hidden="true">▶</span> Chạy
+          </button>
+          <button id="btn-stop" class="btn btn-xs btn-danger studio-btn-stop" type="button" aria-label="Dừng" title="Dừng (Stop)">
+            <span class="btn-icon" aria-hidden="true">■</span>
+          </button>
+        </div>
+
+        <div id="engine-toggle-wrap" class="engine-toggle studio-engine-toggle" role="group" aria-label="Chế độ chạy firmware" hidden>
+          <button
+            id="btn-engine-native"
+            class="engine-btn active"
+            type="button"
+            data-engine="native"
+            aria-pressed="true"
+            title="Mô phỏng nhanh trên PC (Fast API Simulation)"
+          >
+            Nhanh
+          </button>
+          <button
+            id="btn-engine-emulator"
+            class="engine-btn"
+            type="button"
+            data-engine="emulator"
+            aria-pressed="false"
+            title="Biên dịch &amp; chạy firmware thật trong emulator (Real Firmware)"
+          >
+            Thật
+          </button>
+        </div>
+      </div>
+
+      <!-- Right: Code, Công cụ ▾, Theme ◐, Connection ● -->
+      <div class="studio-topbar-right">
+        <button
+          id="btn-open-code"
+          class="btn btn-xs studio-tb-btn"
+          type="button"
+          title="Mở trình soạn thảo mã (Code Editor)"
+        >
+          &lt;/&gt; Code
+        </button>
+
+        <!-- Công cụ ▾ -->
+        <div class="studio-dropdown-wrap">
+          <button
+            id="btn-tools-menu"
+            class="btn btn-xs studio-tb-btn studio-btn-tools"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            title="Công cụ phân tích, nguồn, mạng, bus và kiểm tra (Tools)"
+          >
+            <span id="tools-btn-dot" class="tools-btn-dot" hidden aria-hidden="true"></span>
+            Công cụ ▾
+          </button>
+          <div id="tools-menu-dropdown" class="studio-dropdown-menu studio-dropdown-right studio-tools-menu" role="menu" hidden>
+            <div id="studio-dock-tabs" class="studio-tools-list" role="none">
+              <button
+                id="dock-tab-bus"
+                class="studio-menu-item studio-dock-tab"
+                type="button"
+                role="menuitem"
+                data-dock-tab="bus"
+                aria-selected="false"
+                title="Theo dõi bus I2C / CAN / ESP-NOW (Bus Monitor)"
+              >
+                <span class="tool-item-label">⇅ Bus</span>
+                <span id="tool-badge-bus" class="tool-item-badge" hidden></span>
+              </button>
+              <button
+                id="dock-tab-power"
+                class="studio-menu-item studio-dock-tab"
+                type="button"
+                role="menuitem"
+                data-dock-tab="power"
+                aria-selected="false"
+                title="Nguồn &amp; dòng tiêu thụ (Power &amp; Current)"
+              >
+                <span class="tool-item-label">⚡ Nguồn</span>
+                <span id="tool-badge-power" class="tool-item-badge" hidden></span>
+              </button>
+              <button
+                id="dock-tab-config"
+                class="studio-menu-item studio-dock-tab"
+                type="button"
+                role="menuitem"
+                data-dock-tab="config"
+                aria-selected="false"
+                title="Cấu hình chân, clock &amp; ngoại vi kiểu CubeMX (Pinout &amp; Clock Config)"
+              >
+                <span class="tool-item-label">🧩 Cấu hình</span>
+                <span id="tool-badge-config" class="tool-item-badge" hidden></span>
+              </button>
+              <button
+                id="dock-tab-network"
+                class="studio-menu-item studio-dock-tab"
+                type="button"
+                role="menuitem"
+                data-dock-tab="network"
+                aria-selected="false"
+                title="Mạng Wi-Fi, Socket TCP/UDP &amp; MQTT (Network)"
+              >
+                <span class="tool-item-label">📶 Mạng</span>
+                <span id="tool-badge-network" class="tool-item-badge" hidden></span>
+              </button>
+              <button
+                id="dock-tab-wiring"
+                class="studio-menu-item studio-dock-tab"
+                type="button"
+                role="menuitem"
+                data-dock-tab="wiring"
+                aria-selected="false"
+                title="Bảng đấu dây tổng vhal.json (Wiring Table)"
+              >
+                <span class="tool-item-label">🔌 Đấu dây</span>
+                <span id="tool-badge-wiring" class="tool-item-badge" hidden></span>
+              </button>
+              <button
+                id="dock-tab-board"
+                class="studio-menu-item studio-dock-tab"
+                type="button"
+                role="menuitem"
+                data-dock-tab="board"
+                aria-selected="false"
+                title="Bảng mạch ảo &amp; ngoại vi trực tiếp (Virtual Board)"
+              >
+                <span class="tool-item-label">🎛 Bảng mạch</span>
+              </button>
+              <div class="studio-menu-divider" role="separator"></div>
+              <button
+                id="btn-feasibility-report"
+                class="studio-menu-item"
+                type="button"
+                role="menuitem"
+                title="Báo cáo khả thi điện &amp; đấu dây (Feasibility Report)"
+              >
+                <span class="tool-item-label">📋 Khả thi</span>
+                <span id="report-btn-dot" class="report-btn-dot" hidden aria-hidden="true"></span>
+              </button>
+              <button
+                id="dock-tab-labs"
+                class="studio-menu-item studio-dock-tab"
+                type="button"
+                role="menuitem"
+                data-dock-tab="labs"
+                aria-selected="false"
+                hidden
+                title="Bài tập &amp; chấm tự động (Labs &amp; Grading)"
+              >
+                <span class="tool-item-label">✓ Bài tập</span>
+              </button>
+              <button
+                id="btn-demo"
+                class="studio-menu-item btn-demo-item"
+                type="button"
+                role="menuitem"
+                aria-pressed="false"
+                title="Chạy giả lập offline trên trình duyệt không cần máy chủ (Offline Demo)"
+              >
+                <span class="tool-item-label">⚡ Demo offline</span>
+                <span id="tool-badge-demo" class="tool-item-badge" hidden>Bật</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <button
+          id="btn-theme-toggle"
+          class="btn btn-icon-only studio-theme-btn"
+          type="button"
+          aria-label="Đổi nền sáng tối"
+          title="Đổi nền sáng / tối (Toggle Light/Dark Theme)"
+        >
+          ◐
+        </button>
+
+        <div id="ws-indicator" class="ws-pill ws-dot-only ws-disconnected" title="Đang nối máy chủ… (Server Connection)">
+          <span class="ws-dot"></span>
+          <span id="ws-label" class="sr-only-label">Đang nối máy chủ…</span>
+        </div>
+      </div>
+
+      <!-- Hidden compatibility selectors (§22.5 & §30.1: still in DOM and functional for tests) -->
+      <div class="sr-compat-controls" aria-hidden="true">
+        <div id="board-selector-wrap">
+          <select id="board-select" class="select-input select-board" aria-label="Chọn board phần cứng"></select>
+        </div>
+        <select id="example-select" class="select-input" aria-label="Chọn bài lab mẫu">
+          <option value="">Đang tải bài mẫu...</option>
+        </select>
+        <button id="btn-toggle-wiring" type="button" aria-expanded="true">Đấu dây</button>
+        <button id="btn-wifi-config" type="button">Wi-Fi</button>
+      </div>
+    </header>
+
+    <!-- Studio Main Body: Left Palette + Center Stage (+ Bottom Tool Panel) + Right Drawer -->
+    <div class="studio-body">
+      <!-- Left: Collapsible Component Palette (240px -> 44px strip) -->
+      <aside id="studio-palette" class="studio-palette" aria-label="Bảng linh kiện">
+        <div class="studio-palette-head">
+          <div class="studio-palette-title-group">
+            <span class="studio-pane-title">Linh kiện</span>
+            <span id="palette-catalog-note" class="studio-pane-sub">Kéo hoặc click</span>
+          </div>
+          <button
+            id="btn-palette-collapse"
+            class="btn btn-icon-only btn-palette-collapse"
+            type="button"
+            aria-label="Thu gọn bảng linh kiện"
+            aria-expanded="true"
+            title="Thu gọn bảng linh kiện (Collapse Parts Panel)"
+          >
+            «
+          </button>
+        </div>
+
+        <div id="palette-collapsed-rail" class="palette-collapsed-rail" hidden>
+          <button
+            id="btn-palette-expand"
+            class="btn btn-icon-only palette-rail-btn"
+            type="button"
+            aria-label="Mở rộng bảng linh kiện"
+            title="Mở rộng bảng linh kiện (Expand Parts Panel)"
+          >
+            »
+          </button>
+          <button class="palette-rail-item" type="button" data-rail-expand="search" title="Tìm linh kiện (Search Parts)">🔍</button>
+          <button class="palette-rail-item" type="button" data-rail-expand="board" title="Vi điều khiển / Board (Boards)">🧩</button>
+          <button class="palette-rail-item" type="button" data-rail-expand="parts" title="Linh kiện &amp; cảm biến (Components)">⚡</button>
+        </div>
+
+        <div class="studio-palette-content">
+          <div class="studio-palette-search-wrap">
+            <input
+              id="palette-search"
+              class="studio-palette-search"
+              type="search"
+              placeholder="Tìm không dấu: nhiet do, den, LCD…"
+              aria-label="Tìm linh kiện trong mọi nhóm"
+            />
+          </div>
+          <div id="palette-tabs" class="palette-tabs" role="tablist" aria-label="Bộ lọc nhóm linh kiện">
+            <button type="button" class="palette-tab" data-palette-tab="popular" role="tab" aria-selected="false">Hay dùng</button>
+            <button type="button" class="palette-tab active" data-palette-tab="all" role="tab" aria-selected="true">Tất cả</button>
+            <button type="button" class="palette-tab" data-palette-tab="material" role="tab" aria-selected="false">Vật liệu</button>
+          </div>
+          <div id="part-library" class="part-library studio-palette-list" aria-label="Thư viện linh kiện"></div>
+        </div>
+      </aside>
+
+      <!-- Center: Workbench Stage + Pinned Bar + Bottom Anchored Tool Panel -->
+      <main id="studio-stage" class="studio-stage" aria-label="Mặt bàn lắp mạch">
+        <div class="studio-stage-bar">
+          <div class="studio-stage-bar-left">
+            <div id="wb-mode-toggle" class="engine-toggle wb-mode-toggle" role="group" aria-label="Chế độ mặt bàn 2D / 3D">
+              <button
+                id="btn-view-2d"
+                class="engine-btn active"
+                type="button"
+                data-wb-mode="2d"
+                aria-pressed="true"
+                title="Mặt bàn 2D (2D Schematic/Bench View)"
+              >
+                2D
+              </button>
+              <button
+                id="btn-view-3d"
+                class="engine-btn"
+                type="button"
+                data-wb-mode="3d"
+                aria-pressed="false"
+                title="Mặt bàn 3D WebGL (3D View)"
+              >
+                3D
+              </button>
+            </div>
+
+            <button
+              id="btn-3d-fit"
+              class="btn btn-xs studio-stage-btn"
+              type="button"
+              title="Căn vừa toàn bộ mạch vào khung nhìn (Fit to View)"
+            >
+              Vừa khung
+            </button>
+
+            <button
+              id="btn-command-palette"
+              class="btn btn-xs studio-stage-btn studio-cmd-btn"
+              type="button"
+              aria-label="Mở tìm nhanh lệnh và linh kiện"
+              title="Tìm nhanh linh kiện &amp; lệnh (Command Palette) — Ctrl+K"
+            >
+              🔍 <span class="cmd-btn-kbd">Ctrl+K</span>
+            </button>
+
+            <!-- Thao tác ⋯ dropdown (secondary 3D/board controls + shortcuts) -->
+            <div class="studio-dropdown-wrap">
+              <button
+                id="btn-stage-actions"
+                class="btn btn-xs studio-stage-btn"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                title="Thao tác mặt bàn &amp; phím tắt (Workbench Actions &amp; Shortcuts)"
+              >
+                Thao tác ⋯
+              </button>
+              <div id="stage-actions-dropdown" class="studio-dropdown-menu studio-actions-menu" role="menu" hidden>
+                <div class="studio-menu-section-lbl">Góc nhìn 3D</div>
+                <button
+                  id="btn-3d-mounts"
+                  class="studio-menu-item"
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-pressed="false"
+                  aria-checked="false"
+                  title="Hiện các điểm gắn trên vỏ 3D (Show Mount Points)"
+                >
+                  <span>Hiện điểm gắn</span>
+                  <span class="menu-check-ind" aria-hidden="true"></span>
+                </button>
+                <button
+                  id="btn-3d-xray"
+                  class="studio-menu-item"
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-pressed="false"
+                  aria-checked="false"
+                  title="Làm trong suốt vỏ để thấy bên trong (Transparent Shell)"
+                >
+                  <span>Vỏ trong suốt</span>
+                  <span class="menu-check-ind" aria-hidden="true"></span>
+                </button>
+                <button
+                  id="btn-3d-top"
+                  class="studio-menu-item"
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-pressed="false"
+                  aria-checked="false"
+                  title="Chuyển góc nhìn từ trên xuống (Top-Down View)"
+                >
+                  <span>Nhìn từ trên</span>
+                  <span class="menu-check-ind" aria-hidden="true"></span>
+                </button>
+                <div class="studio-menu-divider" role="separator"></div>
+                <div class="studio-menu-section-lbl">Mạch điện</div>
+                <button id="btn-wiring-clear" class="studio-menu-item" type="button" role="menuitem" title="Xóa hết linh kiện trên bàn (Clear Circuit)">
+                  <span>Mạch trống</span>
+                </button>
+                <button id="btn-wiring-reset" class="studio-menu-item" type="button" role="menuitem" title="Khôi phục đấu dây mặc định của board (Reset Board Defaults)">
+                  <span>Mặc định board</span>
+                </button>
+                <div class="studio-menu-divider" role="separator"></div>
+                <div class="studio-menu-section-lbl">Phím tắt (Shortcuts)</div>
+                <div class="stage-shortcuts-list" aria-label="Danh sách phím tắt">
+                  <div class="stage-shortcut-row"><span>Tìm nhanh linh kiện &amp; lệnh</span><kbd>Ctrl+K</kbd></div>
+                  <div class="stage-shortcut-row"><span>Chạy (Run)</span><kbd>Ctrl+Enter</kbd></div>
+                  <div class="stage-shortcut-row"><span>Lưu (Save)</span><kbd>Ctrl+S</kbd></div>
+                  <div class="stage-shortcut-row"><span>Hoàn tác / Làm lại</span><kbd>Ctrl+Z / Y</kbd></div>
+                  <div class="stage-shortcut-row"><span>Xoay linh kiện 90°</span><kbd>R</kbd></div>
+                  <div class="stage-shortcut-row"><span>Bám lưới 5 mm</span><kbd>Shift + kéo</kbd></div>
+                  <div class="stage-shortcut-row"><span>Xóa linh kiện / dây</span><kbd>Delete</kbd></div>
+                  <div class="stage-shortcut-row"><span>Hủy thao tác</span><kbd>Esc</kbd></div>
+                </div>
+              </div>
+            </div>
+
+            <label class="code-sync-toggle" title="Tự nhận diện hằng chân trong code và gợi ý nối dây tương ứng (Sync Wiring from Code)">
+              <input type="checkbox" id="chk-code-sync" />
+              <span>Nối theo code</span>
+            </label>
+          </div>
+
+          <div class="studio-stage-bar-right">
+            <span id="studio-board-pill" class="studio-board-pill is-empty" hidden>Chưa có board</span>
+            <div id="project-info-bar" class="project-info-bar" hidden>
+              <span id="project-kind-badge" class="project-pill">single</span>
+              <span id="project-board-reason" class="project-reason"></span>
+              <span id="project-board-notes-badge" class="project-warn-pill" hidden></span>
+              <button id="btn-show-ignored" class="btn-link project-ignored-btn" type="button" hidden></button>
+              <span id="project-errors-badge" class="project-err-pill" hidden></span>
+            </div>
+            <button
+              id="btn-right-drawer-toggle"
+              class="btn btn-xs studio-stage-btn"
+              type="button"
+              aria-expanded="false"
+              title="Mở hoặc đóng ngăn phải: Thuộc tính · Code · Serial (Toggle Right Panel)"
+            >
+              ◫ Ngăn phải
+              <span id="right-drawer-alert-dot" class="right-drawer-alert-dot" hidden aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Banners -->
+        <div id="webgl-fallback-banner" class="scene-corrupt-banner" hidden>
+          <span id="webgl-fallback-msg" class="scene-corrupt-msg"></span>
+        </div>
+        <div id="scene-corrupt-banner" class="scene-corrupt-banner" hidden>
+          <span id="scene-corrupt-msg" class="scene-corrupt-msg"></span>
+          <button id="btn-scene-overwrite" class="btn btn-xs btn-danger" type="button">Cho phép ghi đè scene.json</button>
+        </div>
+        <div id="system-corrupt-banner" class="scene-corrupt-banner" hidden>
+          <span id="system-corrupt-msg" class="scene-corrupt-msg"></span>
+          <button id="btn-system-overwrite" class="btn btn-xs btn-danger" type="button">Cho phép ghi đè system.json</button>
+        </div>
+        <div id="ignored-files-drawer" class="ignored-drawer" hidden>
+          <div class="ignored-drawer-head">
+            <span>File đã bỏ qua</span>
+            <button id="btn-close-ignored" class="btn-link" type="button">Đóng</button>
+          </div>
+          <ul id="ignored-files-list" class="ignored-files-list"></ul>
+        </div>
+        <div id="project-drop-overlay" class="drop-overlay" hidden>
+          <div class="drop-overlay-box">Thả thư mục dự án hoặc file .zip vào đây (Drivers/ tự động bỏ qua)</div>
+        </div>
+
+        <!-- Viewport holding 2D (default) + 3D + Empty Hint + Context Action Hint -->
+        <div class="studio-canvas-host">
+          <div id="workbench-3d" class="workbench-3d studio-wb3d" aria-label="Mặt bàn lắp mạch 3D" hidden></div>
+          <div id="workbench-2d" class="workbench-2d studio-wb2d" aria-label="Mặt bàn lắp mạch 2D"></div>
+
+          <!-- Empty Table Startup Hint (U1b #6: keeps #empty-table-hint + 'Kéo một board' text) -->
+          <div id="empty-table-hint" class="empty-table-hint" role="status">
+            <div class="empty-table-card">
+              <div class="empty-table-icon" aria-hidden="true">🧩</div>
+              <div class="empty-table-title">Kéo một board từ bảng bên trái vào bàn để bắt đầu</div>
+              <div class="empty-table-sub">Hoặc mở nhanh một dự án mẫu có sẵn mạch + code để chạy thử ngay.</div>
+              <div class="empty-table-actions">
+                <button id="btn-empty-try-sample" class="btn btn-sm btn-primary" type="button">✨ Thử dự án mẫu</button>
+                <button id="btn-empty-build-own" class="btn btn-sm" type="button">🔧 Tự lắp mạch</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Code-to-Wiring Sync Suggestions Bar (U1b #5) -->
+          <div id="code-sync-panel" class="code-sync-panel" role="region" aria-label="Gợi ý nối dây theo code" hidden></div>
+
+          <!-- First-Run Interactive Hints Card (U1b #7) -->
+          <div id="run-try-hint" class="run-try-hint" role="status" aria-live="polite" hidden>
+            <span id="run-try-hint-text" class="run-try-hint-text"></span>
+            <button id="btn-close-run-try-hint" class="btn-icon-only run-try-hint-close" type="button" aria-label="Đóng gợi ý">×</button>
+          </div>
+
+          <!-- 2D Pin Hover Tooltip (U1b #4) -->
+          <div id="wb2d-pin-tooltip" class="wb2d-pin-tooltip" role="tooltip" hidden></div>
+
+          <!-- Contextual short action tooltip (replaces old long shortcut bar) -->
+          <div id="stage-action-hint" class="stage-action-hint" role="status" aria-live="polite" hidden></div>
+        </div>
+
+        <!-- Pinned Tools Small Tab Strip (shown when >= 1 tool is pinned) -->
+        <div id="studio-pinned-bar" class="studio-pinned-bar" role="toolbar" aria-label="Công cụ đã ghim" hidden></div>
+
+        <!-- Bottom Anchored Tool Panel (40% height, opens from Công cụ ▾ or Pinned bar; keeps #studio-dock contract) -->
+        <section id="studio-dock" class="studio-dock studio-tool-drawer is-collapsed" aria-label="Bảng công cụ">
+          <div class="tool-drawer-head">
+            <div class="tool-drawer-head-left">
+              <span id="tool-drawer-title" class="tool-drawer-title">Công cụ</span>
+            </div>
+            <div class="tool-drawer-head-right">
+              <button
+                id="btn-tool-pin"
+                class="btn btn-xs tool-pin-btn"
+                type="button"
+                aria-pressed="false"
+                title="Ghim công cụ này thành tab nhỏ dưới bàn (Pin Tool)"
+              >
+                📌 Ghim
+              </button>
+              <button
+                id="btn-dock-toggle"
+                class="btn btn-icon-only tool-close-btn"
+                type="button"
+                aria-expanded="false"
+                aria-label="Đóng bảng công cụ"
+                title="Đóng bảng công cụ (Close Tool Panel)"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <div id="studio-dock-content" class="studio-dock-content" hidden>
+            <!-- Tool Pane: Bus Monitor (I2C / CAN / ESP-NOW) -->
+            <div id="dock-pane-bus" class="studio-dock-pane" data-dock-pane="bus" role="tabpanel" hidden>
+              <section id="bus-panel" class="panel bus-panel studio-embed-panel" aria-label="Theo dõi bus I2C và CAN">
+                <div class="bus-toolbar">
+                  <div class="bus-toolbar-left">
+                    <select id="bus-select" class="select-input" aria-label="Chọn bus">
+                      <option value="">(Chưa có bus)</option>
+                    </select>
+                    <select id="bus-filter-node" class="select-input" aria-label="Lọc theo node">
+                      <option value="__all__">Tất cả node</option>
+                    </select>
+                    <input
+                      id="bus-filter-addr"
+                      class="serial-input bus-filter-input"
+                      type="text"
+                      placeholder="Lọc ID/addr/MAC (vd: 0x42, 24:0A)..."
+                      aria-label="Lọc theo địa chỉ, ID hex hoặc MAC"
+                    />
+                  </div>
+                  <div class="bus-toolbar-right">
+                    <span id="bus-stats-badge" class="serial-count">0 mục</span>
+                    <span id="bus-dropped-badge" class="bus-dropped-badge" hidden>Bỏ qua: 0</span>
+                    <button id="btn-bus-pause" class="btn btn-xs" type="button" aria-pressed="false" title="Tạm dừng ghi bus (Pause)">⏸ Tạm dừng</button>
+                    <button id="btn-bus-clear" class="btn btn-xs" type="button" title="Xóa nhật ký bus (Clear)">✕ Xóa</button>
+                  </div>
+                </div>
+                <div class="bus-log-wrap">
+                  <div class="bus-log-header" aria-hidden="true">
+                    <span>Thời gian</span>
+                    <span>Từ → Đến</span>
+                    <span>Addr / ID / MAC</span>
+                    <span>Hex</span>
+                    <span>ASCII</span>
+                    <span class="bus-col-ack">TT</span>
+                  </div>
+                  <div id="bus-log-list" class="bus-log-list" role="log" aria-live="off">
+                    <div id="bus-empty-hint" class="bus-empty-hint">Chưa có khung I2C / CAN / ESP-NOW nào được ghi nhận trên bus.</div>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <!-- Tool Pane: Nguồn & Dòng tiêu thụ (Phase H1) -->
+            <div id="dock-pane-power" class="studio-dock-pane" data-dock-pane="power" role="tabpanel" hidden>
+              <section id="power-panel" class="panel power-panel studio-embed-panel" aria-label="Nguồn và dòng tiêu thụ">
+                <div class="power-toolbar">
+                  <div class="power-toolbar-left">
+                    <span class="power-badge">POWER</span>
+                    <h2>Nguồn &amp; Dòng tiêu thụ</h2>
+                    <span id="power-mode-badge" class="power-mode-badge">Ước lượng tĩnh</span>
+                  </div>
+                  <div class="power-toolbar-right">
+                    <button id="btn-power-open-report" class="btn btn-xs btn-primary" type="button" title="Mở báo cáo khả thi chi tiết (Feasibility Report)">📋 Báo cáo khả thi</button>
+                  </div>
+                </div>
+                <div id="power-nodes-list" class="power-nodes-list">
+                  <div class="power-empty-hint">Đặt board và linh kiện lên bàn để xem ước lượng nguồn và dòng điện.</div>
+                </div>
+                <div id="power-estimate-note" class="power-estimate-note" hidden></div>
+              </section>
+            </div>
+
+            <!-- Tool Pane: Cấu hình chân, clock & ngoại vi (Phase H2 §29.5) -->
+            <div id="dock-pane-config" class="studio-dock-pane" data-dock-pane="config" role="tabpanel" hidden>
+              <section id="config-panel" class="panel config-panel studio-embed-panel" aria-label="Cấu hình chân, clock và ngoại vi">
+                <div class="config-toolbar">
+                  <div class="config-toolbar-left">
+                    <span class="config-badge">H2</span>
+                    <h2>Cấu hình</h2>
+                    <span id="config-source-badge" class="config-source-badge" title="Nguồn cấu hình đang so sánh">code</span>
+                    <select id="config-node-select" class="config-node-select" aria-label="Chọn board cấu hình" hidden></select>
+                    <div id="config-subtabs" class="config-subtabs" role="tablist" aria-label="Mục cấu hình">
+                      <button type="button" class="config-subtab active" role="tab" data-config-tab="pins" aria-selected="true">Sơ đồ chân</button>
+                      <button type="button" class="config-subtab" role="tab" data-config-tab="clock" aria-selected="false">Clock</button>
+                      <button type="button" class="config-subtab" role="tab" data-config-tab="periph" aria-selected="false">Ngoại vi</button>
+                      <button type="button" class="config-subtab" role="tab" data-config-tab="compare" aria-selected="false">So sánh 3 cột</button>
+                      <button type="button" class="config-subtab" role="tab" data-config-tab="issues" aria-selected="false">Lệch <span id="config-issues-count" class="config-tab-count" hidden>0</span></button>
+                    </div>
+                  </div>
+                  <div class="config-toolbar-right">
+                    <button id="btn-config-codegen" class="btn btn-xs btn-primary" type="button" title="Sinh mã khởi tạo từ cấu hình (Generate Init Code)">⚙ Sinh code</button>
+                    <button id="btn-config-refresh" class="btn btn-xs" type="button" title="Kiểm tra lại cấu hình (Refresh)">↻</button>
+                  </div>
+                </div>
+                <div id="config-errors-banner" class="config-errors-banner" hidden></div>
+                <div id="config-panel-body" class="config-panel-body">
+                  <div class="config-empty-hint">Đặt board lên bàn để xem và chỉnh cấu hình chân, clock và ngoại vi.</div>
+                </div>
+              </section>
+            </div>
+
+            <!-- Tool Pane: Mạng Wi-Fi, TCP/UDP & MQTT (Phase G4b) -->
+            <div id="dock-pane-network" class="studio-dock-pane" data-dock-pane="network" role="tabpanel" hidden>
+              <section id="network-panel" class="panel network-panel studio-embed-panel" aria-label="Mạng Wi-Fi, kết nối TCP/UDP và MQTT">
+                <div class="net-toolbar">
+                  <div class="net-toolbar-left">
+                    <span class="net-badge">NET</span>
+                    <h2>Mạng Wi-Fi, Socket &amp; MQTT</h2>
+                    <span id="net-summary-badge" class="net-summary-badge">Chưa có kết nối</span>
+                  </div>
+                  <div class="net-toolbar-right">
+                    <button id="btn-net-wifi-config" class="btn btn-xs" type="button" title="Mở cấu hình mạng Wi-Fi của dự án (Wi-Fi Settings)">⚙ Mạng Wi-Fi</button>
+                  </div>
+                </div>
+                <div class="net-body">
+                  <div class="net-left">
+                    <div class="net-section">
+                      <div class="net-section-head">
+                        <span class="net-section-title">Board &amp; Wi-Fi</span>
+                      </div>
+                      <div id="net-nodes-list" class="net-nodes-list">
+                        <div class="net-empty-hint">Chưa có board nào tham gia mạng Wi-Fi.</div>
+                      </div>
+                    </div>
+                    <div class="net-section net-sockets-section">
+                      <div class="net-section-head">
+                        <span class="net-section-title">Kết nối TCP / UDP</span>
+                        <span id="net-sockets-count" class="serial-count">0 socket</span>
+                      </div>
+                      <div id="net-sockets-list" class="net-sockets-list">
+                        <div class="net-empty-hint">Chưa có kết nối TCP/UDP nào đang mở.</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="net-right">
+                    <div class="net-mqtt-head">
+                      <div class="net-mqtt-title-wrap">
+                        <span class="net-section-title">MQTT (broker.local:1883)</span>
+                        <span id="mqtt-count-badge" class="serial-count">0 tin</span>
+                      </div>
+                      <div class="net-mqtt-controls">
+                        <input
+                          id="mqtt-filter-topic"
+                          class="serial-input net-mqtt-filter"
+                          type="text"
+                          placeholder="Lọc topic (vd: lab/temp)..."
+                          aria-label="Lọc tin MQTT theo topic"
+                        />
+                        <button id="btn-mqtt-clear" class="btn btn-xs" type="button" title="Xóa danh sách tin MQTT (Clear)">✕ Xóa</button>
+                      </div>
+                    </div>
+                    <div id="mqtt-log-list" class="mqtt-log-list" role="log" aria-live="off">
+                      <div id="mqtt-empty-hint" class="net-empty-hint">Chưa có tin MQTT nào.</div>
+                    </div>
+                    <form id="mqtt-publish-form" class="mqtt-publish-form" autocomplete="off">
+                      <input
+                        id="mqtt-pub-topic"
+                        class="serial-input mqtt-pub-topic"
+                        type="text"
+                        placeholder="Topic (vd: lab/fan/cmd)"
+                        aria-label="Topic MQTT để publish"
+                      />
+                      <input
+                        id="mqtt-pub-payload"
+                        class="serial-input mqtt-pub-payload"
+                        type="text"
+                        placeholder="Payload (vd: OFF)"
+                        aria-label="Payload MQTT để publish"
+                      />
+                      <label class="checkbox-label mqtt-retain-label" title="Đặt cờ Retain trên broker MQTT (Retain)">
+                        <input type="checkbox" id="mqtt-pub-retain" />
+                        Retain
+                      </label>
+                      <button id="btn-mqtt-publish" class="btn btn-xs btn-primary" type="submit" title="Gửi bản tin MQTT (Publish)">Gửi</button>
+                    </form>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <!-- Tool Pane: Đấu dây (Bảng tổng vhal.json + scene.json) -->
+            <div id="dock-pane-wiring" class="studio-dock-pane" data-dock-pane="wiring" role="tabpanel" hidden>
+              <section id="wiring-panel" class="panel wiring-panel studio-embed-panel" aria-label="Bảng đấu dây tổng">
+                <div class="panel-header wiring-header">
+                  <div class="labs-title-wrap">
+                    <span class="wiring-badge">vhal.json</span>
+                    <h2>Bảng đấu dây tổng</h2>
+                    <span id="wiring-board-note" class="labs-meta">Sửa bảng tự cập nhật vhal.json + scene.json</span>
+                  </div>
+                  <div class="labs-actions">
+                    <button id="btn-wiring-close" class="btn btn-xs" type="button" hidden>Đóng</button>
+                  </div>
+                </div>
+                <pre id="wiring-errors" class="wiring-errors" hidden></pre>
+                <div id="wiring-table" class="wiring-table"></div>
+              </section>
+            </div>
+
+            <!-- Tool Pane: Bài tập & Chấm tự động -->
+            <div id="dock-pane-labs" class="studio-dock-pane" data-dock-pane="labs" role="tabpanel" hidden>
+              <section id="labs-panel" class="panel labs-panel studio-embed-panel" aria-label="Bài tập và Chấm tự động">
+                <div class="panel-header labs-header">
+                  <div class="labs-title-wrap">
+                    <span class="labs-badge">LAB</span>
+                    <h2>Bài tập &amp; Chấm tự động</h2>
+                    <span id="lab-max-score-badge" class="labs-meta"></span>
+                  </div>
+                  <div class="labs-actions">
+                    <button id="btn-load-starter" class="btn btn-sm" type="button" title="Nạp code khởi đầu vào editor (Load Starter)">
+                      Nạp code mẫu
+                    </button>
+                    <button id="btn-grade" class="btn btn-sm btn-grade" type="button" title="Chấm bài tự động bằng đồng hồ ảo (Grade)">
+                      ✓ Chấm bài
+                    </button>
+                    <button id="btn-grade-cancel" class="btn btn-sm btn-danger" type="button" hidden title="Hủy lượt chấm bài đang chạy (Cancel Grading)">
+                      ✕ Hủy
+                    </button>
+                  </div>
+                </div>
+
+                <div class="labs-body">
+                  <div class="labs-left">
+                    <div id="lab-list" class="lab-list" role="listbox" aria-label="Danh sách bài tập"></div>
+                    <div id="lab-grade-support" class="lab-grade-support" hidden></div>
+                    <div id="lab-project-wiring-notice" class="lab-project-wiring-notice" role="status" hidden></div>
+                    <article id="lab-readme" class="lab-readme" aria-label="Đề bài tập"></article>
+                  </div>
+
+                  <div class="labs-right">
+                    <div id="grade-summary" class="grade-summary" aria-live="polite">
+                      <span class="grade-summary-text">Chọn bài tập và bấm "Chấm bài" để kiểm tra.</span>
+                    </div>
+                    <div id="grade-progress-wrap" class="grade-progress-wrap" hidden aria-live="polite">
+                      <div class="grade-progress-header">
+                        <span id="grade-progress-phase" class="grade-progress-phase">Đang chờ…</span>
+                        <span id="grade-progress-count" class="grade-progress-count"></span>
+                      </div>
+                      <div id="grade-progress-track" class="grade-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                        <div id="grade-progress-bar" class="grade-progress-bar"></div>
+                      </div>
+                    </div>
+                    <div id="lab-tests-list" class="lab-tests-list" aria-label="Danh sách test và kết quả chấm"></div>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <!-- Tool Pane: Bảng mạch (Virtual Hardware Board widgets) -->
+            <div id="dock-pane-board" class="studio-dock-pane" data-dock-pane="board" role="tabpanel" hidden>
+              <section class="panel board-panel studio-embed-panel" aria-label="Virtual Hardware Board">
+                <div class="pcb-board">
+                  <span class="mounting-hole mh-tl" aria-hidden="true"></span>
+                  <span class="mounting-hole mh-tr" aria-hidden="true"></span>
+                  <span class="mounting-hole mh-bl" aria-hidden="true"></span>
+                  <span class="mounting-hole mh-br" aria-hidden="true"></span>
+
+                  <div class="pcb-silkscreen-header">
+                    <div class="pcb-title-group">
+                      <span id="pcb-board-title" class="pcb-model">VHAL-DEVBOARD REV 1.0</span>
+                      <span id="pcb-board-sub" class="pcb-chip-label">VIRTUAL PERIPHERAL SANDBOX</span>
+                    </div>
+                    <div class="pcb-header-right">
+                      <span id="pcb-emu-badge" class="pcb-emu-badge" hidden></span>
+                      <div class="pcb-power-led">
+                        <span id="pwr-led" class="pwr-dot"></span>
+                        <span>PWR 3V3</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="pcb-trace-bar" aria-hidden="true"></div>
+
+                  <div class="pcb-primary-row">
+                    <!-- OLED 128x64 Module -->
+                    <div id="oled-module" class="pcb-module oled-module">
+                      <div class="module-header">
+                        <span class="silk-label">OLED1 • SSD1306 128×64 I2C</span>
+                        <span id="oled-i2c-label" class="pin-headers">VCC • GND • SCL • SDA</span>
+                      </div>
+                      <div class="oled-bezel">
+                        <div class="oled-pins" aria-hidden="true">
+                          <span></span><span></span><span></span><span></span>
+                        </div>
+                        <div class="oled-screen-wrap">
+                          <canvas id="oled-canvas" width="128" height="64" aria-label="Màn hình OLED 128x64"></canvas>
+                        </div>
+                        <div class="oled-meta">
+                          <span id="oled-status">128×64 • row_major_msb</span>
+                          <span id="oled-frames">Frames: 0</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 8x GPIO / PWM LEDs -->
+                    <div id="leds-module" class="pcb-module leds-module">
+                      <div class="module-header">
+                        <span class="silk-label">GPIO / PWM LED ARRAY (0..7)</span>
+                        <span class="silk-sub">Digital ON/OFF &amp; 8-bit PWM (0..255)</span>
+                      </div>
+                      <div id="led-bank" class="led-bank"></div>
+                    </div>
+                  </div>
+
+                  <!-- Inputs Row -->
+                  <div class="pcb-inputs-grid">
+                    <div id="buttons-module" class="pcb-module buttons-module">
+                      <div class="module-header">
+                        <span class="silk-label">BUTTONS / DIGITAL (0..7)</span>
+                        <span class="silk-sub">Nhấn / Bật-tắt • Keys 1–4</span>
+                      </div>
+                      <div id="button-bank" class="button-bank"></div>
+                    </div>
+
+                    <div id="adc-module" class="pcb-module adc-module">
+                      <div class="module-header">
+                        <span class="silk-label">ADC / ANALOG SENSORS</span>
+                        <span class="silk-sub">12-bit (0..4095 • 3.30V)</span>
+                      </div>
+                      <div id="adc-bank" class="adc-bank"></div>
+                    </div>
+                  </div>
+
+                  <!-- Phase C Peripherals -->
+                  <div id="pcb-phase-c-section" class="pcb-phase-c-grid" hidden>
+                    <div id="seg7-module" class="pcb-module seg7-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">7-SEG 4-DIGIT</span>
+                        <span id="seg7-label" class="silk-sub">TM1637</span>
+                      </div>
+                      <div id="seg7-display" class="seg7-display" aria-label="LED 7 đoạn 4 chữ số"></div>
+                    </div>
+
+                    <div id="buzzer-module" class="pcb-module buzzer-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">BUZZER</span>
+                        <span id="buzzer-label" class="silk-sub">PWM / Tone</span>
+                      </div>
+                      <div class="buzzer-body">
+                        <div id="buzzer-visual" class="buzzer-visual" aria-live="polite">
+                          <svg class="buzzer-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                            <path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3z"></path>
+                            <path class="buzzer-wave w1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+                            <path class="buzzer-wave w2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18.5 5.5a9 9 0 0 1 0 13"></path>
+                          </svg>
+                          <span id="buzzer-freq" class="buzzer-freq">Im lặng</span>
+                        </div>
+                        <button id="btn-buzzer-audio" class="btn btn-sm btn-audio" type="button" aria-pressed="false" title="Bật/tắt phát âm thanh WebAudio cho buzzer">
+                          Bật âm thanh
+                        </button>
+                      </div>
+                    </div>
+
+                    <div id="temp-module" class="pcb-module temp-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">TEMP SENSOR</span>
+                        <span id="temp-label" class="silk-sub">LM75 @0x48</span>
+                      </div>
+                      <div class="temp-body">
+                        <div class="temp-row-top">
+                          <span class="temp-range-label">−20 … 60 °C</span>
+                          <span id="temp-readout" class="temp-readout">25.0 °C</span>
+                        </div>
+                        <input id="temp-slider" class="adc-slider temp-slider" type="range" min="-20" max="60" step="0.5" value="25" aria-label="Cảm biến nhiệt độ LM75 (°C)" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Phase E / F5 / F6 Peripherals -->
+                  <div id="pcb-phase-e-section" class="pcb-phase-e-grid" hidden>
+                    <div id="lcd-module" class="pcb-module lcd-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">LCD 16×2 (HD44780)</span>
+                        <span id="lcd-label" class="silk-sub">I2C @0x27</span>
+                      </div>
+                      <div id="lcd-display" class="lcd-bezel" data-row0="" data-row1="">
+                        <canvas id="lcd-canvas" width="98" height="20" aria-label="Màn hình LCD 16x2"></canvas>
+                      </div>
+                    </div>
+
+                    <div id="dht-module" class="pcb-module dht-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">DHT11 / DHT22</span>
+                        <span id="dht-label" class="silk-sub">DHT22</span>
+                      </div>
+                      <div class="dht-body">
+                        <div class="dht-row">
+                          <span class="temp-range-label">Temp (−40..80 °C)</span>
+                          <span id="dht-temp-readout" class="temp-readout">25.0 °C</span>
+                        </div>
+                        <input id="dht-temp-slider" class="adc-slider temp-slider" type="range" min="-40" max="80" step="0.1" value="25" aria-label="Nhiệt độ DHT (°C)" />
+                        <div class="dht-row">
+                          <span class="temp-range-label">Hum (0..100 %)</span>
+                          <span id="dht-hum-readout" class="adc-readout">60 %</span>
+                        </div>
+                        <input id="dht-hum-slider" class="adc-slider" type="range" min="0" max="100" step="1" value="60" aria-label="Độ ẩm DHT (%)" />
+                      </div>
+                    </div>
+
+                    <div id="servo-module" class="pcb-module servo-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">SERVO SG90</span>
+                        <span id="servo-label" class="silk-sub">500–2500 µs</span>
+                      </div>
+                      <div id="servo-bank" class="servo-bank"></div>
+                    </div>
+
+                    <div id="hcsr04-module" class="pcb-module hcsr04-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">HC-SR04 ULTRASONIC</span>
+                        <span id="hcsr04-label" class="silk-sub">TRIG / ECHO</span>
+                      </div>
+                      <div class="hcsr04-body">
+                        <div class="temp-row-top">
+                          <span class="temp-range-label">2 … 400 cm</span>
+                          <span id="hcsr04-readout" class="adc-readout">100 cm (1000 mm)</span>
+                        </div>
+                        <div class="hcsr04-controls">
+                          <input id="hcsr04-slider" class="adc-slider" type="range" min="2" max="400" step="1" value="100" aria-label="Khoảng cách HC-SR04 (cm)" />
+                          <button id="btn-hcsr04-none" class="btn btn-xs" type="button" aria-pressed="false" title="Gửi mm = 0 (không có vật cản)">Không có vật</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div id="rgb-module" class="pcb-module rgb-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">LED RGB</span>
+                        <span id="rgb-label" class="silk-sub">R / G / B</span>
+                      </div>
+                      <div class="rgb-body">
+                        <div id="rgb-dot" class="rgb-dot" aria-label="Màu LED RGB"></div>
+                        <div class="rgb-info">
+                          <span id="rgb-readout" class="rgb-readout">R:0 G:0 B:0</span>
+                          <span id="rgb-hex" class="silk-sub">#000000</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div id="hx711-module" class="pcb-module hx711-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">CÂN HX711</span>
+                        <span id="hx711-label" class="silk-sub">0–5000 g</span>
+                      </div>
+                      <div id="hx711-bank" class="hx711-bank"></div>
+                    </div>
+
+                    <div id="ds3231-module" class="pcb-module ds3231-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">DS3231 RTC</span>
+                        <span id="ds3231-label" class="silk-sub">I2C @0x68</span>
+                      </div>
+                      <div class="ds3231-body">
+                        <div class="ds3231-clock-row">
+                          <span id="ds3231-clock" class="ds3231-clock" data-rtc-time="2000-01-01T00:00:00">2000-01-01 00:00:00</span>
+                          <span id="ds3231-state" class="ds3231-state">Dừng</span>
+                        </div>
+                        <div class="ds3231-controls">
+                          <input id="ds3231-input" class="ds3231-input" type="datetime-local" step="1" aria-label="Đặt ngày giờ DS3231" />
+                          <button id="btn-ds3231-set" class="btn btn-xs" type="button" title="Gửi ngày giờ đã chọn tới DS3231">Đặt giờ</button>
+                          <button id="btn-ds3231-now" class="btn btn-xs" type="button" title="Đặt DS3231 theo giờ máy tính hiện tại">Lấy giờ máy</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div id="motor-module" class="pcb-module motor-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">ĐỘNG CƠ DC + L298N</span>
+                        <span id="motor-label" class="silk-sub">IN1 / IN2 / ENA</span>
+                      </div>
+                      <div id="motor-bank" class="motor-bank"></div>
+                    </div>
+
+                    <div id="stepper-module" class="pcb-module stepper-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">STEPPER 28BYJ-48</span>
+                        <span id="stepper-label" class="silk-sub">ULN2003 · 4096 bước/vòng</span>
+                      </div>
+                      <div id="stepper-bank" class="stepper-bank"></div>
+                    </div>
+
+                    <div id="sr595-module" class="pcb-module sr595-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">74HC595 + 8 LED</span>
+                        <span id="sr595-label" class="silk-sub">DS / SHCP / STCP</span>
+                      </div>
+                      <div id="sr595-bank" class="sr595-bank"></div>
+                    </div>
+
+                    <div id="encoder-module" class="pcb-module encoder-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">ENCODER KY-040</span>
+                        <span id="encoder-label" class="silk-sub">CLK / DT / SW</span>
+                      </div>
+                      <div id="encoder-bank" class="encoder-bank"></div>
+                    </div>
+
+                    <div id="keypad-module" class="pcb-module keypad-module" tabindex="0" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">BÀN PHÍM 4×4</span>
+                        <span id="keypad-label" class="silk-sub">R1–R4 / C1–C4</span>
+                      </div>
+                      <div class="keypad-body">
+                        <div id="keypad-grid" class="keypad-grid" role="group" aria-label="Bàn phím ma trận 4x4"></div>
+                        <div class="keypad-meta">
+                          <span id="keypad-status" class="keypad-status">Trỏ vào để gõ phím 0-9 A-D * #</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div id="joystick-module" class="pcb-module joystick-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">JOYSTICK KY-023</span>
+                        <span id="joystick-label" class="silk-sub">VRx / VRy / SW</span>
+                      </div>
+                      <div id="joystick-bank" class="joystick-bank"></div>
+                    </div>
+
+                    <div id="bme280-module" class="pcb-module bme280-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">BME280</span>
+                        <span id="bme280-label" class="silk-sub">I2C @0x76</span>
+                      </div>
+                      <div class="bme280-body env-sensor-body">
+                        <div class="env-slider-row">
+                          <div class="env-slider-head">
+                            <label class="env-slider-label" for="bme280-temp-slider">Nhiệt độ</label>
+                            <span id="bme280-temp-readout" class="env-slider-readout">25.0 °C</span>
+                          </div>
+                          <input id="bme280-temp-slider" class="env-slider" data-env-field="temp" type="range" min="-40" max="85" step="0.1" value="25" aria-label="Nhiệt độ BME280 (°C)" />
+                        </div>
+                        <div class="env-slider-row">
+                          <div class="env-slider-head">
+                            <label class="env-slider-label" for="bme280-hum-slider">Độ ẩm</label>
+                            <span id="bme280-hum-readout" class="env-slider-readout">50.0 %</span>
+                          </div>
+                          <input id="bme280-hum-slider" class="env-slider" data-env-field="hum" type="range" min="0" max="100" step="0.5" value="50" aria-label="Độ ẩm BME280 (%)" />
+                        </div>
+                        <div class="env-slider-row">
+                          <div class="env-slider-head">
+                            <label class="env-slider-label" for="bme280-press-slider">Áp suất</label>
+                            <span id="bme280-press-readout" class="env-slider-readout">1013.25 hPa</span>
+                          </div>
+                          <input id="bme280-press-slider" class="env-slider" data-env-field="press" type="range" min="300" max="1100" step="0.1" value="1013.3" aria-label="Áp suất BME280 (hPa)" />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div id="bh1750-module" class="pcb-module bh1750-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">BH1750</span>
+                        <span id="bh1750-label" class="silk-sub">I2C @0x23</span>
+                      </div>
+                      <div class="bh1750-body env-sensor-body">
+                        <div class="env-slider-row">
+                          <div class="env-slider-head">
+                            <label class="env-slider-label" for="bh1750-lux-slider">Ánh sáng (log)</label>
+                            <span id="bh1750-lux-readout" class="env-slider-readout">100 lx</span>
+                          </div>
+                          <input id="bh1750-lux-slider" class="env-slider" data-env-field="lux" data-lux-value="100" type="range" min="0" max="10000" step="1" value="4009" aria-label="Ánh sáng BH1750 (lux, thang log)" />
+                        </div>
+                        <div class="lux-presets" role="group" aria-label="Mức ánh sáng nhanh BH1750">
+                          <button type="button" class="btn btn-xs lux-preset-btn" data-lux-preset="5">Tối 5</button>
+                          <button type="button" class="btn btn-xs lux-preset-btn" data-lux-preset="300">Trong nhà 300</button>
+                          <button type="button" class="btn btn-xs lux-preset-btn" data-lux-preset="30000">Nắng 30000</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div id="ads1115-module" class="pcb-module ads1115-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">ADS1115</span>
+                        <span id="ads1115-label" class="silk-sub">I2C @0x48</span>
+                      </div>
+                      <div class="ads1115-body env-sensor-body">
+                        <div class="env-slider-row">
+                          <div class="env-slider-head">
+                            <label class="env-slider-label" for="ads1115-a0-slider">Kênh A0</label>
+                            <span id="ads1115-a0-readout" class="env-slider-readout">0 mV</span>
+                          </div>
+                          <input id="ads1115-a0-slider" class="env-slider" data-env-field="a0" type="range" min="0" max="5000" step="1" value="0" aria-label="Điện áp kênh A0 ADS1115 (mV)" />
+                        </div>
+                        <div class="env-slider-row">
+                          <div class="env-slider-head">
+                            <label class="env-slider-label" for="ads1115-a1-slider">Kênh A1</label>
+                            <span id="ads1115-a1-readout" class="env-slider-readout">0 mV</span>
+                          </div>
+                          <input id="ads1115-a1-slider" class="env-slider" data-env-field="a1" type="range" min="0" max="5000" step="1" value="0" aria-label="Điện áp kênh A1 ADS1115 (mV)" />
+                        </div>
+                        <div class="env-slider-row">
+                          <div class="env-slider-head">
+                            <label class="env-slider-label" for="ads1115-a2-slider">Kênh A2</label>
+                            <span id="ads1115-a2-readout" class="env-slider-readout">0 mV</span>
+                          </div>
+                          <input id="ads1115-a2-slider" class="env-slider" data-env-field="a2" type="range" min="0" max="5000" step="1" value="0" aria-label="Điện áp kênh A2 ADS1115 (mV)" />
+                        </div>
+                        <div class="env-slider-row">
+                          <div class="env-slider-head">
+                            <label class="env-slider-label" for="ads1115-a3-slider">Kênh A3</label>
+                            <span id="ads1115-a3-readout" class="env-slider-readout">0 mV</span>
+                          </div>
+                          <input id="ads1115-a3-slider" class="env-slider" data-env-field="a3" type="range" min="0" max="5000" step="1" value="0" aria-label="Điện áp kênh A3 ADS1115 (mV)" />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div id="ina219-module" class="pcb-module ina219-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">INA219</span>
+                        <span id="ina219-label" class="silk-sub">I2C @0x40</span>
+                      </div>
+                      <div class="ina219-body env-sensor-body">
+                        <div class="env-slider-row">
+                          <div class="env-slider-head">
+                            <label class="env-slider-label" for="ina219-bus-slider">Điện áp bus</label>
+                            <span id="ina219-bus-readout" class="env-slider-readout">5.00 V (5000 mV)</span>
+                          </div>
+                          <input id="ina219-bus-slider" class="env-slider" data-env-field="bus_mv" type="range" min="0" max="26000" step="10" value="5000" aria-label="Điện áp bus INA219 (0..26 V)" />
+                        </div>
+                        <div class="env-slider-row">
+                          <div class="env-slider-head">
+                            <label class="env-slider-label" for="ina219-current-slider">Dòng điện</label>
+                            <span id="ina219-current-readout" class="env-slider-readout">0 mA (0.00 A)</span>
+                          </div>
+                          <input id="ina219-current-slider" class="env-slider" data-env-field="current_ma" type="range" min="-3200" max="3200" step="10" value="0" aria-label="Dòng điện INA219 (-3.2..3.2 A)" />
+                        </div>
+                        <div class="env-meta-row">
+                          <span id="ina219-power-readout" class="env-meta-pill">Công suất: 0 mW</span>
+                          <span id="ina219-shunt-readout" class="env-meta-pill">Shunt: 100 mΩ</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div id="ds18b20-module" class="pcb-module ds18b20-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">DS18B20 (1-Wire)</span>
+                        <span id="ds18b20-label" class="silk-sub">1/4 cảm biến</span>
+                      </div>
+                      <div class="ds18b20-body env-sensor-body">
+                        <div class="ds18b20-rom-bar">
+                          <label class="env-slider-label" for="ds18b20-rom-select">Đầu dò (ROM)</label>
+                          <select id="ds18b20-rom-select" class="ds18b20-rom-select" data-ds18b20-rom="1" aria-label="Chọn cảm biến DS18B20 theo ROM"></select>
+                        </div>
+                        <div id="ds18b20-rows" class="ds18b20-rows"></div>
+                      </div>
+                    </div>
+
+                    <div id="ws2812-module" class="pcb-module ws2812-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">WS2812 (NeoPixel)</span>
+                        <span id="ws2812-label" class="silk-sub">8 LED</span>
+                      </div>
+                      <div class="ws2812-body env-sensor-body">
+                        <div class="env-meta-row">
+                          <span id="ws2812-status-pill" class="env-meta-pill">0/8 sáng</span>
+                          <span id="ws2812-unsupported-note" class="ws2812-unsupported-note" hidden>Chưa hỗ trợ trên Renode</span>
+                        </div>
+                        <div id="ws2812-grid" class="ws2812-grid" role="group" aria-label="Dải LED RGB WS2812"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Right Drawer (§30.2 U1a: Thuộc tính · Code · Serial, 300px–55%, ⤢ maximize, overlay so 3D canvas never shifts) -->
+      <aside id="studio-right-drawer" class="studio-right-drawer is-closed" aria-label="Ngăn phải: Thuộc tính, Code và Serial" hidden>
+        <div
+          id="right-drawer-resizer"
+          class="right-drawer-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Kéo để thay đổi độ rộng ngăn phải"
+          title="Kéo để đổi độ rộng (Resize)"
+        ></div>
+
+        <div class="right-drawer-head">
+          <div class="right-drawer-tabs" role="tablist" aria-label="Chuyển tab ngăn phải">
+            <button
+              id="right-tab-inspector"
+              class="right-drawer-tab active"
+              type="button"
+              role="tab"
+              data-right-tab="inspector"
+              aria-selected="true"
+              title="Thuộc tính &amp; điều khiển linh kiện (Properties)"
+            >
+              Thuộc tính
+            </button>
+            <button
+              id="dock-tab-code"
+              class="right-drawer-tab studio-dock-tab"
+              type="button"
+              role="tab"
+              data-right-tab="code"
+              data-dock-tab="code"
+              aria-selected="false"
+              title="Trình soạn thảo mã &amp; log biên dịch (Code &amp; Build)"
+            >
+              Code
+              <span id="code-tab-alert-dot" class="code-tab-alert-dot" hidden aria-hidden="true"></span>
+            </button>
+            <button
+              id="dock-tab-serial"
+              class="right-drawer-tab studio-dock-tab"
+              type="button"
+              role="tab"
+              data-right-tab="serial"
+              data-dock-tab="serial"
+              aria-selected="false"
+              title="Màn hình nối tiếp UART (Serial Monitor)"
+            >
+              Serial
+            </button>
+          </div>
+          <div class="right-drawer-acts">
+            <button
+              id="btn-right-drawer-maximize"
+              class="btn btn-icon-only"
+              type="button"
+              aria-pressed="false"
+              aria-label="Phóng to ngăn phải"
+              title="Phóng to toàn vùng bàn (Maximize / Restore)"
+            >
+              ⤢
+            </button>
+            <button
+              id="btn-right-drawer-close"
+              class="btn btn-icon-only"
+              type="button"
+              aria-label="Đóng ngăn phải"
+              title="Đóng ngăn phải (Close Panel)"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <div class="right-drawer-body">
+          <!-- Right Tab 1: Thuộc tính (#studio-inspector preserved inside!) -->
+          <div id="right-pane-inspector" class="right-drawer-pane" data-right-pane="inspector" role="tabpanel">
+            <div id="inspector-empty-state" class="inspector-empty-state">
+              <div class="inspector-empty-title">Chưa chọn đối tượng</div>
+              <div class="inspector-empty-sub">Chọn một board, linh kiện hoặc dây nối trên bàn để xem và chỉnh thuộc tính.</div>
+            </div>
+            <section id="studio-inspector" class="studio-inspector" aria-label="Bảng thuộc tính" hidden>
+              <div class="studio-inspector-head">
+                <div class="studio-inspector-title-wrap">
+                  <h2 id="inspector-title" class="studio-inspector-title">Thuộc tính</h2>
+                  <span id="inspector-sub" class="studio-inspector-sub"></span>
+                </div>
+                <div class="studio-inspector-head-acts">
+                  <button id="inspector-info-btn" class="wiring-act-btn" type="button" hidden title="Thông tin linh kiện (Part Info)">i</button>
+                  <button id="btn-inspector-close" class="wiring-act-btn" type="button" title="Bỏ chọn &amp; đóng thuộc tính (Close Properties)">×</button>
+                </div>
+              </div>
+              <div id="inspector-body" class="studio-inspector-body"></div>
+              <div id="inspector-live-wrap" class="studio-inspector-live" hidden>
+                <div class="inspector-section-title">Điều khiển &amp; trạng thái trực tiếp</div>
+                <div id="inspector-live-controls" class="inspector-live-controls"></div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Right Tab 2: Code Editor + Collapsible File Tree + Collapsible Compiler Log below -->
+          <div id="dock-pane-code" class="right-drawer-pane studio-dock-pane" data-right-pane="code" data-dock-pane="code" role="tabpanel" hidden>
+            <section class="panel editor-panel studio-embed-panel" aria-label="Code Editor và Biên dịch">
+              <div class="studio-code-bar">
+                <div class="studio-code-bar-left">
+                  <button
+                    id="btn-toggle-tree"
+                    class="btn btn-icon-only"
+                    type="button"
+                    aria-expanded="false"
+                    title="Hiện/ẩn cây tệp dự án (File Tree)"
+                  >
+                    📁
+                  </button>
+                  <select id="code-file-select" class="select-input code-file-select" aria-label="Chọn tệp mã nguồn" title="Chọn tệp để sửa (Select File)"></select>
+                  <div class="studio-dropdown-wrap">
+                    <button
+                      id="btn-code-file-more"
+                      class="btn btn-icon-only"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      title="Thao tác tệp (File Actions)"
+                    >
+                      ⋯
+                    </button>
+                    <div id="code-file-more-dropdown" class="studio-dropdown-menu studio-dropdown-right" role="menu" hidden>
+                      <button id="btn-new-file" class="studio-menu-item" type="button" role="menuitem" title="Thêm tệp mới vào dự án (New File)">+ Tệp mới…</button>
+                      <button id="btn-code-set-main" class="studio-menu-item" type="button" role="menuitem" title="Đặt tệp hiện tại làm tệp chính (Set as Main)">★ Đặt làm tệp chính</button>
+                      <button id="btn-code-rename-file" class="studio-menu-item" type="button" role="menuitem" title="Đổi tên tệp hiện tại (Rename File)">✎ Đổi tên tệp…</button>
+                      <button id="btn-code-delete-file" class="studio-menu-item" type="button" role="menuitem" title="Xóa tệp hiện tại (Delete File)">✕ Xóa tệp</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="studio-code-bar-right">
+                  <button
+                    id="btn-insert-pin-defines"
+                    class="btn btn-xs code-pin-defines-btn"
+                    type="button"
+                    title="Tạo #define từ các linh kiện đã nối trên bàn và chèn vào code (Insert Pin #defines)"
+                  >
+                    # Chèn chân
+                  </button>
+                  <span id="editor-lang-badge" class="lang-badge">C</span>
+                  <span id="editor-cursor" class="editor-meta">Ln 1, Col 1</span>
+                  <span id="board-hint" class="board-hint" hidden></span>
+                </div>
+              </div>
+
+              <div class="studio-code-stack">
+                <aside id="file-tree-sidebar" class="file-tree-sidebar" hidden aria-label="Cây file dự án">
+                  <div class="file-tree-head">
+                    <span>Tệp dự án</span>
+                    <button id="btn-tree-add-file" class="btn btn-xs" type="button" title="Thêm tệp mới (New File)">+ Tệp</button>
+                  </div>
+                  <div id="file-tree-list" class="file-tree-list"></div>
+                </aside>
+
+                <div class="editor-main-col">
+                  <div id="editor-tabs" class="editor-tabs" role="tablist" aria-label="Các file đang mở" hidden></div>
+                  <div class="editor-container">
+                    <div id="line-numbers" class="line-numbers" aria-hidden="true">1</div>
+                    <textarea
+                      id="code-editor"
+                      class="code-editor"
+                      spellcheck="false"
+                      autocomplete="off"
+                      autocorrect="off"
+                      autocapitalize="off"
+                      wrap="off"
+                      aria-label="Trình soạn thảo code C"
+                    ></textarea>
+                  </div>
+                </div>
+
+                <!-- Collapsible Compiler / Build Output below Editor -->
+                <div id="compiler-panel" class="compiler-panel studio-compiler-bottom">
+                  <div class="compiler-header">
+                    <button
+                      id="btn-toggle-compiler-log"
+                      class="compiler-toggle-btn"
+                      type="button"
+                      aria-expanded="true"
+                      title="Gập / mở log biên dịch (Toggle Build Output)"
+                    >
+                      <span class="compiler-chevron" aria-hidden="true">▾</span>
+                      <span class="compiler-title">Log biên dịch (Build Output)</span>
+                    </button>
+                    <button id="btn-clear-compiler" class="btn-link" type="button" title="Xóa log biên dịch (Clear Log)">Xóa</button>
+                  </div>
+                  <div id="avr-check-banner" class="avr-check-banner" hidden role="status" aria-live="polite"></div>
+                  <div id="avr-check-diagnostics" class="avr-check-diagnostics" hidden></div>
+                  <pre id="compiler-log" class="compiler-log" aria-live="polite">Kéo một board từ bảng bên trái vào bàn để bắt đầu.</pre>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Right Tab 3: Serial Monitor -->
+          <div id="dock-pane-serial" class="right-drawer-pane studio-dock-pane" data-right-pane="serial" data-dock-pane="serial" role="tabpanel" hidden>
+            <section class="panel serial-panel studio-embed-panel" aria-label="Serial Monitor">
+              <div class="panel-header serial-header">
+                <div class="serial-title-wrap">
+                  <span class="serial-badge">UART</span>
+                  <h2>Serial</h2>
+                  <span class="serial-baud"><span id="serial-uart-info">UART</span> • 115200</span>
+                </div>
+                <div class="serial-controls">
+                  <select id="serial-node-select" class="select-input select-serial-node" aria-label="Chọn node Serial" hidden>
+                    <option value="__all__">Tất cả</option>
+                  </select>
+                  <label class="checkbox-label" title="Tự cuộn xuống cuối (Auto-scroll)">
+                    <input type="checkbox" id="chk-autoscroll" checked />
+                    Cuộn
+                  </label>
+                  <button id="btn-clear-serial" class="btn btn-xs" type="button" title="Xóa nội dung Serial (Clear Serial)">Xóa</button>
+                </div>
+              </div>
+
+              <div id="serial-empty-hint" class="serial-empty-hint" role="status" hidden>
+                Chưa nhận dữ liệu — chương trình cần <code>Serial.println(...)</code> / <code>printf(...)</code>
+              </div>
+
+              <pre id="serial-output" class="serial-output" aria-live="off"></pre>
+
+              <form id="serial-form" class="serial-input-bar" autocomplete="off">
+                <span class="serial-prompt" aria-hidden="true">&gt;</span>
+                <input
+                  id="serial-input"
+                  class="serial-input"
+                  type="text"
+                  placeholder="Gửi lệnh UART RX (vd: status, help)…"
+                  aria-label="Nhập dữ liệu UART RX"
+                />
+                <select id="serial-eol" class="select-input select-eol" aria-label="Ký tự kết thúc dòng UART">
+                  <option value="\n" selected>LF</option>
+                  <option value="\r\n">CRLF</option>
+                  <option value="">None</option>
+                </select>
+                <button id="btn-send-uart" class="btn btn-xs btn-primary" type="submit" title="Gửi dữ liệu qua UART (Send)">Gửi</button>
+              </form>
+            </section>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Bottom Status Bar (§30.2 U1a #6) -->
+    <footer id="studio-statusbar" class="studio-statusbar" aria-label="Thanh trạng thái">
+      <div class="statusbar-left">
+        <span id="sb-ws-status" class="sb-item sb-ws is-disconnected" title="Trạng thái kết nối máy chủ (Bridge WebSocket)">
+          <span class="sb-ws-dot" aria-hidden="true"></span>
+          <span id="sb-ws-text">Đang nối máy chủ…</span>
+        </span>
+        <span class="sb-sep" aria-hidden="true">·</span>
+        <span id="sb-board-info" class="sb-item sb-board" title="Board / node đang chọn (Active Board)">Chưa có board</span>
+        <span class="sb-sep" aria-hidden="true">·</span>
+        <div id="fw-status-badge" class="status-badge status-stopped sb-fw-badge" title="Trạng thái firmware (Firmware Status)">
+          <span class="status-dot"></span>
+          <span id="fw-status-text" data-state="stopped">Đã dừng</span>
+        </div>
+        <span class="sb-sep" aria-hidden="true">·</span>
+        <button
+          id="sb-warnings-btn"
+          class="sb-item sb-warnings-btn"
+          type="button"
+          title="Nhấn để mở công cụ xem cảnh báo (Warnings)"
+        >
+          0 cảnh báo
+        </button>
+        <span class="sb-sep" aria-hidden="true">·</span>
+        <span id="sb-build-time" class="sb-item sb-build-time" title="Thời gian biên dịch gần nhất (Last Build Time)">—</span>
+      </div>
+      <div class="statusbar-right">
+        <span id="system-link-status-pill" class="system-link-pill" hidden></span>
+        <span id="status-detail" class="status-detail">Sẵn sàng</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Floating drag ghost pill while dragging from Palette to Canvas -->
+  <div id="palette-drag-ghost" class="palette-drag-ghost" hidden></div>
+
+  <!-- Add / Replace Board Modal (Phase G1 §23.6) -->
+  <div id="board-add-modal" class="part-info-modal" role="dialog" aria-modal="true" aria-labelledby="board-add-title" hidden>
+    <div class="part-info-dialog board-add-dialog">
+      <div class="part-info-head">
+        <div class="part-info-title-wrap">
+          <span class="part-info-badge">BOARD</span>
+          <h3 id="board-add-title">Thêm hoặc thay board</h3>
+        </div>
+        <button id="btn-close-board-add" class="btn btn-xs" type="button" aria-label="Đóng hộp thoại">×</button>
+      </div>
+      <div class="board-add-body">
+        <p id="board-add-desc" class="board-add-desc"></p>
+        <div class="board-add-actions">
+          <button id="btn-board-choice-add" class="btn btn-sm btn-primary" type="button" data-board-choice="add">Thêm làm board thứ hai</button>
+          <button id="btn-board-choice-replace" class="btn btn-sm" type="button" data-board-choice="replace">Thay board hiện tại</button>
+          <button id="btn-board-choice-cancel" class="btn btn-sm" type="button" data-board-choice="cancel">Hủy</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Part / Board Reference Info Modal (rendered strictly with textContent) -->
+  <div id="part-info-modal" class="part-info-modal" role="dialog" aria-modal="true" aria-labelledby="part-info-title" hidden>
+    <div class="part-info-dialog">
+      <div class="part-info-head">
+        <div class="part-info-title-wrap">
+          <span class="part-info-badge">INFO</span>
+          <h3 id="part-info-title">Thông tin linh kiện</h3>
+          <span id="part-info-type" class="part-info-type"></span>
+        </div>
+        <button id="btn-close-part-info" class="btn btn-xs" type="button" aria-label="Đóng thẻ thông tin">×</button>
+      </div>
+      <div id="part-info-body" class="part-info-body"></div>
+      <div id="part-info-footer" class="part-info-footer" hidden>
+        <span id="part-info-wired-note" class="part-info-wired-note"></span>
+        <button id="btn-part-info-insert-code" class="btn btn-xs btn-primary" type="button">
+          ＋ Chèn vào code
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Feasibility Report Modal (Phase H1 §26.6) -->
+  <div id="feasibility-modal" class="part-info-modal" role="dialog" aria-modal="true" aria-labelledby="feasibility-title" hidden>
+    <div class="part-info-dialog feasibility-dialog">
+      <div class="part-info-head">
+        <div class="part-info-title-wrap">
+          <span class="part-info-badge">H1</span>
+          <h3 id="feasibility-title">Báo cáo khả thi</h3>
+          <span id="feasibility-generated" class="part-info-type"></span>
+        </div>
+        <div class="feasibility-head-acts">
+          <button id="btn-report-export-md" class="btn btn-xs" type="button" title="Tải xuống báo cáo dạng Markdown (.md)">⬇ Xuất Markdown</button>
+          <button id="btn-report-print" class="btn btn-xs" type="button" title="Mở bản HTML in hoặc lưu PDF">🖨 In / PDF</button>
+          <button id="btn-report-close" class="btn btn-xs" type="button" aria-label="Đóng báo cáo khả thi">×</button>
+        </div>
+      </div>
+      <div id="feasibility-body" class="feasibility-body"></div>
+    </div>
+  </div>
+  <div id="feasibility-print-sheet" class="feasibility-print-sheet" aria-hidden="true"></div>
+
+  <!-- Wi-Fi Network Configuration Modal (Phase G4b §28.5) -->
+  <div id="wifi-config-modal" class="part-info-modal" role="dialog" aria-modal="true" aria-labelledby="wifi-config-title" hidden>
+    <div class="part-info-dialog wifi-config-dialog">
+      <div class="part-info-head">
+        <div class="part-info-title-wrap">
+          <span class="part-info-badge">WI-FI</span>
+          <h3 id="wifi-config-title">Cấu hình mạng Wi-Fi</h3>
+        </div>
+        <button id="btn-wifi-close" class="btn btn-xs" type="button" aria-label="Đóng cấu hình mạng Wi-Fi">×</button>
+      </div>
+      <div class="wifi-config-body">
+        <p class="wifi-config-desc">
+          Điểm truy cập (AP) ảo cho các board ESP32 trong dự án. Broker MQTT luôn sẵn ở <code>broker.local:1883</code>.
+        </p>
+        <div id="wifi-config-errors" class="wifi-config-errors" role="alert" hidden></div>
+        <div id="wifi-default-notice" class="wifi-default-notice">Nhận mọi SSID (mặc định)</div>
+        <div id="wifi-ap-table-wrap" class="wifi-ap-table-wrap" hidden>
+          <table id="wifi-ap-table" class="wifi-ap-table">
+            <thead>
+              <tr>
+                <th>SSID</th>
+                <th>Mật khẩu</th>
+                <th>Kênh</th>
+                <th>Cho ra Internet</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="wifi-ap-tbody"></tbody>
+          </table>
+        </div>
+        <div class="wifi-config-toolbar">
+          <button id="btn-wifi-add-ap" class="btn btn-xs" type="button">+ Thêm AP</button>
+          <label class="checkbox-label wifi-allow-host-label" title="Cho phép truy cập máy tính chạy bridge (host.local) mà không cần mở Internet">
+            <input type="checkbox" id="chk-wifi-allow-host" />
+            Cho phép host.local
+          </label>
+        </div>
+        <div class="wifi-config-actions">
+          <button id="btn-wifi-save" class="btn btn-sm btn-primary" type="button">Lưu cấu hình</button>
+          <button id="btn-wifi-cancel" class="btn btn-sm" type="button">Hủy</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Command Palette Modal (U1b #3: Ctrl+K) -->
+  <div id="command-palette-modal" class="part-info-modal cmd-palette-modal" role="dialog" aria-modal="true" aria-label="Tìm nhanh linh kiện và lệnh" hidden>
+    <div class="cmd-palette-dialog">
+      <div class="cmd-palette-head">
+        <span class="cmd-palette-icon" aria-hidden="true">🔍</span>
+        <input
+          id="cmd-palette-input"
+          class="cmd-palette-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Tìm linh kiện, board, bài mẫu hoặc lệnh (không dấu)…"
+          aria-label="Nhập từ khóa tìm nhanh"
+        />
+        <span id="cmd-palette-count" class="cmd-palette-count"></span>
+        <kbd class="cmd-palette-esc">Esc</kbd>
+      </div>
+      <div id="cmd-palette-list" class="cmd-palette-list" role="listbox" aria-label="Kết quả tìm nhanh"></div>
+      <div class="cmd-palette-foot">
+        <span>↑↓ chọn</span>
+        <span>Enter thực hiện</span>
+        <span>Esc đóng</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pin #define Preview Modal (U1b #5 reverse sync) -->
+  <div id="pin-defines-modal" class="part-info-modal" role="dialog" aria-modal="true" aria-labelledby="pin-defines-title" hidden>
+    <div class="part-info-dialog pin-defines-dialog">
+      <div class="part-info-head">
+        <div class="part-info-title-wrap">
+          <span class="part-info-badge">CODE</span>
+          <h3 id="pin-defines-title">Chèn #define chân vào code</h3>
+          <span id="pin-defines-style" class="part-info-type"></span>
+        </div>
+        <button id="btn-close-pin-defines" class="btn btn-xs" type="button" aria-label="Đóng xem trước">×</button>
+      </div>
+      <div class="pin-defines-body">
+        <p id="pin-defines-desc" class="pin-defines-desc">Xem trước các dòng khai báo chân sẽ được chèn lên đầu tệp mã nguồn hiện tại:</p>
+        <pre id="pin-defines-preview" class="part-info-code"></pre>
+        <div class="pin-defines-actions">
+          <button id="btn-pin-defines-confirm" class="btn btn-sm btn-primary" type="button">Chèn vào đầu code</button>
+          <button id="btn-pin-defines-cancel" class="btn btn-sm" type="button">Hủy</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sample Idea-Card Gallery Modal (U1b #6) -->
+  <div id="sample-gallery-modal" class="part-info-modal" role="dialog" aria-modal="true" aria-labelledby="sample-gallery-title" hidden>
+    <div class="part-info-dialog sample-gallery-dialog">
+      <div class="part-info-head">
+        <div class="part-info-title-wrap">
+          <span class="part-info-badge">MẪU</span>
+          <h3 id="sample-gallery-title">Chọn dự án mẫu để chạy thử</h3>
+        </div>
+        <button id="btn-close-sample-gallery" class="btn btn-xs" type="button" aria-label="Đóng thư viện dự án mẫu">×</button>
+      </div>
+      <div id="sample-gallery-grid" class="sample-gallery-grid"></div>
+    </div>
+  </div>
+
+  <!-- Non-blocking 4-Step Onboarding Tour (U1b #6) -->
+  <div id="tour-highlight" class="tour-highlight" aria-hidden="true" hidden></div>
+  <div id="tour-popover" class="tour-popover" role="dialog" aria-labelledby="tour-title" hidden>
+    <div class="tour-head">
+      <span id="tour-step-badge" class="tour-step-badge">1 / 4</span>
+      <button id="btn-tour-skip" class="btn-link tour-skip-btn" type="button">Bỏ qua</button>
+    </div>
+    <h4 id="tour-title" class="tour-title"></h4>
+    <p id="tour-body" class="tour-body"></p>
+    <div class="tour-actions">
+      <button id="btn-tour-prev" class="btn btn-xs" type="button" hidden>← Trước</button>
+      <button id="btn-tour-next" class="btn btn-xs btn-primary" type="button">Tiếp →</button>
+    </div>
+  </div>
+
+  <!-- Create pinout.json Confirmation Modal (Phase H2 §29.5) -->
+  <div id="pinout-create-modal" class="part-info-modal" role="dialog" aria-modal="true" aria-labelledby="pinout-create-title" hidden>
+    <div class="part-info-dialog pinout-create-dialog">
+      <div class="part-info-head">
+        <div class="part-info-title-wrap">
+          <span class="part-info-badge">H2</span>
+          <h3 id="pinout-create-title">Tạo tệp pinout.json?</h3>
+        </div>
+        <button id="btn-pinout-create-close" class="btn btn-xs" type="button" aria-label="Đóng">×</button>
+      </div>
+      <div class="pin-defines-body">
+        <p id="pinout-create-msg" class="pin-defines-desc">Tạo pinout.json từ cấu hình hiện tại (code/.ioc)?</p>
+        <p class="pinout-create-note">Chọn <strong>Có</strong> để chép toàn bộ cấu hình chân, clock và ngoại vi hiện tại sang <code>pinout.json</code> rồi áp dụng thay đổi (có thể Hoàn tác bằng Ctrl+Z).</p>
+        <div class="pin-defines-actions">
+          <button id="btn-pinout-create-no" class="btn btn-xs" type="button">Hủy</button>
+          <button id="btn-pinout-create-yes" class="btn btn-xs btn-primary" type="button">Có, tạo pinout.json</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Codegen Preview & Confirm Modal (Phase H2 §29.5) -->
+  <div id="config-codegen-modal" class="part-info-modal" role="dialog" aria-modal="true" aria-labelledby="config-codegen-title" hidden>
+    <div class="part-info-dialog config-codegen-dialog">
+      <div class="part-info-head">
+        <div class="part-info-title-wrap">
+          <span class="part-info-badge">CODEGEN</span>
+          <h3 id="config-codegen-title">Sinh code cấu hình</h3>
+          <span id="config-codegen-style" class="part-info-type"></span>
+        </div>
+        <button id="btn-config-codegen-close" class="btn btn-xs" type="button" aria-label="Đóng">×</button>
+      </div>
+      <div class="pin-defines-body">
+        <p id="config-codegen-note" class="pin-defines-desc">Xem trước mã khởi tạo từ cấu hình hiện tại. Với STM32 HAL, mã bên trong khối <code>USER CODE BEGIN/END</code> được giữ nguyên.</p>
+        <div id="config-codegen-error" class="config-errors-banner" hidden></div>
+        <div id="config-codegen-tabs" class="config-codegen-tabs" role="tablist"></div>
+        <pre id="config-codegen-preview" class="part-info-code config-codegen-preview"></pre>
+        <div class="pin-defines-actions">
+          <button id="btn-config-codegen-cancel" class="btn btn-xs" type="button">Hủy</button>
+          <button id="btn-config-codegen-apply" class="btn btn-xs btn-primary" type="button">Chèn vào dự án</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="zip.js"></script>
+  <script defer src="project.js?v=p2b"></script>
+  <script defer src="partinfo.js?v=p2b"></script>
+  <script defer src="projectStore.js?v=p2b"></script>
+  <script defer src="workbench2d.js?v=p2b"></script>
+  <script type="module" src="scene3d.js?v=p2b"></script>
+  <script defer src="wiring.js?v=p2b"></script>
+  <script defer src="markdown.js"></script>
+  <script defer src="board.js?v=p2b"></script>
+  <script defer src="config.js?v=p2b"></script>
+  <script defer src="app.js?v=p2b"></script>
+</body>
+</html>

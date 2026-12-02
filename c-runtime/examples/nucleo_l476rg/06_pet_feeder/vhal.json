@@ -1,0 +1,20 @@
+{
+  "board": "nucleo_l476rg",
+  "wiring": {
+    "leds": ["PA5", "PA1"],
+    "buttons": [{"pin": "PC13", "active_low": true}],
+    "adc": false,
+    "buzzer": false,
+    "seg7": false,
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "servo": ["PA0"],
+    "i2c": {"bus": "I2C1_ALT", "oled": false, "lm75": false, "lcd1602": 39, "ds3231": 104},
+    "hx711": [
+      {"sck": "PC0", "dt": "PC1", "scale": 420},
+      {"sck": "PC2", "dt": "PC3", "scale": 438}
+    ],
+    "serial": "USART1"
+  }
+}

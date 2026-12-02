@@ -1,0 +1,6 @@
+﻿{
+    "command":  "bridge/.venv/Scripts/python.exe -m pytest bridge/tests -v --tb=short -rs -p no:cacheprovider",
+    "started":  "2026-11-23 03:03:27",
+    "finished":  "2026-11-23 03:47:52",
+    "exit_code":  0
+}

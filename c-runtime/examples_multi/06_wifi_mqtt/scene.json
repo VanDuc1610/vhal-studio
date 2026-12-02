@@ -1,0 +1,20 @@
+{
+  "schema_version": 4,
+  "boards": [
+    {"node": "sensor", "pos": [-140, 0], "rot": 0},
+    {"node": "fan", "pos": [0, 0], "rot": 0},
+    {"node": "display", "pos": [140, 0], "rot": 0}
+  ],
+  "instances": [
+    {"id": "dht0", "type": "dht", "name": "DHT22", "node": "sensor", "slot": "dht", "pos": [-150, 80], "rot": 0},
+    {"id": "fan0", "type": "relay", "name": "Relay quạt", "node": "fan", "slot": "leds.0", "pos": [0, 80], "rot": 0},
+    {"id": "lcd0", "type": "lcd1602", "name": "LCD 1602", "node": "display", "slot": "i2c.lcd1602", "pos": [150, 90], "rot": 0}
+  ],
+  "wires": [
+    {"inst": "dht0", "role": "vcc", "to": "3V3"},
+    {"inst": "fan0", "role": "vcc", "to": "5V"},
+    {"inst": "lcd0", "role": "vcc", "to": "5V"}
+  ],
+  "links": [],
+  "view": {}
+}

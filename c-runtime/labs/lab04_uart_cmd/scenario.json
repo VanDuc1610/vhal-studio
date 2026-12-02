@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "title": "Lab 04 — Điều khiển LED bằng lệnh UART",
+  "tests": [
+    {
+      "name": "on N bật LED N và trả OK",
+      "points": 2,
+      "steps": [
+        {"wait": 50},
+        {"uart": "on 3\n", "desc": "Gửi \"on 3\""},
+        {"expect": {"all": [{"gpio": 3, "is": 1}, {"uart": "OK"}]}, "within": 100, "desc": "LED3 sáng + trả \"OK\""},
+        {"uart": "on 0\n"},
+        {"expect": {"all": [{"gpio": 0, "is": 1}, {"uart": "OK"}]}, "within": 100, "desc": "LED0 sáng + trả \"OK\""},
+        {"hold": {"gpio": 3, "is": 1}, "for": 100, "desc": "LED3 vẫn sáng"}
+      ]
+    },
+    {
+      "name": "off N tắt LED N",
+      "points": 1,
+      "steps": [
+        {"wait": 50},
+        {"uart": "on 7\n"},
+        {"expect": {"gpio": 7, "is": 1}, "within": 100},
+        {"uart": "off 7\n", "desc": "Gửi \"off 7\""},
+        {"expect": {"gpio": 7, "is": 0}, "within": 100, "desc": "LED7 tắt"}
+      ]
+    },
+    {
+      "name": "toggle N đảo LED N",
+      "points": 2,
+      "steps": [
+        {"wait": 50},
+        {"uart": "toggle 5\n"},
+        {"expect": {"gpio": 5, "is": 1}, "within": 100, "desc": "toggle lần 1: LED5 sáng"},
+        {"uart": "toggle 5\n"},
+        {"expect": {"gpio": 5, "is": 0}, "within": 100, "desc": "toggle lần 2: LED5 tắt"}
+      ]
+    },
+    {
+      "name": "status in trạng thái 8 LED",
+      "points": 2,
+      "steps": [
+        {"wait": 50},
+        {"uart": "status\n"},
+        {"expect": {"uart": "LEDS=00000000"}, "within": 100, "desc": "Lúc đầu: LEDS=00000000"},
+        {"uart": "on 1\n"},
+        {"uart": "on 6\n"},
+        {"wait": 50},
+        {"uart": "status\n"},
+        {"expect": {"uart": "LEDS=01000010"}, "within": 100, "desc": "Sau on 1, on 6: LEDS=01000010"}
+      ]
+    },
+    {
+      "name": "Lệnh sai trả ERR",
+      "points": 2,
+      "steps": [
+        {"wait": 50},
+        {"uart": "blink 2\n"},
+        {"expect": {"uart": "ERR"}, "within": 100, "desc": "Lệnh lạ \"blink 2\""},
+        {"uart": "on 9\n"},
+        {"expect": {"uart": "ERR"}, "within": 100, "desc": "Số LED ngoài 0..7"},
+        {"uart": "on\n"},
+        {"expect": {"uart": "ERR"}, "within": 100, "desc": "Thiếu số LED"},
+        {"hold": {"all": [{"gpio": 0, "is": 0}, {"gpio": 1, "is": 0}, {"gpio": 2, "is": 0}, {"gpio": 7, "is": 0}]},
+         "for": 50, "desc": "Lệnh sai không được đổi LED nào"}
+      ]
+    },
+    {
+      "name": "Chấp nhận dòng kết thúc \\r\\n",
+      "points": 1,
+      "steps": [
+        {"wait": 50},
+        {"uart": "on 2\r\n"},
+        {"expect": {"all": [{"gpio": 2, "is": 1}, {"uart": "OK"}]}, "within": 100, "desc": "\"on 2\\r\\n\" bật LED2"},
+        {"uart": "status\r\n"},
+        {"expect": {"uart": "LEDS=00100000"}, "within": 100, "desc": "\"status\\r\\n\" được hiểu là status"}
+      ]
+    },
+    {
+      "name": "Lệnh đến thành nhiều mảnh",
+      "points": 1,
+      "steps": [
+        {"wait": 50},
+        {"uart": "tog", "desc": "Gửi \"tog\""},
+        {"wait": 30},
+        {"uart": "gle 4\n", "desc": "Gửi tiếp \"gle 4\\n\""},
+        {"expect": {"gpio": 4, "is": 1}, "within": 100, "desc": "Ghép thành \"toggle 4\": LED4 sáng"}
+      ]
+    }
+  ]
+}

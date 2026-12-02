@@ -1,0 +1,20 @@
+{
+  "schema_version": 4,
+  "boards": [
+    {"node": "main", "pos": [-90, 0], "rot": 0},
+    {"node": "esp32_1", "pos": [110, 0], "rot": 0}
+  ],
+  "instances": [
+    {"id": "lcd0", "type": "lcd1602", "name": "LCD 1602", "node": "main", "slot": "i2c.lcd1602", "pos": [-110, 110], "rot": 0},
+    {"id": "btn0", "type": "button", "name": "Nút gửi lệnh", "node": "main", "slot": "buttons.0", "pos": [-170, 40], "rot": 0},
+    {"id": "pot0", "type": "pot", "name": "Biến trở", "node": "esp32_1", "slot": "adc.0", "pos": [160, 100], "rot": 0},
+    {"id": "led0", "type": "led", "name": "LED lệnh", "node": "esp32_1", "slot": "leds.0", "pos": [190, 40], "rot": 0}
+  ],
+  "wires": [],
+  "links": [
+    {"id": "w1", "color": "#2a7de1", "via": []},
+    {"id": "w2", "color": "#e1a82a", "via": []},
+    {"id": "w3", "color": "#222222", "via": []}
+  ],
+  "view": {}
+}

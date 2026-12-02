@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "nodes": [
+    {"id": "mega", "name": "Mega điều khiển", "dir": ""},
+    {"id": "uno", "name": "Uno đèn", "dir": "uno"}
+  ],
+  "links": [
+    {"id": "w1", "a": {"node": "mega", "pin": "D18"}, "b": {"node": "uno", "pin": "D0"}},
+    {"id": "w2", "a": {"node": "uno", "pin": "D1"}, "b": {"node": "mega", "pin": "D19"}},
+    {"id": "w3", "a": {"node": "mega", "pin": "GND"}, "b": {"node": "uno", "pin": "GND"}}
+  ]
+}

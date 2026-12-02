@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "instances": [
+    {"id": "btn", "type": "button", "slot": "buttons.0", "pos": [-20, 60]},
+    {"id": "sv0", "type": "servo", "slot": "servo.0", "pos": [90, -30]},
+    {"id": "sv1", "type": "servo", "slot": "servo.1", "pos": [90, 30]},
+    {"id": "sr04", "type": "hcsr04", "slot": "hcsr04", "pos": [-40, -60]},
+    {"id": "lcd", "type": "lcd1602", "slot": "i2c.lcd1602", "pos": [20, -90]}
+  ],
+  "wires": [
+    {"inst": "sv0", "role": "vcc", "to": "5V"}, {"inst": "sv0", "role": "gnd", "to": "GND"},
+    {"inst": "sv1", "role": "vcc", "to": "5V"}, {"inst": "sv1", "role": "gnd", "to": "GND"},
+    {"inst": "sr04", "role": "vcc", "to": "5V"}, {"inst": "sr04", "role": "gnd", "to": "GND"},
+    {"inst": "lcd", "role": "vcc", "to": "5V"}, {"inst": "lcd", "role": "gnd", "to": "GND"},
+    {"inst": "btn", "role": "gnd", "to": "GND"}
+  ]
+}

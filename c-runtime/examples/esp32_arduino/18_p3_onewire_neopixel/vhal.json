@@ -1,0 +1,16 @@
+{
+  "board": "esp32_arduino",
+  "wiring": {
+    "dht": false,
+    "hcsr04": false,
+    "onewire": {
+      "pin": "GPIO15",
+      "sensors": 2,
+      "pullup": true
+    },
+    "ws2812": {
+      "pin": "GPIO12",
+      "count": 8
+    }
+  }
+}

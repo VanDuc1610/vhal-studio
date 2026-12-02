@@ -1,0 +1,47 @@
+{
+ "schema_version": 1,
+ "instances": [
+  {
+   "id": "ds",
+   "type": "ds18b20",
+   "name": "DS18B20 ×2",
+   "slot": "onewire",
+   "pos": [
+    -80,
+    -60
+   ]
+  },
+  {
+   "id": "strip",
+   "type": "ws2812",
+   "name": "Dải LED 8",
+   "slot": "ws2812",
+   "pos": [
+    60,
+    -60
+   ]
+  }
+ ],
+ "wires": [
+  {
+   "inst": "ds",
+   "role": "vcc",
+   "to": "3V3"
+  },
+  {
+   "inst": "ds",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "strip",
+   "role": "vcc",
+   "to": "5V"
+  },
+  {
+   "inst": "strip",
+   "role": "gnd",
+   "to": "GND"
+  }
+ ]
+}

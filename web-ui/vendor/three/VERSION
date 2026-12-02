@@ -1,0 +1,11 @@
+package: three
+version: 0.170.0
+source: npm (three@0.170.0; OrbitControls.js, GLTFLoader.js, BufferGeometryUtils.js imports rewritten to local relative paths)
+license: MIT
+
+sha256:
+08fd7545d13d2c7fb65ab691530a802dafefd638596501854f267d0fb13c39e7  three.module.min.js
+e9c4f26866d39a36c8c9e8215e7d2a90a8a0b50ea6d44a005906e3d1fc726b8f  OrbitControls.js
+d6b517ee599c974f9b3648b11621dc23d41de24adcac3c826b3985a9313f6b84  GLTFLoader.js
+b9ea77ef3aacbf82d386c33311067e6ea4a3aac4190b32e001bdd11d063fb6ae  BufferGeometryUtils.js
+4c40a1ef62450b857c3b2aaf294936304cd552d965fbcd9d32d4c5bcf4ba4454  LICENSE

@@ -1,0 +1,7 @@
+{
+  "board": "esp32_arduino",
+  "wiring": {
+    "leds": ["GPIO2", "GPIO27"],
+    "buttons": [{"pin": "GPIO0", "active_low": true}]
+  }
+}

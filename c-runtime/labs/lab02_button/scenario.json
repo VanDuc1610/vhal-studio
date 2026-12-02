@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "title": "Lab 02 — Nút nhấn đảo LED (có chống dội)",
+  "tests": [
+    {
+      "name": "LED0 tắt khi khởi động",
+      "points": 1,
+      "steps": [
+        {"hold": {"gpio": 0, "is": 0}, "for": 300, "desc": "LED0 tắt suốt 300 ms đầu"}
+      ]
+    },
+    {
+      "name": "Nhấn BTN0 lần 1 → LED0 sáng",
+      "points": 2,
+      "steps": [
+        {"wait": 200},
+        {"btn": 0, "state": 1, "desc": "Nhấn BTN0"},
+        {"expect": {"gpio": 0, "is": 1}, "within": 100, "desc": "LED0 sáng trong 100 ms"},
+        {"wait": 100},
+        {"btn": 0, "state": 0, "desc": "Nhả BTN0"},
+        {"hold": {"gpio": 0, "is": 1}, "for": 400, "desc": "LED0 vẫn sáng sau khi nhả"}
+      ]
+    },
+    {
+      "name": "Nhấn lần 2 → LED0 tắt",
+      "points": 2,
+      "steps": [
+        {"wait": 200},
+        {"press": 0, "ms": 150, "desc": "Nhấn-nhả lần 1"},
+        {"wait": 200},
+        {"expect": {"gpio": 0, "is": 1}, "desc": "Sau lần 1 LED0 đang sáng"},
+        {"btn": 0, "state": 1, "desc": "Nhấn lần 2"},
+        {"expect": {"gpio": 0, "is": 0}, "within": 100, "desc": "LED0 tắt trong 100 ms"},
+        {"wait": 100},
+        {"btn": 0, "state": 0},
+        {"hold": {"gpio": 0, "is": 0}, "for": 400, "desc": "LED0 vẫn tắt sau khi nhả"}
+      ]
+    },
+    {
+      "name": "Giữ nút lâu chỉ đảo một lần",
+      "points": 2,
+      "steps": [
+        {"wait": 200},
+        {"btn": 0, "state": 1, "desc": "Nhấn và giữ BTN0"},
+        {"expect": {"gpio": 0, "is": 1}, "within": 100},
+        {"hold": {"gpio": 0, "is": 1}, "for": 1500, "desc": "Giữ 1,5 s: LED0 không được đảo tiếp"},
+        {"btn": 0, "state": 0, "desc": "Nhả"},
+        {"hold": {"gpio": 0, "is": 1}, "for": 500, "desc": "Nhả nút không được đảo LED"}
+      ]
+    },
+    {
+      "name": "Chống dội phím",
+      "points": 2,
+      "steps": [
+        {"wait": 200},
+        {"btn": 0, "state": 1, "desc": "Nhấn có dội: 1"},
+        {"wait": 2}, {"btn": 0, "state": 0}, {"wait": 2}, {"btn": 0, "state": 1},
+        {"wait": 2}, {"btn": 0, "state": 0}, {"wait": 2}, {"btn": 0, "state": 1},
+        {"wait": 2}, {"btn": 0, "state": 0}, {"wait": 2},
+        {"btn": 0, "state": 1, "desc": "Dội xong, giữ nhấn"},
+        {"expect": {"gpio": 0, "is": 1}, "within": 100, "desc": "Một lần nhấn có dội chỉ đảo LED0 một lần"},
+        {"hold": {"gpio": 0, "is": 1}, "for": 300},
+        {"btn": 0, "state": 0, "desc": "Nhả có dội: 0"},
+        {"wait": 2}, {"btn": 0, "state": 1}, {"wait": 2}, {"btn": 0, "state": 0},
+        {"hold": {"gpio": 0, "is": 1}, "for": 400, "desc": "Nhả có dội không được đảo LED0"}
+      ]
+    },
+    {
+      "name": "Báo trạng thái qua UART",
+      "points": 1,
+      "steps": [
+        {"wait": 200},
+        {"press": 0, "ms": 150},
+        {"expect": {"uart": "LED0 ON"}, "within": 200, "desc": "In \"LED0 ON\" sau lần nhấn 1"},
+        {"wait": 100},
+        {"press": 0, "ms": 150},
+        {"expect": {"uart": "LED0 OFF"}, "within": 200, "desc": "In \"LED0 OFF\" sau lần nhấn 2"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "events": [],
+  "report": {
+    "ok": true,
+    "lab": "lab08_smart_home",
+    "board": "nucleo_f446re",
+    "score": 0,
+    "max_score": 10,
+    "build_log": "C:/msys64/ucrt64/bin/../lib/gcc/arm-none-eabi/16.2.0/../../../../arm-none-eabi/bin/ld.exe: warning: C:\\Users\\USER\\AppData\\Local\\Temp\\vhal-emu-9adq1h1h\\firmware.elf has a LOAD segment with RWX permissions",
+    "tests": [
+      {
+        "name": "LCD 2004 hiện giờ DS1307 và độ sáng",
+        "points": 2,
+        "passed": false,
+        "earned": 0,
+        "t_end": 0,
+        "failure": {
+          "step": 1,
+          "desc": "khởi động",
+          "message": "Firmware không gửi ready trong 60 s (thiếu vhal_init() / HAL_Init() / setup()?)\n[vhal-renode] Renode không mở cổng monitor",
+          "t": 0
+        },
+        "uart": "",
+        "warnings": []
+      },
+      {
+        "name": "Có người lúc tối thì bật đèn 5 giây",
+        "points": 3,
+        "passed": false,
+        "earned": 0,
+        "t_end": 0,
+        "failure": {
+          "step": 1,
+          "desc": "khởi động",
+          "message": "Firmware không gửi ready trong 60 s (thiếu vhal_init() / HAL_Init() / setup()?)\n[vhal-renode] Renode không mở cổng monitor",
+          "t": 0
+        },
+        "uart": "",
+        "warnings": []
+      },
+      {
+        "name": "Trời sáng thì không bật đèn",
+        "points": 2,
+        "passed": false,
+        "earned": 0,
+        "t_end": 0,
+        "failure": {
+          "step": 1,
+          "desc": "khởi động",
+          "message": "Firmware không gửi ready trong 60 s (thiếu vhal_init() / HAL_Init() / setup()?)\n[vhal-renode] Renode không mở cổng monitor",
+          "t": 0
+        },
+        "uart": "",
+        "warnings": []
+      },
+      {
+        "name": "Cảnh báo gas",
+        "points": 2,
+        "passed": false,
+        "earned": 0,
+        "t_end": 0,
+        "failure": {
+          "step": 1,
+          "desc": "khởi động",
+          "message": "Firmware không gửi ready trong 60 s (thiếu vhal_init() / HAL_Init() / setup()?)\n[vhal-renode] Renode không mở cổng monitor",
+          "t": 0
+        },
+        "uart": "",
+        "warnings": []
+      },
+      {
+        "name": "Ghi log UART",
+        "points": 1,
+        "passed": false,
+        "earned": 0,
+        "t_end": 0,
+        "failure": {
+          "step": 1,
+          "desc": "khởi động",
+          "message": "Firmware không gửi ready trong 60 s (thiếu vhal_init() / HAL_Init() / setup()?)\n[vhal-renode] Renode không mở cổng monitor",
+          "t": 0
+        },
+        "uart": "",
+        "warnings": []
+      }
+    ]
+  }
+}

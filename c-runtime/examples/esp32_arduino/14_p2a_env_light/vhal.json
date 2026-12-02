@@ -1,0 +1,15 @@
+{
+  "board": "esp32_arduino",
+  "wiring": {
+    "leds": ["GPIO2"],
+    "buttons": [],
+    "adc": false,
+    "buzzer": "GPIO23",
+    "seg7": false,
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "servo": false,
+    "i2c": {"sda": "GPIO21", "scl": "GPIO22", "oled": false, "lm75": false, "lcd1602": false, "bme280": 118, "bh1750": 35}
+  }
+}

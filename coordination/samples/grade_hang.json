@@ -1,0 +1,60 @@
+{
+  "ok": true,
+  "lab": "lab01_blink",
+  "board": "generic",
+  "score": 3,
+  "max_score": 10,
+  "build_log": "C:\\Users\\USER\\AppData\\Local\\Temp\\vhal-lab-dhicyiea\\firmware.c: In function 'main':\nC:\\Users\\USER\\AppData\\Local\\Temp\\vhal-lab-dhicyiea\\firmware.c:7:28: warning: variable 'spin' set but not used [-Wunused-but-set-variable=]\n    7 |     volatile unsigned long spin = 0;\n      |                            ^~~~\n",
+  "tests": [
+    {
+      "name": "LED0 sáng ngay khi khởi động",
+      "points": 2,
+      "passed": true,
+      "earned": 2,
+      "t_end": 1,
+      "failure": null,
+      "uart": "",
+      "warnings": []
+    },
+    {
+      "name": "Chu kỳ nháy 1000 ms (± 30 ms)",
+      "points": 4,
+      "passed": false,
+      "earned": 0,
+      "t_end": 5500,
+      "failure": {
+        "step": 1,
+        "desc": "Đo 4 chu kỳ liên tiếp của LED0",
+        "message": "trong 5500 ms chỉ thấy 0 cạnh lên của LED0 (cần 5); khoảng: []",
+        "t": 5500
+      },
+      "uart": "",
+      "warnings": []
+    },
+    {
+      "name": "Sáng 500 ms, tắt 500 ms",
+      "points": 3,
+      "passed": false,
+      "earned": 0,
+      "t_end": 1200,
+      "failure": {
+        "step": 2,
+        "desc": "Chờ LED0 tắt",
+        "message": "sau 1100 ms: LED0 = 1 (đổi lần cuối ở t=0 ms)",
+        "t": 1200
+      },
+      "uart": "",
+      "warnings": []
+    },
+    {
+      "name": "Các LED khác không bị bật",
+      "points": 1,
+      "passed": true,
+      "earned": 1,
+      "t_end": 2500,
+      "failure": null,
+      "uart": "",
+      "warnings": []
+    }
+  ]
+}

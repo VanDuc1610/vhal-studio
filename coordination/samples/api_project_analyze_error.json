@@ -1,0 +1,26 @@
+{
+ "ok": false,
+ "error": "Chân PA5 đang dùng cho cả LED0 và servo 0",
+ "analysis": {
+  "kind": "single",
+  "board": "nucleo_f446re",
+  "board_reason": "vhal.json: board",
+  "config": {
+   "board": "nucleo_f446re",
+   "wiring": {
+    "leds": [
+     "PA5"
+    ],
+    "servo": [
+     "PA5"
+    ]
+   }
+  },
+  "errors": [
+   "Chân PA5 đang dùng cho cả LED0 và servo 0"
+  ],
+  "files": 2,
+  "ignored": [],
+  "root": ""
+ }
+}

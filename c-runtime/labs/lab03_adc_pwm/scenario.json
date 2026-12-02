@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "title": "Lab 03 — Biến trở điều khiển độ sáng LED",
+  "tests": [
+    {
+      "name": "ADC0 tối đa → LED0 sáng tối đa",
+      "points": 2,
+      "steps": [
+        {"wait": 50},
+        {"adc": 0, "val": 4095, "desc": "Vặn biến trở ADC0 lên 4095"},
+        {"expect": {"pwm": 0, "min": 253, "max": 255}, "within": 100, "desc": "PWM0 ≈ 255"}
+      ]
+    },
+    {
+      "name": "ADC0 về 0 → LED0 tắt",
+      "points": 2,
+      "steps": [
+        {"wait": 50},
+        {"adc": 0, "val": 4095},
+        {"expect": {"pwm": 0, "min": 253, "max": 255}, "within": 100},
+        {"adc": 0, "val": 0, "desc": "Vặn biến trở ADC0 về 0"},
+        {"expect": {"pwm": 0, "min": 0, "max": 2}, "within": 100, "desc": "PWM0 ≈ 0"}
+      ]
+    },
+    {
+      "name": "Độ sáng tỉ lệ tuyến tính với ADC0",
+      "points": 3,
+      "steps": [
+        {"wait": 50},
+        {"adc": 0, "val": 2048},
+        {"expect": {"pwm": 0, "min": 125, "max": 130}, "within": 100, "desc": "ADC0 = 2048 → PWM0 ≈ 128"},
+        {"adc": 0, "val": 1024},
+        {"expect": {"pwm": 0, "min": 61, "max": 66}, "within": 100, "desc": "ADC0 = 1024 → PWM0 ≈ 64"},
+        {"adc": 0, "val": 3072},
+        {"expect": {"pwm": 0, "min": 189, "max": 194}, "within": 100, "desc": "ADC0 = 3072 → PWM0 ≈ 191"}
+      ]
+    },
+    {
+      "name": "Cập nhật nhanh (≤ 50 ms)",
+      "points": 1,
+      "steps": [
+        {"wait": 50},
+        {"adc": 0, "val": 4095},
+        {"expect": {"pwm": 0, "min": 253, "max": 255}, "within": 50},
+        {"adc": 0, "val": 0},
+        {"expect": {"pwm": 0, "min": 0, "max": 2}, "within": 50},
+        {"adc": 0, "val": 4095},
+        {"expect": {"pwm": 0, "min": 253, "max": 255}, "within": 50}
+      ]
+    },
+    {
+      "name": "Dùng giá trị biến trở đặt trước khi chạy",
+      "points": 1,
+      "initial": {"adc": {"0": 4095}},
+      "steps": [
+        {"expect": {"pwm": 0, "min": 253, "max": 255}, "within": 30, "desc": "PWM0 ≈ 255 ngay khi khởi động"}
+      ]
+    },
+    {
+      "name": "Lệnh UART \"adc\" trả giá trị ADC0",
+      "points": 2,
+      "initial": {"adc": {"0": 1234}},
+      "steps": [
+        {"wait": 100},
+        {"uart": "adc\n", "desc": "Gửi lệnh adc"},
+        {"expect": {"uart_re": "ADC0\\s*=\\s*(1234|308)\\b"}, "within": 200, "desc": "Trả lời \"ADC0=1234\" (AVR 10 bit: 308)"},
+        {"adc": 0, "val": 4000},
+        {"wait": 50},
+        {"uart": "adc\r\n", "desc": "Gửi lệnh adc (kết thúc \\r\\n)"},
+        {"expect": {"uart_re": "ADC0\\s*=\\s*(4000|999)\\b"}, "within": 200, "desc": "Trả lời \"ADC0=4000\" (AVR 10 bit: 999)"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "nodes": [
+    {"id": "sensor", "name": "Trạm nhiệt độ", "dir": ""},
+    {"id": "fan", "name": "Quạt", "dir": "fan"},
+    {"id": "display", "name": "Màn hình", "dir": "display"}
+  ],
+  "links": [],
+  "wifi": {"aps": [{"ssid": "PhongLab", "password": "12345678", "channel": 6, "internet": false}]}
+}

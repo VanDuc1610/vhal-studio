@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "title": "Lab 08 — Nhà thông minh",
+  "tests": [
+    {
+      "name": "LCD 2004 hiện giờ DS1307 và độ sáng",
+      "points": 2,
+      "initial": {"rtc": "2026-11-22T18:30:00", "adc": {"0": 2150, "1": 400}},
+      "steps": [
+        {"expect": {"all": [{"lcd": 0, "is": "18:30:00  22/11"}, {"lcd": 1, "is": "Anh sang: 500 lux"},
+                            {"lcd": 3, "is": "Gas: 200 ppm"}]}, "within": 1500,
+         "desc": "Hàng 0 \"18:30:00  22/11\", hàng 1 \"Anh sang: 500 lux\", hàng 3 \"Gas: 200 ppm\""},
+        {"expect": {"lcd": 0, "is": "18:30:01  22/11"}, "within": 1500, "desc": "Đồng hồ chạy: \"18:30:01\""}
+      ]
+    },
+    {
+      "name": "Có người lúc tối thì bật đèn 5 giây",
+      "points": 3,
+      "initial": {"adc": {"0": 3900, "1": 400}},
+      "steps": [
+        {"expect": {"all": [{"gpio": 1, "is": 1}, {"lcd": 2, "is": "Den: TAT"}]}, "within": 1500,
+         "desc": "Khởi động: relay mở (chân PB5 mức 1), \"Den: TAT\""},
+        {"btn": 0, "state": 1, "desc": "PIR: có người"},
+        {"expect": {"all": [{"gpio": 1, "is": 0}, {"lcd": 2, "is": "Den: BAT"}]}, "within": 500,
+         "desc": "Tối (27 lux) + có người -> relay đóng (PB5 = 0), \"Den: BAT\""},
+        {"btn": 0, "state": 0, "desc": "PIR: hết người"},
+        {"hold": {"gpio": 1, "is": 0}, "for": 4000, "desc": "Đèn còn sáng 4 s sau khi hết người"},
+        {"expect": {"all": [{"gpio": 1, "is": 1}, {"lcd": 2, "is": "Den: TAT"}]}, "within": 1500,
+         "desc": "Sau 5 s -> relay mở, \"Den: TAT\""}
+      ]
+    },
+    {
+      "name": "Trời sáng thì không bật đèn",
+      "points": 2,
+      "initial": {"adc": {"0": 500, "1": 400}},
+      "steps": [
+        {"expect": {"gpio": 1, "is": 1}, "within": 1500, "desc": "Khởi động: relay mở"},
+        {"btn": 0, "state": 1, "desc": "PIR: có người (trời sáng 945 lux)"},
+        {"hold": {"gpio": 1, "is": 1}, "for": 2000, "desc": "Sáng -> relay vẫn mở"}
+      ]
+    },
+    {
+      "name": "Cảnh báo gas",
+      "points": 2,
+      "initial": {"adc": {"0": 500, "1": 400}},
+      "steps": [
+        {"hold": {"tone": 0}, "for": 800, "desc": "200 ppm: còi im"},
+        {"adc": 1, "val": 1200, "desc": "MQ-2: 2505 ppm"},
+        {"expect": {"all": [{"tone": 2000}, {"lcd": 3, "is": "CANH BAO GAS"}]}, "within": 1000,
+         "desc": "> 1000 ppm -> còi 2 kHz, hàng 3 \"CANH BAO GAS\""},
+        {"adc": 1, "val": 450, "desc": "MQ-2: 344 ppm"},
+        {"expect": {"tone": 0}, "within": 1000, "desc": "Hết gas -> còi tắt"}
+      ]
+    },
+    {
+      "name": "Ghi log UART",
+      "points": 1,
+      "initial": {"adc": {"0": 3900, "1": 400}},
+      "steps": [
+        {"btn": 0, "state": 1, "desc": "PIR: có người"},
+        {"expect": {"uart": "DEN BAT"}, "within": 1500, "desc": "UART \"DEN BAT\""}
+      ]
+    }
+  ]
+}

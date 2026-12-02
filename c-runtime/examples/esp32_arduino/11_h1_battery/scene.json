@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "instances": [
+    {"id": "dht", "type": "dht", "slot": "dht", "pos": [-60, -40]},
+    {"id": "oled", "type": "oled", "slot": "i2c.oled", "pos": [-60, 50]},
+    {"id": "fan", "type": "relay", "name": "Relay quạt", "slot": "leds.0", "pos": [70, 0]}
+  ],
+  "wires": [
+    {"inst": "dht", "role": "vcc", "to": "3V3"}, {"inst": "dht", "role": "gnd", "to": "GND"},
+    {"inst": "oled", "role": "vcc", "to": "3V3"}, {"inst": "oled", "role": "gnd", "to": "GND"},
+    {"inst": "fan", "role": "vcc", "to": "5V"}, {"inst": "fan", "role": "gnd", "to": "GND"}
+  ]
+}

@@ -1,0 +1,320 @@
+{
+ "schema_version": 1,
+ "instances": [
+  {
+   "id": "mcp",
+   "type": "mcp23017",
+   "slot": "i2c.mcp23017",
+   "pos": [
+    -40,
+    -90
+   ]
+  },
+  {
+   "id": "pca",
+   "type": "pca9685",
+   "slot": "i2c.pca9685",
+   "pos": [
+    110,
+    -90
+   ]
+  },
+  {
+   "id": "btn0",
+   "type": "button",
+   "name": "Nút 0",
+   "slot": "buttons.0",
+   "pos": [
+    -150,
+    20
+   ]
+  },
+  {
+   "id": "led0",
+   "type": "led",
+   "name": "LED 0",
+   "slot": "leds.0",
+   "pos": [
+    -150,
+    80
+   ]
+  },
+  {
+   "id": "btn1",
+   "type": "button",
+   "name": "Nút 1",
+   "slot": "buttons.1",
+   "pos": [
+    -120,
+    20
+   ]
+  },
+  {
+   "id": "led1",
+   "type": "led",
+   "name": "LED 1",
+   "slot": "leds.1",
+   "pos": [
+    -120,
+    80
+   ]
+  },
+  {
+   "id": "btn2",
+   "type": "button",
+   "name": "Nút 2",
+   "slot": "buttons.2",
+   "pos": [
+    -90,
+    20
+   ]
+  },
+  {
+   "id": "led2",
+   "type": "led",
+   "name": "LED 2",
+   "slot": "leds.2",
+   "pos": [
+    -90,
+    80
+   ]
+  },
+  {
+   "id": "btn3",
+   "type": "button",
+   "name": "Nút 3",
+   "slot": "buttons.3",
+   "pos": [
+    -60,
+    20
+   ]
+  },
+  {
+   "id": "led3",
+   "type": "led",
+   "name": "LED 3",
+   "slot": "leds.3",
+   "pos": [
+    -60,
+    80
+   ]
+  },
+  {
+   "id": "btn4",
+   "type": "button",
+   "name": "Nút 4",
+   "slot": "buttons.4",
+   "pos": [
+    -30,
+    20
+   ]
+  },
+  {
+   "id": "led4",
+   "type": "led",
+   "name": "LED 4",
+   "slot": "leds.4",
+   "pos": [
+    -30,
+    80
+   ]
+  },
+  {
+   "id": "btn5",
+   "type": "button",
+   "name": "Nút 5",
+   "slot": "buttons.5",
+   "pos": [
+    0,
+    20
+   ]
+  },
+  {
+   "id": "led5",
+   "type": "led",
+   "name": "LED 5",
+   "slot": "leds.5",
+   "pos": [
+    0,
+    80
+   ]
+  },
+  {
+   "id": "btn6",
+   "type": "button",
+   "name": "Nút 6",
+   "slot": "buttons.6",
+   "pos": [
+    30,
+    20
+   ]
+  },
+  {
+   "id": "led6",
+   "type": "led",
+   "name": "LED 6",
+   "slot": "leds.6",
+   "pos": [
+    30,
+    80
+   ]
+  },
+  {
+   "id": "btn7",
+   "type": "button",
+   "name": "Nút 7",
+   "slot": "buttons.7",
+   "pos": [
+    60,
+    20
+   ]
+  },
+  {
+   "id": "led7",
+   "type": "led",
+   "name": "LED 7",
+   "slot": "leds.7",
+   "pos": [
+    60,
+    80
+   ]
+  },
+  {
+   "id": "servo0",
+   "type": "servo",
+   "name": "Servo 0",
+   "slot": "servo.0",
+   "pos": [
+    110,
+    20
+   ]
+  },
+  {
+   "id": "servo1",
+   "type": "servo",
+   "name": "Servo 1",
+   "slot": "servo.1",
+   "pos": [
+    170,
+    20
+   ]
+  }
+ ],
+ "wires": [
+  {
+   "inst": "mcp",
+   "role": "vcc",
+   "to": "3V3"
+  },
+  {
+   "inst": "mcp",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "pca",
+   "role": "vcc",
+   "to": "3V3"
+  },
+  {
+   "inst": "pca",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "pca",
+   "role": "vplus",
+   "to": "5V"
+  },
+  {
+   "inst": "btn0",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "led0",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "btn1",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "led1",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "btn2",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "led2",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "btn3",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "led3",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "btn4",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "led4",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "btn5",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "led5",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "btn6",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "led6",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "btn7",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "led7",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "servo0",
+   "role": "gnd",
+   "to": "GND"
+  },
+  {
+   "inst": "servo1",
+   "role": "gnd",
+   "to": "GND"
+  }
+ ]
+}

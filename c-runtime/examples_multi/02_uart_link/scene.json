@@ -1,0 +1,20 @@
+{
+  "schema_version": 4,
+  "boards": [
+    {"node": "main", "pos": [-90, 0], "rot": 0},
+    {"node": "esp32_1", "pos": [110, 0], "rot": 0}
+  ],
+  "instances": [
+    {"id": "dht0", "type": "dht", "name": "DHT22", "node": "main", "slot": "dht", "pos": [-150, 90], "rot": 0},
+    {"id": "led0", "type": "led", "name": "LED ACK", "node": "main", "slot": "leds.0", "pos": [-60, 95], "rot": 0},
+    {"id": "srv0", "type": "servo", "name": "Servo cửa", "node": "esp32_1", "slot": "servo.0", "pos": [150, 95], "rot": 0}
+  ],
+  "wires": [],
+  "links": [
+    {"id": "w1", "color": "#2a7de1", "via": []},
+    {"id": "w2", "color": "#e19b2a", "via": []},
+    {"id": "w3", "color": "#222222", "via": []},
+    {"id": "w4", "color": "#9b2ae1", "via": []}
+  ],
+  "view": {}
+}

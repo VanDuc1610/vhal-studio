@@ -1,0 +1,41 @@
+# Tệp tạm / log của agent
+.agent_tmp/
+**/.agent_tmp/
+
+# Báo cáo quét máy riêng (không thuộc dự án)
+bao_cao_quet_may/
+
+# Python
+.venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+
+# Build
+c-runtime/build/
+*.o
+*.obj
+*.a
+*.exe
+*.elf
+*.bin
+*.hex
+*.map
+*.pdb
+*.ilk
+
+# Log, tạm, bí mật
+*.log
+*_LOG.txt
+*_HISTORY.jsonl
+*.tmp
+.env
+.env.*
+.claude/settings.local.json
+
+# Hệ điều hành / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

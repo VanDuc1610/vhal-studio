@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "nodes": [
+    {"id": "main", "name": "Đo nhiệt độ", "dir": ""},
+    {"id": "nucleo_2", "name": "Điều khiển servo", "dir": "nucleo_2"},
+    {"id": "esp32_1", "name": "Giám sát ESP32", "dir": "esp32_1"}
+  ],
+  "links": [
+    {"id": "w1", "a": {"node": "main", "part": "can.0", "pin": "CANH"}, "b": {"node": "nucleo_2", "part": "can.0", "pin": "CANH"}},
+    {"id": "w2", "a": {"node": "main", "part": "can.0", "pin": "CANL"}, "b": {"node": "nucleo_2", "part": "can.0", "pin": "CANL"}},
+    {"id": "w3", "a": {"node": "nucleo_2", "part": "can.0", "pin": "CANH"}, "b": {"node": "esp32_1", "part": "can.0", "pin": "CANH"}},
+    {"id": "w4", "a": {"node": "nucleo_2", "part": "can.0", "pin": "CANL"}, "b": {"node": "esp32_1", "part": "can.0", "pin": "CANL"}},
+    {"id": "w5", "a": {"node": "main", "pin": "GND"}, "b": {"node": "nucleo_2", "pin": "GND"}},
+    {"id": "w6", "a": {"node": "nucleo_2", "pin": "GND"}, "b": {"node": "esp32_1", "pin": "GND"}}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "board": "bluepill_f103",
+  "wiring": {
+    "leds": [
+      "PC13"
+    ],
+    "buttons": [],
+    "adc": false,
+    "buzzer": false,
+    "seg7": false,
+    "dht": false,
+    "hcsr04": false,
+    "rgb": false,
+    "servo": false,
+    "onewire": {
+      "pin": "PB12",
+      "sensors": 2,
+      "pullup": true
+    },
+    "ws2812": {
+      "pin": "PB13",
+      "count": 8
+    }
+  }
+}
