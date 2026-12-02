@@ -290,7 +290,10 @@ LAYOUT_RESERVED = {"stm32": {"PA2", "PA3", "PA13", "PA14", "PC14", "PC15", "PH0"
                    "esp32s3": {"GPIO43", "GPIO44", "GPIO35", "GPIO36", "GPIO37"},
                    "esp32c3": {"GPIO20", "GPIO21"},
                    # M4 (39.2): GP23/24/29 nội bộ, không ra header
-                   "rp2": set()}
+                   "rp2": set(),
+                   # M5 (40.2): Nucleo-G0/G4 dùng PF0/PF1 cho thạch anh / OSC thay PH0/PH1
+                   "stm32g0": {"PA2", "PA3", "PA13", "PA14", "PC14", "PC15", "PF0", "PF1"},
+                   "stm32g4": {"PA2", "PA3", "PA13", "PA14", "PC14", "PC15", "PF0", "PF1"}}
 LAYOUT_POWER = {"3V3", "5V", "GND", "VIN", "E5V", "IOREF", "AVDD", "AGND", "U5V", "VBAT", "VDD",
                 "VBUS", "VSYS", "3V3_EN", "ADC_VREF", "RUN"}   # M4: chân nguồn/điều khiển header Pico
 

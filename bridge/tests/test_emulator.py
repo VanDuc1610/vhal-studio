@@ -123,7 +123,7 @@ def test_emulator_grade_build_once_limit_two_order_and_qemu_error(tmp_path, fake
     assert len(calls) == 1 and peak == 2 and active == 0
     with TestClient(create_app(tmp_path, emulator_backend=backend, warm_pool=False)) as http:
         result = http.post("/api/grade", json={"code": "x", "board": "esp32_idf", "lab": "anything", "engine": "emulator"}).json()
-        assert not result["ok"] and "QEMU chưa hỗ trợ" in result["error"]
+        assert not result["ok"] and "chưa hỗ trợ đồng hồ ảo" in result["error"]
 
 
 @pytest.mark.parametrize("fallback", [False, True])

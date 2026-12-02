@@ -66,9 +66,9 @@ def t_cubemx():
     report("cubemx: STM32F411 -> nucleo_f411re", project.analyze(f411)["board"] == "nucleo_f411re")
     f103 = dict(CUBEMX, **{"Blink/Blink.ioc": "Mcu.UserName=STM32F103C8Tx\n"})
     report("cubemx: STM32F103 -> bluepill_f103 (F5)", project.analyze(f103)["board"] == "bluepill_f103")
-    other = dict(CUBEMX, **{"Blink/Blink.ioc": "Mcu.UserName=STM32G071RBTx\n"})
+    other = dict(CUBEMX, **{"Blink/Blink.ioc": "Mcu.UserName=STM32WB55RGVx\n"})   # M5: G071 đã hỗ trợ
     a = project.analyze(other)
-    report("cubemx: MCU khác -> board null + lý do", a["board"] is None and "STM32G071" in a["board_reason"], a)
+    report("cubemx: MCU khác -> board null + lý do", a["board"] is None and "STM32WB55" in a["board_reason"], a)
 
 
 def t_arduino():

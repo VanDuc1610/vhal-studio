@@ -1885,6 +1885,24 @@
       return isExternalBusPin(pinDef);
     }
 
+    getCanPinLabels(prof, pinName, role) {
+      const cans = prof?.cans;
+      if (!cans || typeof cans !== "object" || !pinName) return [];
+      const r = String(role || "").toLowerCase();
+      const dir = r === "txd" || r === "tx" ? "tx" : r === "rxd" || r === "rx" ? "rx" : "";
+      if (!dir) return [];
+      const up = String(pinName).trim().toUpperCase();
+      const out = [];
+      for (const [busName, cfg] of Object.entries(cans)) {
+        if (!cfg || typeof cfg !== "object") continue;
+        const arr = Array.isArray(cfg[dir]) ? cfg[dir] : typeof cfg[dir] === "string" ? [cfg[dir]] : [];
+        if (arr.some((x) => String(x || "").trim().toUpperCase() === up)) {
+          out.push(`${busName}_${dir.toUpperCase()}`);
+        }
+      }
+      return out;
+    }
+
     isProbePin(pinDef) {
       return isProbePin(pinDef);
     }

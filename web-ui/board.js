@@ -3955,7 +3955,7 @@
         const isLed =
           kind === "led" ||
           (!kind &&
-            (nameUpper === "LD2" ||
+            (/^LD\d+$/.test(nameUpper) ||
               nameUpper === "LED" ||
               nameUpper.startsWith("LED_") ||
               nameUpper.startsWith("LED ") ||
@@ -4002,22 +4002,40 @@
       }
       if (onboardBtnByPin.size === 0) return [];
       const defBtns = Array.isArray(profile?.wiring?.buttons) ? profile.wiring.buttons : [];
+      const resolveActiveLow = (bp, wiringItem, btnIdx) => {
+        if (bp && bp.active_low !== undefined) return Boolean(bp.active_low);
+        if (wiringItem && typeof wiringItem === "object" && wiringItem.active_low !== undefined) {
+          return Boolean(wiringItem.active_low);
+        }
+        if (btnIdx >= 0 && profile?.buttons?.[btnIdx]?.default_active_low !== undefined) {
+          return Boolean(profile.buttons[btnIdx].default_active_low);
+        }
+        const upPin = String(bp?.pin || "").trim().toUpperCase();
+        const metaMatch = Array.isArray(profile?.buttons)
+          ? profile.buttons.find((b) => String(b?.label || "").toUpperCase().startsWith(upPin))
+          : null;
+        if (metaMatch && metaMatch.default_active_low !== undefined) return Boolean(metaMatch.default_active_low);
+        if (profile?.buttons?.[0]?.default_active_low !== undefined) {
+          return Boolean(profile.buttons[0].default_active_low);
+        }
+        return false;
+      };
       const ordered = [];
-      for (const item of defBtns) {
+      for (let idx = 0; idx < defBtns.length; idx++) {
+        const item = defBtns[idx];
         const pin = typeof item === "object" && item !== null ? item.pin : item;
         const up = String(pin || "").trim().toUpperCase();
         if (up && onboardBtnByPin.has(up)) {
-          ordered.push(
-            typeof item === "object" && item !== null
-              ? item
-              : { pin: String(pin).trim(), active_low: Boolean(onboardBtnByPin.get(up)?.active_low) }
-          );
+          ordered.push({
+            pin: String(pin).trim(),
+            active_low: resolveActiveLow(onboardBtnByPin.get(up), item, idx),
+          });
         }
       }
       if (ordered.length > 0) return ordered;
-      return Array.from(onboardBtnByPin.values()).map((bp) => ({
+      return Array.from(onboardBtnByPin.values()).map((bp, idx) => ({
         pin: bp.pin,
-        active_low: Boolean(bp.active_low),
+        active_low: resolveActiveLow(bp, null, idx),
       }));
     }
 

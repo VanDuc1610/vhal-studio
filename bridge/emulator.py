@@ -65,10 +65,9 @@ class EmulatorBackend:
         if not info.get("available"):
             if info.get("reason"):
                 raise EngineError(str(info["reason"]))
-            tools = "Renode + arm-none-eabi-gcc + CMSIS/HAL F4" if info.get("emulator") == "renode" else "QEMU-Espressif + toolchain/core ESP32"
-            raise EngineError(f"Firmware thật cho {board} không sẵn sàng: kiểm tra {tools} (VHAL_TOOLS, c-runtime/emu/tools.py)")
+            raise EngineError(f"Firmware thật cho {board} không sẵn sàng: kiểm tra emulator, toolchain và SDK của board (VHAL_TOOLS, c-runtime/emu/tools.py)")
         if grading and "virtual_clock" not in info.get("features", []):
-            raise EngineError("Chấm bài trên QEMU chưa hỗ trợ, hãy dùng chế độ mô phỏng nhanh")
+            raise EngineError(str(info.get("reason") or "Engine firmware thật chưa hỗ trợ đồng hồ ảo để chấm bài, hãy dùng chế độ mô phỏng nhanh"))
         return info
 
     def build(self, code=None, *, files=None, plan=None, board, pool_port=None):

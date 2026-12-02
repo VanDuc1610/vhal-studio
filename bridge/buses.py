@@ -83,6 +83,9 @@ class BusRouter:
         slots=self.parts.get(node,[])
         index=next((i for i,s in enumerate(slots) if (s.get('tx'),s.get('rx'))==(c['tx'],c['rx'])),None)
         if index is None:
+            # Explicit transceivers belong to a TX/RX pair, never to port order.
+            # Keep the legacy fallback only for callers without wiring metadata.
+            if node in self.parts:return None
             ports=list(k for k in self.cfg['can'] if k[0]==node)
             index=ports.index(key)
         return (node,f'can.{index}',role)

@@ -106,7 +106,7 @@
 
   function inferPeriphFromSignal(signal) {
     const s = String(signal || "").toUpperCase();
-    let m = s.match(/^(USART\d+|UART\d+)_/);
+    let m = s.match(/^(LPUART\d+|USART\d+|UART\d+)_/);
     if (m) return { name: m[1], kind: "uart" };
     m = s.match(/^(I2C\d+)_/);
     if (m) return { name: m[1], kind: "i2c" };
@@ -116,6 +116,8 @@
     if (m) return { name: m[1], kind: "adc" };
     m = s.match(/^(SPI\d+)_/);
     if (m) return { name: m[1], kind: "spi" };
+    m = s.match(/^((?:FD)?CAN\d+)_/);
+    if (m) return { name: m[1], kind: "can" };
     return null;
   }
 
@@ -1364,14 +1366,19 @@
     _renderClockView(prof, nodeRep, nid) {
       const fam = String(prof.family || "").toLowerCase();
       const isEsp = fam === "esp32";
-      const isL4 = fam === "stm32l4";
-      const isF4 = fam === "stm32f4";
       const pinoutClk = this.getPinoutObject(nid)?.clock || null;
       const repClk = nodeRep?.clock?.config || nodeRep?.clock?.code || null;
       const tree =
         this.clockTreeBoard === prof.id && this.clockTreePreview
           ? this.clockTreePreview
           : repClk;
+      const treeChip = String(tree?.chip || "").toLowerCase();
+      const isL4 = fam === "stm32l4" || treeChip === "l4";
+      const isF4 = fam === "stm32f4" || treeChip === "f4";
+      const isG0 = fam === "stm32g0" || treeChip === "g0";
+      const isG4 = fam === "stm32g4" || treeChip === "g4";
+      const isPllr = isL4 || isG0 || isG4;
+      const isSingleApb = isG0 || Boolean(tree && tree.sysclk != null && tree.pclk2 === null);
       const isFixedClock = Boolean(
         tree?.fixed === true ||
           prof?.clock_tree?.fixed === true ||
@@ -1563,6 +1570,7 @@
           if (!Number.isFinite(mhz) || mhz <= 0) return;
           const nextClk = { sysclk_mhz: Math.round(mhz) };
           await this.fetchClockTree(prof.id, nextClk);
+          this.render();
           this.ensurePinoutAndMutate(nid, `Đặt SYSCLK ${Math.round(mhz)} MHz`, (pinout) => {
             pinout.clock = nextClk;
           });
@@ -1616,54 +1624,93 @@
           return inp;
         };
 
-        const inpM = mkNum("cfg-clock-m", detCfg.m ?? 8, 1, 63);
-        const inpN = mkNum("cfg-clock-n", detCfg.n ?? 180, 2, 512);
-        const inpP = mkNum("cfg-clock-p", detCfg.p ?? 2, 2, 8);
-        const inpQ = isF4 ? mkNum("cfg-clock-q", detCfg.q ?? 7, 2, 15) : null;
+        const defM = isG0 ? 1 : isG4 ? 4 : isL4 ? 1 : 8;
+        const defN = isG0 ? 8 : isG4 ? 85 : isL4 ? 10 : 180;
+        const defP = 2;
+        const defAhb = 1;
+        const defApb1 = isG0 || isG4 || isL4 ? 1 : 4;
+        const defApb2 = isG0 || isG4 || isL4 ? 1 : 2;
+        const treeCfg = tree?.config || {};
+
+        const inpM = mkNum("cfg-clock-m", detCfg.m ?? treeCfg.m ?? defM, 1, 63);
+        const inpN = mkNum("cfg-clock-n", detCfg.n ?? treeCfg.n ?? defN, 2, 512);
+        const inpP = mkNum("cfg-clock-p", detCfg.p ?? treeCfg.p ?? defP, 2, 8);
+        inpP.dataset.pllRole = isPllr ? "pllr" : "pllp";
+        if (isPllr) {
+          inpP.title = "Bộ chia PLLR (lưu qua trường p)";
+        }
+        const inpQ = isF4 ? mkNum("cfg-clock-q", detCfg.q ?? treeCfg.q ?? 7, 2, 15) : null;
         if (inpQ) {
           inpQ.title = "Bộ chia PLL Q cho USB OTG FS / SDIO / RNG (cần 48 MHz cho USB)";
         }
-        const inpAhb = mkNum("cfg-clock-ahb", detCfg.ahb ?? 1, 1, 512);
-        const inpApb1 = mkNum("cfg-clock-apb1", detCfg.apb1 ?? 4, 1, 16);
-        const inpApb2 = mkNum("cfg-clock-apb2", detCfg.apb2 ?? 2, 1, 16);
+        const inpAhb = mkNum("cfg-clock-ahb", detCfg.ahb ?? treeCfg.ahb ?? defAhb, 1, 512);
+        const inpApb1 = mkNum("cfg-clock-apb1", detCfg.apb1 ?? treeCfg.apb1 ?? defApb1, 1, 16);
+        const inpApb2 = isSingleApb ? null : mkNum("cfg-clock-apb2", detCfg.apb2 ?? treeCfg.apb2 ?? defApb2, 1, 16);
 
         detGrid.append(
           mkField("PLL M", inpM),
           mkField("PLL N", inpN),
-          mkField("PLL P", inpP)
+          mkField(isPllr ? "PLL R (PLLR)" : "PLL P", inpP)
         );
         if (inpQ) {
           detGrid.append(mkField("PLL Q", inpQ));
         }
         detGrid.append(
           mkField("Chia AHB", inpAhb),
-          mkField("Chia APB1", inpApb1),
-          mkField("Chia APB2", inpApb2)
+          mkField(isSingleApb ? "Chia APB" : "Chia APB1", inpApb1)
         );
+        if (inpApb2) {
+          detGrid.append(mkField("Chia APB2", inpApb2));
+        }
         formCard.appendChild(detGrid);
+
+        let inpBoost = null;
+        if (isG4) {
+          inpBoost = document.createElement("input");
+          inpBoost.id = "cfg-clock-boost";
+          inpBoost.type = "checkbox";
+          inpBoost.checked = Boolean(detCfg.boost ?? treeCfg.boost ?? false);
+          inpBoost.title = "HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1_BOOST)";
+          const boostWrap = document.createElement("label");
+          boostWrap.className = "config-field config-field-check";
+          const boostSpan = document.createElement("span");
+          boostSpan.textContent = "Boost mode (Range 1 Boost — cần khi > 150 MHz)";
+          boostWrap.append(inpBoost, boostSpan);
+          formCard.appendChild(boostWrap);
+        }
+
+        const applyPll = async () => {
+          const nextClk = {
+            source: selSrc.value,
+            pll_src: selPllSrc.value,
+            m: Number(inpM.value) || defM,
+            n: Number(inpN.value) || defN,
+            p: Number(inpP.value) || defP,
+            ...(inpQ ? { q: Number(inpQ.value) || 7 } : {}),
+            ahb: Number(inpAhb.value) || defAhb,
+            apb1: Number(inpApb1.value) || defApb1,
+            ...(inpApb2 ? { apb2: Number(inpApb2.value) || defApb2 } : { apb2: 1 }),
+            ...(inpBoost ? { boost: Boolean(inpBoost.checked) } : {}),
+          };
+          await this.fetchClockTree(prof.id, nextClk);
+          this.render();
+          this.ensurePinoutAndMutate(nid, "Cập nhật PLL/Clock", (pinout) => {
+            pinout.clock = nextClk;
+          });
+        };
+
+        if (inpBoost) {
+          inpBoost.addEventListener("change", () => {
+            applyPll();
+          });
+        }
 
         const btnApplyPll = document.createElement("button");
         btnApplyPll.id = "btn-cfg-clock-apply-pll";
         btnApplyPll.type = "button";
         btnApplyPll.className = "btn btn-xs";
         btnApplyPll.textContent = "Áp dụng nguồn / PLL";
-        btnApplyPll.addEventListener("click", async () => {
-          const nextClk = {
-            source: selSrc.value,
-            pll_src: selPllSrc.value,
-            m: Number(inpM.value) || 8,
-            n: Number(inpN.value) || 180,
-            p: Number(inpP.value) || 2,
-            ...(inpQ ? { q: Number(inpQ.value) || 7 } : {}),
-            ahb: Number(inpAhb.value) || 1,
-            apb1: Number(inpApb1.value) || 4,
-            apb2: Number(inpApb2.value) || 2,
-          };
-          await this.fetchClockTree(prof.id, nextClk);
-          this.ensurePinoutAndMutate(nid, "Cập nhật PLL/Clock", (pinout) => {
-            pinout.clock = nextClk;
-          });
-        });
+        btnApplyPll.addEventListener("click", applyPll);
         formCard.appendChild(btnApplyPll);
       }
       layout.appendChild(formCard);
@@ -1699,10 +1746,10 @@
           : [
               ["SYSCLK", tree.sysclk, maxMap.sysclk],
               ["HCLK", tree.hclk, maxMap.hclk],
-              ["PCLK1", tree.pclk1, maxMap.pclk1],
-              ["PCLK2", tree.pclk2, maxMap.pclk2],
-              ["TIMCLK1", tree.timclk1, null],
-              ["TIMCLK2", tree.timclk2, null],
+              [isSingleApb ? "PCLK" : "PCLK1", tree.pclk1, maxMap.pclk1],
+              ...(!isSingleApb ? [["PCLK2", tree.pclk2, maxMap.pclk2]] : []),
+              [isSingleApb ? "TIMCLK" : "TIMCLK1", tree.timclk1, null],
+              ...(!isSingleApb ? [["TIMCLK2", tree.timclk2, null]] : []),
             ];
         if (isF4) {
           const pll48Hz = tree.pll48 ?? tree.pll48clk ?? tree.usbclk ?? tree.qclk ?? null;
@@ -1741,9 +1788,10 @@
 
         for (const err of tree.errors || []) {
           const eBox = document.createElement("div");
-          eBox.className = "config-clock-err";
+          const isWarn = err.level === "warning";
+          eBox.className = `config-clock-err${isWarn ? " is-warn" : ""}`;
           eBox.dataset.clockError = err.code || "clock_over";
-          eBox.textContent = `✕ ${err.message}${err.fix ? ` — ${err.fix}` : ""}`;
+          eBox.textContent = `${isWarn ? "⚠" : "✕"} ${err.message}${err.fix ? ` — ${err.fix}` : ""}`;
           resCard.appendChild(eBox);
         }
       }
@@ -1934,7 +1982,18 @@
           inpArr.dataset.periphField = "arr";
           inpArr.value = String(c.arr ?? 999);
 
-          const isApb2Tim = /^TIM(1|8|9|10|11)$/i.test(item.name);
+          const famLower = String(prof?.family || "").toLowerCase();
+          const isG0Tim =
+            famLower === "stm32g0" ||
+            String(clkInfo?.chip || "").toLowerCase() === "g0" ||
+            (clkInfo && clkInfo.timclk2 === null);
+          const isG4Tim =
+            famLower === "stm32g4" || String(clkInfo?.chip || "").toLowerCase() === "g4";
+          const isApb2Tim = isG0Tim
+            ? false
+            : isG4Tim
+            ? /^TIM(1|8|15|16|17|20)$/i.test(item.name)
+            : /^TIM(1|8|9|10|11)$/i.test(item.name);
           const timClk = Number(isApb2Tim ? clkInfo.timclk2 : clkInfo.timclk1) || Number(clkInfo.sysclk) || 16000000;
           const hzBadge = document.createElement("span");
           hzBadge.className = "config-periph-hz";
@@ -1978,6 +2037,11 @@
             });
           });
           form.appendChild(mkField("Độ phân giải", selBits));
+        } else if (item.kind === "can") {
+          const note = document.createElement("div");
+          note.className = "config-choice-why";
+          note.textContent = "Bitrate và bộ lọc CAN/FDCAN được cấu hình trong code HAL và quan sát tại tab Bus.";
+          form.appendChild(note);
         }
 
         card.append(title, form);
@@ -2063,8 +2127,16 @@
           clkCode?.mode === "range" ||
           (clkCfg && clkCfg.hclk == null && clkCfg.pclk1 == null)
       );
+      const isSingleApbCompare = Boolean(
+        String(prof.family || "").toLowerCase() === "stm32g0" ||
+          String(clkCfg?.chip || clkCode?.chip || "").toLowerCase() === "g0" ||
+          (clkCfg && clkCfg.sysclk != null && clkCfg.pclk2 === null) ||
+          (clkCode && clkCode.sysclk != null && clkCode.pclk2 === null)
+      );
       const clkRows = isSingleClock
         ? [["SYSCLK / CPU", "sysclk"]]
+        : isSingleApbCompare
+        ? [["SYSCLK", "sysclk"], ["HCLK", "hclk"], ["PCLK", "pclk1"]]
         : [["SYSCLK", "sysclk"], ["HCLK", "hclk"], ["PCLK1", "pclk1"], ["PCLK2", "pclk2"]];
       for (const [lbl, k] of clkRows) {
         const tr = document.createElement("tr");

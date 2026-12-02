@@ -53,6 +53,8 @@
     if (model === "nucleo64") {
       if (fam === "stm32l4") return "STM32L4 C/HAL · NUCLEO-64 tiết kiệm pin";
       if (fam === "stm32f4") return "STM32F4 C/HAL · NUCLEO-64";
+      if (fam === "stm32g0") return "STM32G0 C/HAL · NUCLEO-64 (Cortex-M0+, 64 MHz)";
+      if (fam === "stm32g4") return "STM32G4 C/HAL · NUCLEO-64 (170 MHz, FDCAN)";
       return "STM32 C/HAL · NUCLEO-64";
     }
     if (model === "arduino_uno") {
@@ -83,6 +85,8 @@
     if (fam === "stm32f4") return "STM32F4";
     if (fam === "stm32l4") return "STM32L4";
     if (fam === "stm32f1") return "STM32F1";
+    if (fam === "stm32g0") return "STM32G0";
+    if (fam === "stm32g4") return "STM32G4";
     if (fam === "esp32") return "ESP32";
     if (fam === "rp2") return "Raspberry Pi Pico";
     if (fam.startsWith("stm32")) return fam.toUpperCase();
@@ -232,7 +236,72 @@
         return;
       }
 
-      const sigPins = (part.pins || []).filter((p) => !p.power && !p.probe && !p.ext_pin && !p.optional);
+      if (part.type === "can_xcvr" || part.key === "can") {
+        const cans = profile.cans && typeof profile.cans === "object" ? profile.cans : {};
+        const curTxd = this.store.getInstancePinValue(inst, "txd");
+        const curRxd = this.store.getInstancePinValue(inst, "rxd");
+        const used = new Set();
+        for (const c of this.store.connections || []) {
+          if (c?.pin && c.instId !== inst.id) used.add(normPin(c.pin));
+        }
+        for (const other of this.store.scene.instances || []) {
+          if (other.id !== inst.id && other.slot === null && other.draft) {
+            for (const p of Object.values(other.draft)) {
+              if (p) used.add(normPin(p));
+            }
+          }
+        }
+        const usedControllers = new Set();
+        for (const other of this.store.scene.instances || []) {
+          if (other.id === inst.id || (other.type !== "can_xcvr" && this.store.getPartDef(other.type)?.key !== "can")) continue;
+          const oTx = normPin(this.store.getInstancePinValue(other, "txd"));
+          const oRx = normPin(this.store.getInstancePinValue(other, "rxd"));
+          for (const [bName, cfg] of Object.entries(cans)) {
+            const txList = (Array.isArray(cfg?.tx) ? cfg.tx : []).map(normPin);
+            const rxList = (Array.isArray(cfg?.rx) ? cfg.rx : []).map(normPin);
+            if ((oTx && txList.includes(oTx)) || (oRx && rxList.includes(oRx))) {
+              usedControllers.add(bName);
+            }
+          }
+        }
+        const pickPair = (skipUsedCtrl) => {
+          for (const [bName, cfg] of Object.entries(cans)) {
+            if (skipUsedCtrl && usedControllers.has(bName)) continue;
+            const txList = (Array.isArray(cfg?.tx) ? cfg.tx : []).map(normPin).filter(Boolean);
+            const rxList = (Array.isArray(cfg?.rx) ? cfg.rx : []).map(normPin).filter(Boolean);
+            if (!txList.length || !rxList.length) continue;
+            // Prefer index-aligned pair first (e.g. tx[0]/rx[0] = PA12/PA11)
+            const pairLen = Math.min(txList.length, rxList.length);
+            for (let i = 0; i < pairLen; i++) {
+              const t = curTxd || txList[i];
+              const r = curRxd || rxList[i];
+              if (t && r && t !== r && (!used.has(t) || t === curTxd) && (!used.has(r) || r === curRxd)) {
+                return { txd: t, rxd: r };
+              }
+            }
+            for (const tx of txList) {
+              const t = curTxd || tx;
+              if (used.has(t) && t !== curTxd) continue;
+              for (const rx of rxList) {
+                const r = curRxd || rx;
+                if (r !== t && (!used.has(r) || r === curRxd)) {
+                  return { txd: t, rxd: r };
+                }
+              }
+            }
+          }
+          return null;
+        };
+        const chosen = pickPair(true) || pickPair(false);
+        if (chosen) {
+          this.store.setInstancePinsBatch(inst.id, chosen);
+          return;
+        }
+      }
+
+      const sigPins = (part.pins || []).filter(
+        (p) => !p.power && !p.probe && !p.ext_pin && !p.optional && !p.link && !this.store.isExternalBusPin?.(p)
+      );
       const picked = {};
       const taken = new Set();
       for (const sp of sigPins) {
@@ -334,6 +403,8 @@
         if (model === "nucleo64") {
           if (fam === "stm32l4") return { bg: "#0f766e", txt: "L4" };
           if (fam === "stm32f4") return { bg: "#0d9488", txt: "F4" };
+          if (fam === "stm32g0") return { bg: "#0284c7", txt: "G0" };
+          if (fam === "stm32g4") return { bg: "#0369a1", txt: "G4" };
           return { bg: "#0d9488", txt: "STM" };
         }
         if (model === "arduino_uno") return { bg: pcbColor || "#006699", txt: "UNO" };
@@ -568,17 +639,20 @@
           if (f === "stm32f4") return 0;
           if (f === "stm32l4") return 1;
           if (f === "stm32f1") return 2;
-          return 3;
+          if (f === "stm32g0") return 3;
+          if (f === "stm32g4") return 4;
+          return 5;
         };
         const sortedStm32 = [...stm32Boards].sort((a, b) => stmFamilyRank(a.family) - stmFamilyRank(b.family));
         for (const b of sortedStm32) {
           const isPop = popularBoardIds.has(b.id);
           const desc = boardShortDescVi(b);
           const famSub = boardFamilySubLabel(b);
+          const famLow = String(b.family || "").toLowerCase();
           const model = String(b.layout?.model || "");
           const idName = `${b.id || ""} ${b.name || ""} ${model}`.toLowerCase();
           const extraKeys = [];
-          if (model === "nucleo64" || idName.includes("nucleo")) extraKeys.push("nucleo");
+          if (model === "nucleo64" || idName.includes("nucleo")) extraKeys.push("nucleo", "nucleo64");
           if (model === "stm32f4_discovery" || idName.includes("disc")) extraKeys.push("discovery", "disc1", "f407");
           if (idName.includes("f401")) extraKeys.push("f401");
           if (idName.includes("f407")) extraKeys.push("f407", "discovery", "disc1");
@@ -586,6 +660,16 @@
           if (idName.includes("f446")) extraKeys.push("f446");
           if (idName.includes("l476")) extraKeys.push("l476");
           if (idName.includes("f103") || idName.includes("bluepill")) extraKeys.push("f103", "bluepill");
+          if (famLow === "stm32g0" || idName.includes("g071")) extraKeys.push("g0", "g071", "stm32g0");
+          if (famLow === "stm32g4") extraKeys.push("g4", "stm32g4", "fdcan");
+          if (idName.includes("g431")) extraKeys.push("g431", "stm32g431");
+          if (idName.includes("g474")) extraKeys.push("g474", "stm32g474");
+          if (b.uarts && typeof b.uarts === "object" && Object.keys(b.uarts).some((k) => /^lpuart/i.test(k))) {
+            extraKeys.push("lpuart");
+          }
+          if (b.cans && typeof b.cans === "object" && Object.keys(b.cans).some((k) => /^fdcan/i.test(k))) {
+            extraKeys.push("fdcan", "can");
+          }
           if (
             (activeTab !== "popular" || isPop) &&
             matchesQuery(b.id, b.name, b.family, famSub, model, "stm32", "hal", "vi dieu khien", "board", "mcu", desc, extraKeys)
@@ -1226,12 +1310,16 @@
       if (extGroups.length > 0) {
         mcuParent.label = "Chân MCU";
       }
+      const instProf = (instNode && this.store.getNodeProfile?.(instNode)) || this.store.profile;
+      const isCanPart = part?.type === "can_xcvr" || part?.key === "can";
       for (const p of candidates) {
         const opt = document.createElement("option");
         opt.value = p.name;
+        const canTags = isCanPart && this.store.getCanPinLabels ? this.store.getCanPinLabels(instProf, p.name, pinDef.role) : [];
+        const canTag = canTags.length > 0 ? ` (${canTags.join(", ")})` : "";
         const capsTag = pinDef.need === "adc" ? " [ADC]" : pinDef.need === "pwm" && Array.isArray(p.caps) && p.caps.includes("pwm") ? " [PWM]" : "";
         const onboardTag = p.onboard ? ` · trên board có ${p.onboard}` : "";
-        opt.textContent = `${p.label || p.name}${capsTag}${onboardTag}`;
+        opt.textContent = `${p.label || p.name}${canTag}${capsTag}${onboardTag}`;
         if (p.onboard) opt.dataset.onboard = p.onboard;
         if (p.name === cur) {
           opt.selected = true;
@@ -1827,7 +1915,9 @@
         const body = document.createElement("div");
         body.className = "wiring-chips";
 
-        const sigPins = (part.pins || []).filter((p) => !p.power && !p.probe && !p.ext_pin);
+        const sigPins = (part.pins || []).filter(
+          (p) => !p.power && !p.probe && !p.ext_pin && !p.link && !this.store.isExternalBusPin?.(p)
+        );
         if (part.shape === "i2c" && profile.i2c_buses && Object.keys(profile.i2c_buses).length > 0) {
           // STM32 I2C: bus selector (selecting bus sets shared SDA/SCL for all I2C parts)
           const i2cPins = this.store.getI2cPinsFromWiring();

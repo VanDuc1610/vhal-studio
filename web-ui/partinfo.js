@@ -252,11 +252,11 @@
     },
     can_xcvr: {
       summary: "Module transceiver CAN (SN65HVD230 3,3 V hoặc TJA1050 5 V) chuyển đổi mức logic TXD/RXD của vi điều khiển sang bus vi sai CANH/CANL.",
-      pins: "TXD → CAN TX của MCU • RXD → CAN RX của MCU • VCC • GND • CANH (vàng) ↔ CANH board khác • CANL (xanh lá) ↔ CANL board khác",
-      principle: "Mọi board trên cùng bus CAN nối chung CANH↔CANH, CANL↔CANL và GND chung. Các board phải đặt cùng bitrate (VD 500 kbit/s); khung gửi đi đến mọi node và được lọc bởi bộ lọc phần cứng (STM32 bxCAN / ESP32 TWAI).",
-      stm32: '// STM32 bxCAN (F446 CAN1: PA12 TX / PA11 RX, 500 kbit/s)\nCAN_TxHeaderTypeDef hdr = { .StdId = 0x100, .IDE = CAN_ID_STD, .RTR = CAN_RTR_DATA, .DLC = 2 };\nuint8_t data[2] = { 0x01, 0x19 };\nuint32_t mbx;\nHAL_CAN_AddTxMessage(&hcan1, &hdr, data, &mbx);',
+      pins: "TXD → CAN/FDCAN TX của MCU • RXD → CAN/FDCAN RX của MCU • VCC • GND • CANH (vàng) ↔ CANH board khác • CANL (xanh lá) ↔ CANL board khác",
+      principle: "Mọi board trên cùng bus CAN nối chung CANH↔CANH, CANL↔CANL và GND chung. Các board phải đặt cùng bitrate (VD 500 kbit/s); khung gửi đi đến mọi node và được lọc bởi bộ lọc phần cứng (STM32 bxCAN / STM32G4 FDCAN / ESP32 TWAI). STM32G4 hỗ trợ FDCAN1–3 (chỉ khung classic DLC ≤ 8; khung FD > 8 byte hoặc BRS cảnh báo fdcan_fd_unsupported).",
+      stm32: '// STM32 bxCAN (F446/L476 CAN1: PA12 TX / PA11 RX, 500 kbit/s)\nCAN_TxHeaderTypeDef hdr = { .StdId = 0x100, .IDE = CAN_ID_STD, .RTR = CAN_RTR_DATA, .DLC = 2 };\nuint8_t data[2] = { 0x01, 0x19 };\nuint32_t mbx;\nHAL_CAN_AddTxMessage(&hcan1, &hdr, data, &mbx);\n\n// STM32G4 FDCAN (G431 FDCAN1, G474 FDCAN1..3: PA12 TX / PA11 RX)\nFDCAN_TxHeaderTypeDef fhdr = { .Identifier = 0x123, .IdType = FDCAN_STANDARD_ID, .TxFrameType = FDCAN_DATA_FRAME, .DataLength = FDCAN_DLC_BYTES_8, .FDFormat = FDCAN_CLASSIC_CAN, .BitRateSwitch = FDCAN_BRS_OFF };\nHAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &fhdr, data);',
       arduino: '#include <CAN.h>\n// ESP32 TWAI: TX GPIO5, RX GPIO4\nCAN.setPins(4, 5);\nCAN.begin(500E3);\nCAN.beginPacket(0x700); CAN.write(1); CAN.endPacket();',
-      notes: "Nối TXD/RXD vào chân CAN của board trước (F411 không có bộ CAN). Sau đó click CANH/CANL trên transceiver board A rồi click CANH/CANL trên transceiver board B. Dùng SN65HVD230 (3,3 V) cho ESP32; TJA1050 xuất 5 V sẽ sinh cảnh báo trên chân 3,3 V.",
+      notes: "Nối TXD/RXD vào chân CAN/FDCAN của board trước (F411 và G071 không có bộ CAN; G431 có FDCAN1, G474 có FDCAN1–3, tối đa 2 transceiver mỗi node). Sau đó click CANH/CANL trên transceiver board A rồi click CANH/CANL trên transceiver board B. Dùng SN65HVD230 (3,3 V) cho STM32/ESP32; TJA1050 xuất 5 V sẽ sinh cảnh báo trên chân 3,3 V.",
     },
     /* ---------------- Phase P1 (§31.7): 5 GPIO/ADC Parts ---------------- */
     limit_switch: {

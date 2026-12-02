@@ -2292,7 +2292,8 @@ class Scene3DWorkbench {
         !isWs2812Part &&
         (kind === "led" ||
           (!kind &&
-            (nameUpper === "LD2" ||
+            ((/^LD\d+$/.test(nameUpper) && Boolean(bp.pin)) ||
+              nameUpper === "LD2" ||
               nameUpper === "LED" ||
               nameUpper.startsWith("LED_") ||
               nameUpper.startsWith("LED ") ||
@@ -2398,6 +2399,37 @@ class Scene3DWorkbench {
           color: new THREE.Color(capHex),
           roughness: 0.4,
         });
+        const resolveBtnActiveLow = () => {
+          if (bp.active_low !== undefined) return Boolean(bp.active_low);
+          const pinUp = String(bp.pin || "").trim().toUpperCase();
+          const defBtns = Array.isArray(profile?.wiring?.buttons) ? profile.wiring.buttons : [];
+          let matchIdx = -1;
+          for (let i = 0; i < defBtns.length; i++) {
+            const it = defBtns[i];
+            const p = typeof it === "object" && it !== null ? it.pin : it;
+            if (String(p || "").trim().toUpperCase() === pinUp) {
+              matchIdx = i;
+              if (typeof it === "object" && it !== null && it.active_low !== undefined) {
+                return Boolean(it.active_low);
+              }
+              break;
+            }
+          }
+          if (matchIdx >= 0 && profile?.buttons?.[matchIdx]?.default_active_low !== undefined) {
+            return Boolean(profile.buttons[matchIdx].default_active_low);
+          }
+          const metaMatch = Array.isArray(profile?.buttons)
+            ? profile.buttons.find((b) => String(b?.label || "").toUpperCase().startsWith(pinUp))
+            : null;
+          if (metaMatch && metaMatch.default_active_low !== undefined) {
+            return Boolean(metaMatch.default_active_low);
+          }
+          if (profile?.buttons?.[0]?.default_active_low !== undefined) {
+            return Boolean(profile.buttons[0].default_active_low);
+          }
+          return undefined;
+        };
+        const btnActiveLow = resolveBtnActiveLow();
         const cap = new THREE.Mesh(new THREE.CylinderGeometry(pw * 0.34, pw * 0.36, 2.2, 16), capMat);
         cap.position.set(lx, T + 3.1, lz);
         cap.userData = {
@@ -2405,7 +2437,7 @@ class Scene3DWorkbench {
           kind: "button",
           pin: bp.pin,
           name: bp.label || bp.name,
-          activeLow: bp.active_low !== undefined ? Boolean(bp.active_low) : undefined,
+          activeLow: btnActiveLow,
           nodeId,
         };
         targetGroup.add(base, cap);
@@ -2414,7 +2446,7 @@ class Scene3DWorkbench {
           name: bp.name,
           pin: bp.pin,
           color: capHex,
-          activeLow: bp.active_low !== undefined ? Boolean(bp.active_low) : undefined,
+          activeLow: btnActiveLow,
           mesh: cap,
           mat: capMat,
           kind: "button",
@@ -3768,6 +3800,14 @@ class Scene3DWorkbench {
             valid = Boolean(entry.powerRail);
           } else if (part.shape === "i2c" && pinDef.bus && entryProf?.i2c_buses && Object.keys(entryProf.i2c_buses).length > 0) {
             valid = Boolean(this.store.findI2cBusForPinRole(role, entry.pinName, entryProf));
+          } else if (
+            (part.type === "can_xcvr" || part.key === "can") &&
+            (role === "txd" || role === "rxd") &&
+            entryProf?.cans &&
+            Object.keys(entryProf.cans).length > 0 &&
+            String(entryProf.family || "").toLowerCase() !== "esp32"
+          ) {
+            valid = (this.store.getCanPinLabels?.(entryProf, entry.pinName, role) || []).length > 0;
           } else if (entry.connectable) {
             valid = pinMatchesNeed(entry.pinInfo, pinDef.need);
           }
@@ -7951,7 +7991,8 @@ class Scene3DWorkbench {
       const isLed =
         kind === "led" ||
         (!kind &&
-          (nameUpper === "LD2" ||
+          ((/^LD\d+$/.test(nameUpper) && Boolean(bp.pin)) ||
+            nameUpper === "LD2" ||
             nameUpper === "LED" ||
             nameUpper.startsWith("LED_") ||
             nameUpper.startsWith("LED ") ||

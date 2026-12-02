@@ -646,6 +646,11 @@ int main(void)
       stm32f4: "Gợi ý: Dán được main.c từ CubeMX (HAL)",
       stm32f407g_disc1: "Gợi ý: STM32F4DISCOVERY (4 LED PD12–PD15, nút USER PA0 kích mức cao, USART2 PA2/PA3)",
       stm32l4: "Gợi ý: Dán được main.c hoặc mở thư mục CubeMX (STM32L4 HAL)",
+      stm32g0: "Gợi ý: STM32G0 C/HAL (Cortex-M0+, HSI16 16 MHz, tối đa 64 MHz)",
+      stm32g4: "Gợi ý: STM32G4 C/HAL (Cortex-M4F, HSI16 16 MHz, tối đa 170 MHz, LPUART1, FDCAN)",
+      nucleo_g071rb: "Gợi ý: NUCLEO-G071RB (STM32G071RB Cortex-M0+, 64 MHz, LD4 = PA5, B1 = PC13 kích mức thấp, USART2 PA2/PA3, không có CAN)",
+      nucleo_g431rb: "Gợi ý: NUCLEO-G431RB (STM32G431RB Cortex-M4F, 170 MHz, LD2 = PA5, B1 = PC13 kích mức cao, LPUART1 PA2/PA3, FDCAN1)",
+      nucleo_g474re: "Gợi ý: NUCLEO-G474RE (STM32G474RE Cortex-M4F, 170 MHz, LD2 = PA5, B1 = PC13 kích mức cao, LPUART1 PA2/PA3, FDCAN1–3)",
       "esp32:arduino": "Gợi ý: Khai báo hàm trước khi dùng",
       "esp32:idf": "Gợi ý: Viết void app_main(void)",
       "esp32s3:arduino": "Gợi ý: ESP32-S3 (LED RGB WS2812 GPIO48 / RGB_BUILTIN, BOOT GPIO0, khai báo hàm trước khi dùng)",
@@ -750,6 +755,8 @@ int main(void)
       { key: "stm32f4", label: "STM32F4" },
       { key: "stm32l4", label: "STM32L4" },
       { key: "stm32f1", label: "STM32F1" },
+      { key: "stm32g0", label: "STM32G0" },
+      { key: "stm32g4", label: "STM32G4" },
       { key: "esp32", label: "ESP32" },
       { key: "rp2", label: "Raspberry Pi Pico" },
       { key: "other", label: "Khác" },
@@ -757,7 +764,7 @@ int main(void)
 
     function getBoardFamilyGroupKey(board) {
       const fam = String(board?.family || "").toLowerCase();
-      if (fam === "avr" || fam === "stm32f4" || fam === "stm32l4" || fam === "stm32f1" || fam === "esp32" || fam === "rp2") return fam;
+      if (fam && BOARD_FAMILY_GROUPS.some((g) => g.key === fam && g.key !== "other")) return fam;
       return "other";
     }
 
@@ -798,6 +805,23 @@ int main(void)
         mcu: "STM32F103C8T6 (LQFP48)",
         clockNote: "mặc định HSI 8 MHz, HSE 8 MHz",
         notes: "Không có FPU phần cứng; không có DAC.",
+      },
+      nucleo_g071rb: {
+        mcu: "STM32G071RBT6 (LQFP64, Cortex-M0+)",
+        clockNote: "mặc định HSI16 16 MHz",
+        notes: "LD4 = PA5, B1 = PC13 (kích mức thấp), USART2 PA2/PA3 (ST-LINK VCP). Không có bộ CAN.",
+      },
+      nucleo_g431rb: {
+        mcu: "STM32G431RBT6 (LQFP64, Cortex-M4F)",
+        ramDetail: "32 KB SRAM (16 + 6 + 10 KB CCM)",
+        clockNote: "mặc định HSI16 16 MHz, HSE 24 MHz",
+        notes: "LD2 = PA5, B1 = PC13 (kích mức cao), LPUART1 PA2/PA3 (ST-LINK VCP), FDCAN1. > 150 MHz cần Boost mode.",
+      },
+      nucleo_g474re: {
+        mcu: "STM32G474RET6 (LQFP64, Cortex-M4F)",
+        ramDetail: "128 KB SRAM (80 + 16 + 32 KB CCM)",
+        clockNote: "mặc định HSI16 16 MHz, HSE 24 MHz",
+        notes: "LD2 = PA5, B1 = PC13 (kích mức cao), LPUART1 PA2/PA3 (ST-LINK VCP), FDCAN1–3. > 150 MHz cần Boost mode.",
       },
       esp32: {
         mcu: "ESP32-WROOM-32 (Xtensa LX6 2 nhân)",
@@ -3209,6 +3233,12 @@ int main(void)
       }
       if (fam === "stm32f1" || (!fam && /f103|bluepill/i.test(String(boardId || "")))) {
         return `#include "stm32f1xx_hal.h"\n\nint main(void)\n{\n    HAL_Init();\n    while (1) {\n        HAL_Delay(100);\n    }\n}\n`;
+      }
+      if (fam === "stm32g0" || (!fam && /g0\d\d/i.test(String(boardId || "")))) {
+        return `#include "stm32g0xx_hal.h"\n\nvoid SystemClock_Config(void);\nvoid Error_Handler(void);\n\nint main(void)\n{\n    HAL_Init();\n    SystemClock_Config();\n    while (1) {\n        HAL_Delay(100);\n    }\n}\n\nvoid SystemClock_Config(void)\n{\n    RCC_OscInitTypeDef RCC_OscInitStruct = {0};\n    RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};\n    HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1);\n    RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;\n    RCC_OscInitStruct.HSIState = RCC_HSI_ON;\n    RCC_OscInitStruct.HSIDiv = RCC_HSI_DIV1;\n    RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;\n    RCC_OscInitStruct.PLL.PLLState = RCC_PLL_NONE;\n    if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) Error_Handler();\n    RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1;\n    RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;\n    RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;\n    RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;\n    if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_0) != HAL_OK) Error_Handler();\n}\n\nvoid Error_Handler(void)\n{\n    __disable_irq();\n    while (1) {}\n}\n`;
+      }
+      if (fam === "stm32g4" || (!fam && /g4\d\d/i.test(String(boardId || "")))) {
+        return `#include "stm32g4xx_hal.h"\n\nvoid SystemClock_Config(void);\nvoid Error_Handler(void);\n\nint main(void)\n{\n    HAL_Init();\n    SystemClock_Config();\n    while (1) {\n        HAL_Delay(100);\n    }\n}\n\nvoid SystemClock_Config(void)\n{\n    RCC_OscInitTypeDef RCC_OscInitStruct = {0};\n    RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};\n    HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1);\n    RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;\n    RCC_OscInitStruct.HSIState = RCC_HSI_ON;\n    RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;\n    RCC_OscInitStruct.PLL.PLLState = RCC_PLL_NONE;\n    if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) Error_Handler();\n    RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;\n    RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;\n    RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;\n    RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;\n    RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;\n    if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_0) != HAL_OK) Error_Handler();\n}\n\nvoid Error_Handler(void)\n{\n    __disable_irq();\n    while (1) {}\n}\n`;
       }
       if (fam === "esp32" || (!fam && String(boardId || "").startsWith("esp32"))) {
         return `#include <stdio.h>\n#include "freertos/FreeRTOS.h"\n#include "freertos/task.h"\n\nvoid app_main(void)\n{\n    while (1) {\n        vTaskDelay(pdMS_TO_TICKS(100));\n    }\n}\n`;
@@ -10536,7 +10566,9 @@ int main(void)
           const nodeTag = selInst.node ? `Node ${selInst.node}` : "Chưa gắn board";
           inspectorSubEl.textContent = `${nodeTag} • ${selInst.slot || "Chưa nối đủ chân"}`;
         }
-        const signalPins = (part?.pins || []).filter((p) => !p.power && !p.probe && !p.ext_pin);
+        const signalPins = (part?.pins || []).filter(
+          (p) => !p.power && !p.probe && !p.ext_pin && !p.link && !store.isExternalBusPin?.(p)
+        );
         if (signalPins.length > 0) {
           const pinHdr = document.createElement("div");
           pinHdr.className = "inspector-section-title";
@@ -10587,9 +10619,12 @@ int main(void)
 
             if (prof) {
               const eligible = wiringEditor?._pinsForNeed ? wiringEditor._pinsForNeed(pinDef.need) : prof.pins || [];
+              const isCanPart = part?.type === "can_xcvr" || part?.key === "can";
               const formatPinOptText = (p) => {
                 const base = p.label || p.name;
-                return p.onboard ? `${base} (trên board có ${p.onboard})` : base;
+                const canTags = isCanPart && store.getCanPinLabels ? store.getCanPinLabels(prof, p.name, pinDef.role) : [];
+                const canStr = canTags.length > 0 ? ` (${canTags.join(", ")})` : "";
+                return p.onboard ? `${base}${canStr} (trên board có ${p.onboard})` : `${base}${canStr}`;
               };
               if (extGroups.length > 0) {
                 const mcuGroup = document.createElement("optgroup");
@@ -11788,7 +11823,16 @@ int main(void)
             extraKeys.push("rp2040", "cortex-m0+", "133mhz", "125mhz");
           }
         } else if (String(b.family || "").startsWith("stm32")) {
+          const famLow = String(b.family || "").toLowerCase();
           extraKeys.push("stm32", "hal");
+          if (famLow === "stm32g0") extraKeys.push("g0", "stm32g0", "cortex-m0+", "64mhz", "mb1360");
+          if (famLow === "stm32g4") extraKeys.push("g4", "stm32g4", "cortex-m4", "170mhz", "mb1367", "fdcan");
+        }
+        if (b.uarts && typeof b.uarts === "object" && Object.keys(b.uarts).some((k) => /^lpuart/i.test(k))) {
+          extraKeys.push("lpuart");
+        }
+        if (b.cans && typeof b.cans === "object" && Object.keys(b.cans).some((k) => /^fdcan/i.test(k))) {
+          extraKeys.push("fdcan", "can");
         }
         if (model === "nucleo64" || idName.includes("nucleo")) extraKeys.push("nucleo", "nucleo64");
         if (model === "stm32f4_discovery" || idName.includes("disc")) extraKeys.push("discovery", "disc1", "f407");
@@ -11798,6 +11842,9 @@ int main(void)
         if (idName.includes("f446")) extraKeys.push("f446", "stm32f446");
         if (idName.includes("l476")) extraKeys.push("l476", "stm32l476");
         if (idName.includes("f103") || idName.includes("bluepill")) extraKeys.push("f103", "bluepill");
+        if (idName.includes("g071")) extraKeys.push("g0", "g071", "stm32g0", "stm32g071");
+        if (idName.includes("g431")) extraKeys.push("g4", "g431", "stm32g4", "stm32g431");
+        if (idName.includes("g474")) extraKeys.push("g4", "g474", "stm32g4", "stm32g474");
         entries.push({
           kind: "board",
           badge: famLabel,
