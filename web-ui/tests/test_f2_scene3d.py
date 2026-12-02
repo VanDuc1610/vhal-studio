@@ -245,6 +245,8 @@ async def run_swiftshader_suite(page):
             for (const h of lay?.headers || []) {
                 for (const pn of h.pins || []) if (pn) inHdr.add(pn);
             }
+            // M4 (39.2): chân chỉ có trên board (GP25 = LED Pico) nằm ở layout.parts[].pin, không ra header
+            for (const part of lay?.parts || []) if (part && part.pin) inHdr.add(part.pin);
             const miss = b.pins.map(p => p.name).filter(n => !inHdr.has(n));
             if (miss.length > 0) missingBoardPins[b.id] = miss;
         }

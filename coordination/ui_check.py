@@ -141,12 +141,14 @@ async def main(page):
     await page.js("""window.pickBoard = id => { window.confirm = () => true; const s=$('board-select');
        s.value=id; s.dispatchEvent(new Event('change')); }; 'ok'""")
     opts = await page.js("[...$('board-select').options].map(o=>o.value)")
-    report("B: board selector lists 16 boards (E4: + nucleo_l476rg, F5: + bluepill_f103, M1: + nucleo_f401re, "
-           "stm32f407g_disc1, M2: + esp32s3/esp32c3 × arduino/idf, M3: + uno_r3, nano_v3, mega2560_r3)",
+    report("B: board selector lists 20 boards (E4: + nucleo_l476rg, F5: + bluepill_f103, M1: + nucleo_f401re, "
+           "stm32f407g_disc1, M2: + esp32s3/esp32c3 × arduino/idf, M3: + uno_r3, nano_v3, mega2560_r3, "
+           "M4: + pico_sdk, pico_arduino, pico2_sdk, pico2_arduino)",
            sorted(opts) == sorted(["generic", "nucleo_f446re", "nucleo_f411re", "nucleo_f401re", "stm32f407g_disc1",
                                    "nucleo_l476rg", "bluepill_f103", "esp32_arduino", "esp32_idf",
                                    "esp32s3_arduino", "esp32s3_idf", "esp32c3_arduino", "esp32c3_idf",
-                                   "uno_r3", "nano_v3", "mega2560_r3"]), str(opts))
+                                   "uno_r3", "nano_v3", "mega2560_r3",
+                                   "pico_sdk", "pico_arduino", "pico2_sdk", "pico2_arduino"]), str(opts))
     await page.js("pickBoard('nucleo_f446re')"); await asyncio.sleep(0.3)
     st = await page.js("""({title:$('pcb-board-title').textContent, led0:document.querySelectorAll('.led-pin-label')[0].textContent,
        labs:[...$('example-select').options].map(o=>o.textContent), lang:$('editor-lang-badge').textContent,

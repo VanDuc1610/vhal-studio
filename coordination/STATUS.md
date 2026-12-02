@@ -143,9 +143,28 @@
     - Còn: U1b-6a (tour, chập chờn đã biết) và F4 fps SwiftShader (đã biết) — như lúc đóng M2.
   - **M3 ĐÓNG 2026-12-02.** Tag git `phase-m3`.
 - **M4 mở 2026-12-02** (Raspberry Pi Pico / Pico 2; PROJECT_SPEC 39 chốt sau `bridge/REVIEW_M4_CONTRACT.md`, `web-ui/REVIEW_M4_CONTRACT.md`). Claude làm runtime trước, rồi brief Codex/Gemini.
-  - **Runtime M4 (Claude) — TẠM DỪNG 02/12 theo yêu cầu chủ dự án**, đã xong: shim Pico SDK `boards/rp2/` (gpio/pwm/adc/uart/i2c/spi tối thiểu/timer/clock/multicore cảnh báo), Arduino `VHAL_RP2` (Serial = USB, Serial1/2 = UART0/1, Wire GP4/5, Wire1 GP26/27, analogWriteFreq/Range), 4 board trong `boards.json`, `project.py` (chân `GPn`, I2C theo cặp chân, serial UART0/UART1/USB, nhận diện CMake/.ino/FQBN/PlatformIO, cảnh báo core1), `config.py` (clock `mode:"range"`, đọc tĩnh + sinh code `pico_sdk`), `emu/api.py` reason M4b, ví dụ 3/id, lab01–03 × 4 id.
-  - Kết quả: `check_boards` Pico 24/24; `check_labs` Pico: đạt trừ (1) starter `pico_sdk.c` lab02/03 lệch `make_starters.py --check` → chạy lại `make_starters.py`; (2) lab03 Arduino 9/11 (chưa xem test nào trượt).
-  - Còn lại: sửa 2 lỗi trên, `t_m4*` trong `check_project`, cập nhật spec 39 (console không có `port`, core1 cảnh báo ở plan.warnings, slice RP2350 = RP2040 với GP0–29), brief Codex/Gemini, hồi quy.
+  - **Runtime M4 (Claude):**
+    - shim Pico SDK `boards/rp2/`;
+    - Arduino `VHAL_RP2` (Serial = USB, Serial1/2 = UART0/1);
+    - 4 board;
+    - nhận diện CMake/.ino/FQBN/PlatformIO, cảnh báo core1;
+    - H2 `mode:"range"` + codegen `pico_sdk`;
+    - ví dụ 3/id, lab01–03 × 4 id;
+    - spec 39.7.
+  - **Kết quả riêng:** runtime `t_m4*` 43/43, lab Pico 76/76, ví dụ 24/24; bridge `test_phase_m4` 90/90 (Codex); UI `test_m4_boards` 5/5 (Gemini, sau `M4_FAILS_GEMINI_R1.md`); nghiệm thu `coordination/m4_accept_final.py` 6/6.
+  - **Hồi quy toàn bộ (02–03/12):**
+    - runtime: check_devices 30, check_project 659, check_labs 273, check_boards 160 — không lỗi;
+    - emulator: build ESP32 lỗi `Access is denied` (EDR chặn tiến trình con của build); chạy lại `check_emu --only p2a` 3/3, `--only m2` 12/12;
+    - pytest bridge 1544 đạt / 18 trượt, toàn test chấm/chạy theo thời gian, lúc máy tải nặng; chạy lại riêng 18/18 đạt;
+    - UI + nghiệm thu: mọi tệp đạt sau khi chạy lại p2a_sensors 7/7, f5 17/17, m2 5/5, m3 6/6.
+  - **Claude sửa ở test UI** (nhỏ, chặn đường, ghi theo AGENTS 1):
+    - `coordination/ui_check.py` danh sách board thêm 4 id Pico → 61/61;
+    - `web-ui/tests/test_f2_scene3d.py` tính chân onboard trong `layout.parts` (GP25 Pico không ra header, đúng 39.2) → 17/17.
+  - Còn lại: F4 fps SwiftShader (23–25 < 30, chập chờn đã biết từ M2/M3).
+  - **M4 ĐÓNG 2026-12-03.** Tag git `phase-m4`.
+- **M5 mở 2026-12-02** (STM32 G0/G4: NUCLEO-G071RB, G431RB, G474RE; PROJECT_SPEC 40 chốt sau `bridge/REVIEW_M5_CONTRACT.md`, `web-ui/REVIEW_M5_CONTRACT.md`).
+  - Chủ dự án đồng ý tải CubeG0/G4 (4 repo ST) vào `C:\vhal-tools\stm32`.
+  - Runtime làm trên nhánh `m5-runtime` (worktree) trong lúc hồi quy M4 chạy, gộp sau khi đóng M4.
     - **P3 runtime (Claude) xong phần chính:**
       - mô hình `vd_ow_*` (DS18B20 mức chân: reset/presence, Search/Match/Skip/Read ROM, Alarm Search, Convert 9–12 bit, scratchpad + CRC, Copy/Recall, Read Power, không pull-up) và `vd_ws2812_*` (giải mã xung, định dạng khung);
       - native: wiring `ow=`/`ws=`, tin `ds18b20` vào, `vhal_ws2812_show` + shim `Adafruit_NeoPixel.h`, cảnh báo `ws2812_bitbang`, `gpio_cfg` không ngập khi `pinMode` đổi liên tục;
