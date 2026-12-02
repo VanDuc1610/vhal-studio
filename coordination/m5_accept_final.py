@@ -149,15 +149,27 @@ async def b5(p):
         set('cfg-clock-p', 2); set('cfg-clock-ahb', 1); set('cfg-clock-apb1', 1); set('cfg-clock-apb2', 1);
         const b = document.getElementById('cfg-clock-boost'); if (b && b.checked) b.click(); return 'ok'; })()""")
     await click_el(p, "#btn-cfg-clock-apply-pll")
+    # Dự án chưa có pinout.json -> UI hỏi tạo tệp; người dùng chọn "Có".
+    if await wait_for(p, "(m => m && !m.hidden)(document.getElementById('pinout-create-modal'))", 3):
+        await click_el(p, "#btn-pinout-create-yes")
+        await wait_for(p, "(m => !m || m.hidden)(document.getElementById('pinout-create-modal'))", 5)
     err = await wait_for(p, "boostErr()", 8)
     hasBoost = await p.js("Boolean(document.getElementById('cfg-clock-boost'))")
+    await p.js("(e => e && e.scrollIntoView({block: 'center'}))(document.getElementById('cfg-clock-boost'))")
+    await asyncio.sleep(0.3)
+    hit = await p.js("""(() => { const e = document.getElementById('cfg-clock-boost'); if (!e) return null;
+        const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const h = document.elementFromPoint(x, y);
+        return {x, y, w: r.width, vh: innerHeight, hit: h ? (h.id || h.tagName + '.' + h.className) : null}; })()""")
+    print("  boost hit:", hit, flush=True)
     await click_el(p, "#cfg-clock-boost")
     await asyncio.sleep(1.0)
+    boxOn = await p.js("Boolean(document.getElementById('cfg-clock-boost')?.checked)")
     if await p.js("boostErr()"):
         await click_el(p, "#btn-cfg-clock-apply-pll")
     clear = await wait_for(p, "!boostErr()", 8)
     report("5. H2 Clock G474: PLL 170 MHz không boost -> clock_boost; bấm ô boost -> hết lỗi",
-           ok and has and err and hasBoost and clear, {"has": has, "err": err, "boostBox": hasBoost, "clear": clear})
+           ok and has and err and hasBoost and clear, {"has": has, "err": err, "boostBox": hasBoost, "boxOn": boxOn, "clear": clear})
     await p.js("ST().closeToolPanel && ST().closeToolPanel()")
 
 
