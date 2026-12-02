@@ -7588,6 +7588,7 @@ int main(void)
       if (btnSamplesMenu) btnSamplesMenu.setAttribute("aria-expanded", "false");
       if (toolsMenuDropdown) toolsMenuDropdown.hidden = true;
       if (btnToolsMenu) btnToolsMenu.setAttribute("aria-expanded", "false");
+      document.querySelector(".studio-topbar")?.classList.remove("has-open-menu");
       if (stageActionsDropdown) stageActionsDropdown.hidden = true;
       if (btnStageActions) {
         btnStageActions.setAttribute("aria-expanded", "false");
@@ -11074,6 +11075,7 @@ int main(void)
         closeAllStudioMenus();
         openMenuDropdown.hidden = !willOpen;
         btnOpenMenu.setAttribute("aria-expanded", String(willOpen));
+        btnOpenMenu.closest(".studio-topbar")?.classList.toggle("has-open-menu", willOpen);
       });
     }
     if (btnSamplesMenu && samplesMenuDropdown) {
@@ -11084,6 +11086,7 @@ int main(void)
         if (willOpen) renderSamplesMenu();
         samplesMenuDropdown.hidden = !willOpen;
         btnSamplesMenu.setAttribute("aria-expanded", String(willOpen));
+        btnSamplesMenu.closest(".studio-topbar")?.classList.toggle("has-open-menu", willOpen);
       });
     }
     if (btnToolsMenu && toolsMenuDropdown) {
@@ -11094,6 +11097,7 @@ int main(void)
         if (willOpen) updateToolsIndicatorsAndStatusBar();
         toolsMenuDropdown.hidden = !willOpen;
         btnToolsMenu.setAttribute("aria-expanded", String(willOpen));
+        btnToolsMenu.closest(".studio-topbar")?.classList.toggle("has-open-menu", willOpen);
       });
     }
     if (btnStageActions && stageActionsDropdown) {
@@ -12394,7 +12398,7 @@ int main(void)
           if (window.localStorage.getItem(STORAGE_KEY_TOUR_SEEN) === "1") return;
         } catch (_e) {}
       }
-      closeAllStudioMenus();
+      if (force) closeAllStudioMenus();
       tourStepIdx = 0;
       renderTourStep();
     }

@@ -7007,6 +7007,10 @@ body.u1a-layout .studio-topbar {
   z-index: 80;
 }
 
+body.u1a-layout .studio-topbar.has-open-menu {
+  z-index: 95;
+}
+
 body.u1a-layout .studio-topbar-left,
 body.u1a-layout .studio-topbar-center,
 body.u1a-layout .studio-topbar-right {

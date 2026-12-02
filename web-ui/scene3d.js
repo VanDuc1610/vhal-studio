@@ -2335,7 +2335,7 @@ class Scene3DWorkbench {
           offColor,
           on: initOn,
           brightness: initB,
-          activeLow: Boolean(bp.active_low),
+          activeLow: bp.active_low !== undefined ? Boolean(bp.active_low) : undefined,
           mesh: led,
           mat,
           kind: "led",
@@ -6966,8 +6966,14 @@ class Scene3DWorkbench {
     const rawLedPins = Array.isArray(wiring?.leds) ? wiring.leds : [];
     const ledPins = rawLedPins.length > 0 ? rawLedPins : (Array.isArray(prof?.wiring?.leds) ? prof.wiring.leds : []);
     const pin = bp?.pin || null;
-    const idx = pin ? ledPins.indexOf(pin) : -1;
-    const profileActiveLow = Boolean(bp?.activeLow ?? bp?.active_low ?? (idx >= 0 && prof?.leds?.[idx]?.active_low));
+    const pinUp = pin ? String(pin).trim().toUpperCase() : "";
+    const idx = pinUp ? ledPins.findIndex((p) => String(p || "").trim().toUpperCase() === pinUp) : -1;
+    const profLedPins = Array.isArray(prof?.wiring?.leds) ? prof.wiring.leds : [];
+    const profIdx = pinUp ? profLedPins.findIndex((p) => String(p || "").trim().toUpperCase() === pinUp) : -1;
+    const metaIdx = profIdx >= 0 ? profIdx : idx;
+    const profileActiveLow = Boolean(
+      bp?.activeLow ?? bp?.active_low ?? (metaIdx >= 0 && prof?.leds?.[metaIdx]?.active_low)
+    );
     let b = 0;
     if (idx >= 0) {
       if (profileActiveLow) {
