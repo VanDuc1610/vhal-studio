@@ -4,7 +4,7 @@ M5 thêm 3 board STM32 dòng G: `nucleo_g071rb` (`family:"stm32g0"`), `nucleo_g4
 - Hợp đồng **đã chốt** ở **PROJECT_SPEC mục 40**. Đọc 40.1–40.7 và **40.8**: các quyết định trong 40.8 thắng chỗ mâu thuẫn.
 - Góp ý của bạn (`bridge/REVIEW_M5_CONTRACT.md`) được nhận gần hết. Các điểm đã chốt ở 40.8: thứ tự ưu tiên Serial; feature G071 đầy đủ (có EXTI); CAN tối đa 2 slot; nguồn clock nhân FDCAN; khung FD bị từ chối; kênh cảnh báo; `clock.boost`; codegen tự sinh boost.
 - **Runtime đã xong và chạy được** trên runtime thật:
-  - `check_project` `t_m5*`: 42/42.
+  - `check_project` `t_m5*`: xanh.
   - `check_labs`: lab01–03 × 3 board đạt điểm tối đa.
   - Ví dụ: 16/16 native, 15/15 Renode.
 
