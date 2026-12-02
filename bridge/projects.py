@@ -94,8 +94,8 @@ def config_report(files, measured=None, node=None):
 def config_codegen(files, node, style=None):
     if not isinstance(node, str) or not node.strip():
         raise ValueError("Cần node để sinh code cấu hình")
-    if style is not None and style not in ("hal", "arduino", "idf"):
-        raise ValueError("style phải là hal, arduino hoặc idf")
+    if style is not None and style not in ("hal", "arduino", "idf", "pico_sdk"):
+        raise ValueError("style phải là hal, arduino, idf hoặc pico_sdk")
     raw, node = _pin_project(files, node)
     return runtime().config_codegen(raw, node, style=style)
 

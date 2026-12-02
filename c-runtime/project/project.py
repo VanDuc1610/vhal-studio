@@ -2447,8 +2447,9 @@ def _effective_board(kind, detected, why, cfg_board, hint, kept):
     hint_ok = hint if hint in boards() else None
     hint_avr = hint_ok is not None and board_profile(hint_ok)["family"] == "avr"
     if cfg_board:
-        if detected not in (None, AVR_FAMILY, cfg_board) and kind in ("arduino", "platformio") and \
-                ("fqbn" in why or "platformio" in why):
+        if detected not in (None, AVR_FAMILY, RP2_SDK, RP2_ARDUINO, cfg_board) and \
+                ((kind in ("arduino", "platformio") and ("fqbn" in why or "platformio" in why))
+                 or "PICO_BOARD" in why or "PICO_PLATFORM" in why):            # M4: CMake chỉ rõ board
             notes.append({"code": "board_conflict", "message": f"vhal.json chọn {cfg_board} nhưng {why} — dùng vhal.json"})
         return cfg_board, "vhal.json: board", notes
     if detected is None and kind == "arduino" and why.startswith(("sketch.y")) and "nhiều profile" in why:
@@ -2587,14 +2588,13 @@ def plan(board, files, engine="native"):
         wiring = {**wiring, "serial": "USB"}        # M4: pico_enable_stdio_usb(t 1) -> console USB
         warnings.append("CMakeLists.txt bật stdio USB (pico_enable_stdio_usb): Serial Monitor nối console USB")
     if profile["family"] == "rp2":                  # M4 (39.1): core1 không chạy
-        for u in units:
-            if not u.get("user"):
+        for path, txt in kept.items():               # file gốc (.ino chưa đổi tên) để số dòng đúng
+            if _ext(path) not in (".c", ".cpp", ".ino", ".cc", ".cxx"):
                 continue
-            txt = kept.get(u["path"], "")
             m = re.search(r"\bmulticore_launch_core1\s*\(|\bvoid\s+(?:setup1|loop1)\s*\(", txt)
             if m:
                 line = txt.count("\n", 0, m.start()) + 1
-                warnings.append(f"{u['path']}:{line}: core1 KHÔNG chạy trong Mô phỏng nhanh M4 "
+                warnings.append(f"{path}:{line}: core1 KHÔNG chạy trong Mô phỏng nhanh M4 "
                                 "(multicore_launch_core1 / setup1 / loop1 bị bỏ qua) [rp2_core1_unsupported]")
 
     return {
@@ -3888,13 +3888,15 @@ def code_pins(files, node=None):
 def pin_defines(files, node=None, style=None):
     """Dòng #define cho các linh kiện đã nối của node (30.3, chiều ngược của Nối theo code).
 
-    {"style": "arduino|idf|hal", "lines": [...], "snippet": "..."}. HAL: `X_Pin GPIO_PIN_n` + `X_GPIO_Port GPIOx`."""
-    if style is not None and style not in ("arduino", "idf", "hal"):
-        raise ProjectError(f"style '{style}' không hợp lệ (arduino | idf | hal)")
+    {"style": "arduino|idf|hal|pico_sdk", "lines": [...], "snippet": "..."}. HAL: `X_Pin GPIO_PIN_n` + `X_GPIO_Port GPIOx`.
+    M4: pico_sdk / arduino trên Pico -> `X_PIN n` (số GP)."""
+    if style is not None and style not in ("arduino", "idf", "hal", "pico_sdk"):
+        raise ProjectError(f"style '{style}' không hợp lệ (arduino | idf | hal | pico_sdk)")
     profile, info, nfiles, insts = _cp_node(files, node)
     if style is None:
         style = ("hal" if str(profile.get("family", "")).startswith("stm32")
-                 else "idf" if info["board"].endswith("_idf") else "arduino")
+                 else "idf" if info["board"].endswith("_idf")
+                 else "pico_sdk" if profile.get("framework") == "pico_sdk" else "arduino")
     by_slot = {it["slot"]: it for it in insts}
     counts, lines = {}, []
     for c in info.get("connections") or []:
@@ -3914,7 +3916,7 @@ def pin_defines(files, node=None, style=None):
             nm = name
             lines += [f"#define {nm}_Pin GPIO_PIN_{m.group(2)}", f"#define {nm}_GPIO_Port GPIO{m.group(1)}"]
         else:
-            m = re.fullmatch(r"GPIO(\d+)", pin)
+            m = re.fullmatch(r"(?:GPIO|GP)(\d+)", pin)          # M4: GPn của Pico -> n
             val = (f"GPIO_NUM_{m.group(1)}" if style == "idf" else m.group(1)) if m else pin
             lines.append(f"#define {name}_PIN {val}")
     snippet = "// Chân theo đấu dây trong VHAL (Nối theo code)\n" + "".join(l + "\n" for l in lines)

@@ -412,8 +412,8 @@ def create_app(root: Path = ROOT, compiler=compile_code, *, emulator_backend=Non
     @app.post("/api/project/pin_defines")
     async def pin_defines_endpoint(payload: dict):
         style = payload.get("style")
-        if style is not None and style not in ("arduino", "idf", "hal"):
-            return JSONResponse({"ok": False, "error": "style phải là arduino, idf hoặc hal"}, status_code=422)
+        if style is not None and style not in ("arduino", "idf", "hal", "pico_sdk"):
+            return JSONResponse({"ok": False, "error": "style phải là arduino, idf, hal hoặc pico_sdk"}, status_code=422)
         try:
             return await asyncio.to_thread(pin_defines, payload.get("files"), payload.get("node"), style)
         except UnknownProjectNode as exc:
