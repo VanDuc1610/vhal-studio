@@ -4349,3 +4349,65 @@ H2 (mục 29) làm tiếp. Tab "Cấu hình" của H2 là một mục trong "Cô
 - **H2:** `clock_tree` RP2 = `{"mode":"range","fixed":false,"sysclk","reset_mhz","min":{"sysclk"},"max":{"sysclk"},"errors"}` (Hz); `pinout.json → clock = {"sysclk_mhz"}`; Arduino trên Pico mặc định 133 MHz (Pico) / 150 MHz (Pico 2), Pico SDK 125 / 150 MHz. Codegen style `pico_sdk` chèn `vhal_board_init()` đầu `main()`.
 - **Đọc ADC 10 bit (Arduino):** `analogRead` = giá trị 12 bit `>> 2` như arduino-pico (4000 → 1000; AVR ra 999 vì quy đổi qua mV). Kịch bản lab03 nhận cả hai.
 - **Không có trong M4:** `i2c_set_slave_mode` (cảnh báo), thiết bị SPI ảo (ghi bỏ qua, đọc 0), ngắt PWM/UART RX (cảnh báo).
+
+## 40. Giai đoạn M5 — STM32 G0 và G4: NUCLEO-G071RB, NUCLEO-G431RB, NUCLEO-G474RE (DỰ THẢO 02/12/2026; nền: mục 8, 12, 13.5, 15, 25, 26, 29, 36; `EXPANSION_PHASES.md` mục 5)
+
+> **Trạng thái:** DỰ THẢO — chờ góp ý `bridge/REVIEW_M5_CONTRACT.md` (Codex) và `web-ui/REVIEW_M5_CONTRACT.md` (Gemini).
+>
+> **Công cụ:** chủ dự án đã đồng ý (02/12/2026) tải `cmsis-device-g0`, `cmsis-device-g4`, `stm32g0xx-hal-driver`, `stm32g4xx-hal-driver` (repo ST, `--depth 1`) vào `C:\vhal-tools\stm32` (đã tải, ~49 MB). Không tải gì thêm.
+>
+> **Thứ tự làm (runtime):** G071 native → G071 Renode → G431/G474 native (cùng shim G4) → Renode G4 (tự ghép `.repl`) → FDCAN native.
+
+### 40.1 Phạm vi và định danh
+| id | Board | Chip | Clock tối đa / lúc reset | Bộ nhớ | Ghi chú |
+|---|---|---|---|---|---|
+| `nucleo_g071rb` | NUCLEO-G071RB (MB1360) | STM32G071RBT6, Cortex-M0+ (không FPU) | 64 MHz / HSI16 16 MHz | Flash 128 KB, SRAM 36 KB | LD4 = PA5, B1 = PC13. USART2 PA2/PA3 = ST-LINK VCP. Không CAN. Có LPUART1, UCPD (không mô phỏng), DAC. |
+| `nucleo_g431rb` | NUCLEO-G431RB (MB1367) | STM32G431RBT6, Cortex-M4F | 170 MHz / HSI16 16 MHz | Flash 128 KB, SRAM 32 KB (SRAM1 16 + SRAM2 6 + CCM 10) | LD2 = PA5, B1 = PC13. **LPUART1** PA2/PA3 = VCP. FDCAN1. |
+| `nucleo_g474re` | NUCLEO-G474RE (MB1367) | STM32G474RET6, Cortex-M4F | 170 MHz / HSI16 16 MHz | Flash 512 KB, SRAM 128 KB (SRAM1 80 + SRAM2 16 + CCM 32) | Như G431 + FDCAN1–3, HRTIM (không mô phỏng), ADC1–5. |
+
+- **Profile:** `family:"stm32g0"|"stm32g4"`, `lang:"c"`, `logic_v:3.3`, `specs` (`flash_kb`, `ram_kb`, `clock_mhz` = tối đa, `adc_bits:12`, `unsimulated:[...]`). `defines`: `VHAL_BOARD_NUCLEO_G071RB` + `STM32G071xx`; `VHAL_BOARD_NUCLEO_G431RB` + `STM32G431xx`; `VHAL_BOARD_NUCLEO_G474RE` + `STM32G474xx`; cùng `USE_HAL_DRIVER`.
+- **Cực tính nút B1:** MB1360 (G0) kích **thấp**; MB1367 (G4) — Claude kiểm lại theo user manual khi sinh `boards.json`, ghi đúng `active_low` vào `wiring.buttons`/`buttons[].default_active_low`. Bridge/UI đọc từ profile, không đoán theo id.
+- **Engine:** cả ba có Mô phỏng nhanh (shim HAL) và Renode (firmware thật, HAL ST thật). `features` Renode như STM32 khác (có `ds18b20`, không `ws2812`, không `can`). G0 Renode: EXTI của platform `stm32g0.repl` không khớp thanh ghi G0 — Claude tự làm EXTI cho G0; nếu chưa được thì bỏ `exti`/`btn` khỏi `features` của G071 và ghi lý do (bridge/UI đọc như mọi feature thiếu).
+- **Không mô phỏng ở M5** (`specs.unsimulated`): UCPD/USB-C PD (G0), HRTIM, CORDIC/FMAC, OPAMP/COMP, DAC (G0/G4), CAN-FD dữ liệu > 8 byte và bit rate switching, RNG, USB device.
+
+### 40.2 `boards.json` (Claude)
+- Đủ các khối như `nucleo_l476rg`: `pins`, `i2c_buses`, `uarts`, `i2cs`, `cans` (G4: `FDCAN1` PA11/PA12, PB8/PB9; G474 thêm `FDCAN2` PB12/PB13, `FDCAN3` PA15/PB4 nếu đúng datasheet), `power`, `layout` (`model:"nucleo64"`), `wiring`, `leds`, `buttons`, `adc`, `uart`, `i2c`, `seg7`, `buzzer`, `temp`, `examples_dir`.
+- **Tên khối CAN:** trên G4 là `FDCAN1..3` (không phải `CAN1`). Mục 25 (G3, CAN giữa board) dùng tên trong `cans` như cũ; bridge/UI không giả định tiền tố `CAN`.
+- **Serial mặc định:** G071 `wiring.serial = "USART2"`; G4 `wiring.serial = "LPUART1"`. `uarts` liệt kê `LPUART1` như UART thường.
+- **Wiring mặc định:** theo chân header Arduino của từng board (D13 = PA5 = LED, A0/A1 = PA0/PA1, I2C1 PB8/PB9 = D15/D14, ...), cùng bố cục như `nucleo_l476rg`. Claude chốt theo UM2324 (G0) / UM2505 (G4) khi sinh, tránh chân VCP và chân `onboard`.
+- **H2 `clock_tree`:** cùng schema STM32 như L476 (mục 29), `chip:"g0"|"g4"`, nguồn `hsi`(16)/`hse`(8 qua ST-LINK MCO, mặc định tắt)/`pll`; trường `pll.p` mang **PLLR** (như L4).
+  - G0: reset HSI16 / HSIDIV 1 = 16 MHz; mẫu tối đa HSI16 /M1 ×N8 /R2 = 64 MHz; FLASH latency 2.
+  - G4: reset 16 MHz; mẫu tối đa HSI16 /M4 ×N85 /R2 = 170 MHz; > 150 MHz cần **boost** (`HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1_BOOST)`), latency 4. Thiếu boost khi > 150 MHz → `errors[]` mã `clock_boost` (không chặn chạy).
+  - Vượt max → `clock_over` như cũ.
+
+### 40.3 Runtime — Mô phỏng nhanh (Claude)
+- Shim HAL dùng chung `boards/stm32f4` (như L4/F1): thêm `VHAL_STM32G0`, `VHAL_STM32G4` cho các API khác F4: RCC/PWR (HSIDIV, PLLR, boost), I2C `Init.Timing`, UART `ClockPrescaler`/FIFO/`AdvancedInit`, LPUART1, ADC kiểu G (`SamplingTimeCommon1` ở G0, `ADC_SINGLE_ENDED`/`HAL_ADCEx_Calibration_Start(h, ADC_SINGLE_ENDED)` ở G4), EXTI G0 (`HAL_GPIO_EXTI_Rising_Callback`/`Falling_Callback` thay `HAL_GPIO_EXTI_Callback`), TIM cùng API.
+- Header mỏng `boards/stm32g0/include/` và `boards/stm32g4/include/` (`stm32g0xx_hal.h`, `stm32g0xx.h`, `main.h`, ...) như `boards/stm32l4`. Ngoại vi không có trên chip → lỗi biên dịch như HAL thật (G071 dùng CAN/FDCAN, G431 dùng FDCAN2 → lỗi).
+- **FDCAN (G4, native):** `HAL_FDCAN_Init/Start/ConfigFilter/AddMessageToTxFifoQ/GetRxMessage/ActivateNotification` + callback `HAL_FDCAN_RxFifo0Callback` → bus CAN của VHAL (mục 25), chỉ khung classic (DLC ≤ 8). Khung FD (> 8 byte, BRS) → cảnh báo `fdcan_fd_unsupported`, gửi bỏ qua.
+- **Ví dụ** (`examples/<id>/`):
+  - G071: `01_blink`, `02_button_exti` (B1 + callback G0), `03_adc_pwm` (biến trở PA0 → TIM2 CH1 PWM trên PA5 = LED, in `ADC=… DUTY=…`), `04_uart_i2c_lm75`, `05_clock_64mhz` (in `SYSCLK=64000000`).
+  - G431/G474: `01_blink`, `02_button_exti`, `03_adc_pwm`, `04_uart_i2c_lm75` (LPUART1), `05_clock_170mhz` (boost, in `SYSCLK=170000000`); G474 thêm `06_fdcan_loopback` (native: chế độ `FDCAN_MODE_INTERNAL_LOOPBACK`, in `RX id=0x123 len=8`).
+- **Lab:** lab01–lab03 cho 3 id, `starter/g0.c`, `starter/g4.c`, `solutions/g0.c`, `solutions/g4.c` (G431 và G474 dùng chung file G4). Lab khác không khai báo → UI ẩn, bộ chấm từ chối.
+- **Import:** `.ioc` CubeMX (`Mcu.Name=STM32G071R(6-8-B)Tx`, `STM32G431RBTx`, `STM32G474RETx`) và `#include "stm32g0xx_hal.h"`/`"stm32g4xx_hal.h"` → board tương ứng (G4 chỉ có header họ → đoán `nucleo_g431rb` + `board_guess`, `.ioc` phân biệt G474). Mâu thuẫn `vhal.json` → `board_conflict`.
+
+### 40.4 Runtime — Renode (Claude)
+- `build_stm32.BOARDS`: G071 `cpu` Cortex-M0+ (`-mcpu=cortex-m0plus -mfloat-abi=soft`), startup `startup_stm32g071xx.s`; G431/G474 Cortex-M4F, `startup_stm32g431xx.s`/`startup_stm32g474xx.s`; linker riêng theo bộ nhớ. `targets/stm32g0`, `targets/stm32g4` (`stm32g0xx_hal_conf.h`, ...).
+- `emu/renode/nucleo_g071rb.repl` dựa trên `platforms/cpus/stm32g0.repl` có sẵn; `nucleo_g431rb.repl`, `nucleo_g474re.repl` tự ghép (GPIO AHB2 0x48000000, USART/LPUART + I2C kiểu F7/L4, RCC tự viết như L476, PWR/FLASH bằng `ArrayMemory`). `renode_runner.FAMILY` thêm `"g0"`, `"g4"`; `vhal_renode.py` `_clock_sync` đọc RCC G0/G4.
+- FDCAN không có trên Renode ở M5 (không có `can` trong `features`, như các STM32 khác).
+
+### 40.5 Bridge (Codex)
+- Không danh sách board cứng; không nhánh theo `family`. Board mới đi qua manifest + `api.engines()` như M1.
+- Tên khối CAN đọc từ `cans` (`FDCAN1` …) — kiểm lại mọi chỗ ghép/kiểm tra dây CAN (mục 25) không giả định `CAN\d`.
+- `bridge/tests/test_phase_m5.py`: manifest/`/api/boards` 3 id mới; engines (native + renode, `virtual_clock`); `/api/examples` (5/5/6); `/api/labs` lab01–03 × 3 và lab04 bị từ chối; grade lab01–03 native (Renode khi có); cực tính B1 theo profile; serial mặc định `LPUART1` trên G4 (Serial Monitor nhận/gửi); H2 `clock_boost`/`clock_over`; hai board G474 nối CAN qua transceiver (mục 25) native, có `FDCAN1`; G071 dùng FDCAN → lỗi biên dịch.
+
+### 40.6 UI (Gemini)
+- `<optgroup>` thêm `STM32G0`, `STM32G4` (theo `family`, không hardcode id); Ctrl+K từ khóa `g0`, `g071`, `g4`, `g431`, `g474`, `nucleo`. Thư viện linh kiện: tiêu đề phụ theo họ STM32 (như M1).
+- 3D/2D: `layout.model:"nucleo64"` (dùng lại); nhãn chip từ profile.
+- H2: dữ liệu clock G0/G4 (ô PLLR đi qua trường `p` như L4); hiện `clock_boost` như các lỗi clock khác; thông tin board: Flash/SRAM/clock tối đa/`specs.unsimulated`.
+- CAN (mục 25): nhãn/tên khối lấy từ `cans` (`FDCAN1`), transceiver nối được với `FDCANx_TX/RX`.
+- Starter code theo `family` (`#include "stm32g0xx_hal.h"` / `"stm32g4xx_hal.h"`, `SystemClock_Config` hợp lệ cho chip).
+- `web-ui/tests/test_m5_boards.py`.
+
+### 40.7 Đóng khi
+- Runtime: `check_boards` (ví dụ 3 board, lỗi biên dịch ngoại vi thiếu), `check_emu` (Renode G071 + G431 + G474), `check_labs` (lab01–03 × 3), `check_project` (`t_m5*`: chân, H2 `clock_boost`, import `.ioc`, FDCAN native) xanh.
+- Bridge pytest xanh; UI `test_m5_boards.py` xanh; `coordination/m5_accept_final.py` đạt; hồi quy toàn bộ không lỗi mới.
