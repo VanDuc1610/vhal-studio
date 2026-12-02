@@ -23,6 +23,11 @@ BOARDS = {
     # F5 (PROJECT_SPEC 20.4): Cortex-M3, không FPU
     "bluepill_f103": {"define": "STM32F103xB", "startup": "startup_stm32f103xb.s", "fam": "f1",
                       "cpu": ["-mcpu=cortex-m3", "-mthumb", "-mfloat-abi=soft"], "ld": "bluepill_f1.ld"},
+    # M5 (PROJECT_SPEC 40.4): G0 = Cortex-M0+ không FPU; G4 = Cortex-M4F
+    "nucleo_g071rb": {"define": "STM32G071xx", "startup": "startup_stm32g071xx.s", "fam": "g0",
+                      "cpu": ["-mcpu=cortex-m0plus", "-mthumb", "-mfloat-abi=soft"]},
+    "nucleo_g431rb": {"define": "STM32G431xx", "startup": "startup_stm32g431xx.s", "fam": "g4", "ld": "nucleo_g431.ld"},
+    "nucleo_g474re": {"define": "STM32G474xx", "startup": "startup_stm32g474xx.s", "fam": "g4", "ld": "nucleo_g474.ld"},
 }
 CPU = ["-mcpu=cortex-m4", "-mthumb", "-mfpu=fpv4-sp-d16", "-mfloat-abi=hard"]
 
