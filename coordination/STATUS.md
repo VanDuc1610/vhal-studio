@@ -135,6 +135,14 @@
   - **Kết quả runtime:** t_m3 10/10, t_m3_import 12/12, t_m3_avrcheck 18/18, t_m3_native 11/11, check_boards AVR 24/24, check_labs AVR 9/9.
   - **Bridge (Codex):** `test_phase_m3.py` 50/53 trên runtime thật → vòng 1 (`M3_FAILS_CODEX_R1.md`: `wiring_by_board` ở grade + `/api/labs`, test đọc WS).
   - **UI (Gemini):** `test_m3_boards.py` 3/5 → vòng 1 (`M3_FAILS_GEMINI_R1.md`: Bảng mạch ảo bàn trống Uno, Run lần 2 không có `avrCheck`, nhãn SDA/SCL, `board_notes`, lab theo board).
+  - **Hồi quy toàn bộ 02/12** (máy ngủ 02:50–07:50, chạy tiếp + `stay_awake.py`): runtime check_project 606, check_boards 136, check_labs 237, check_devices 30, check_emu 68/68 + m2 12/12; pytest 1428 + 14 lỗi; UI/nghiệm thu: 13 ca lỗi. Xử lý:
+    - runtime: `_effective_board` giữ S3/C3 IDF đang chọn khi import `app_main` (2 ca M2);
+    - R2 Codex (`M3_FAILS_CODEX_R2.md`): 10 test bridge cũ nới theo định dạng M3 (`wiring_by_board`, `uart_activity`, `board_hint`, plan deepcopy cố ý) → 364/364;
+    - R3 (`M3_FAILS_R3.md`): Codex — `sync_nodes` hủy nhầm lượt Run song song cùng dự án ("Run tất cả" 3 board CAN) → lưu signature cùng revision, 2 test mới; Gemini — LED onboard kích mức thấp (PC13 Blue Pill) bị ép active-high trên 3D, auto-tour đóng menu đang mở; Claude — `f4_accept_final` s5b đổi `arduino_uno` (giờ là board thật) sang `esp32_cam`;
+    - chạy lại: g1 19/19, g2 24/24, g3 34/34, f4 35/36, f5 12/12, u1a 11/11, m3_boards 5/5, ui_check 61/61, QEMU lab06 2/2 (chập chờn khi tải), pytest bridge các tệp liên quan 103/103 + 364/364.
+    - Còn: U1b-6a (tour, chập chờn đã biết) và F4 fps SwiftShader (đã biết) — như lúc đóng M2.
+  - **M3 ĐÓNG 2026-12-02.** Tag git `phase-m3`.
+- **M4 mở 2026-12-02** (Raspberry Pi Pico / Pico 2; PROJECT_SPEC 39 chốt sau `bridge/REVIEW_M4_CONTRACT.md`, `web-ui/REVIEW_M4_CONTRACT.md`). Claude làm runtime trước, rồi brief Codex/Gemini.
     - **P3 runtime (Claude) xong phần chính:**
       - mô hình `vd_ow_*` (DS18B20 mức chân: reset/presence, Search/Match/Skip/Read ROM, Alarm Search, Convert 9–12 bit, scratchpad + CRC, Copy/Recall, Read Power, không pull-up) và `vd_ws2812_*` (giải mã xung, định dạng khung);
       - native: wiring `ow=`/`ws=`, tin `ds18b20` vào, `vhal_ws2812_show` + shim `Adafruit_NeoPixel.h`, cảnh báo `ws2812_bitbang`, `gpio_cfg` không ngập khi `pinMode` đổi liên tục;
