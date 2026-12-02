@@ -4562,3 +4562,19 @@ UI không rẽ nhánh theo `family`: đọc `emulator.available` / `reason`.
 - UI (`test_m6_boards.py`): selector như `web-ui/REVIEW_M6_CONTRACT.md` mục 7, cộng: Ctrl+K `nucleo64` **không** ra 2 board M6 (sửa lỗi gắn nhầm từ khóa); `#cfg-clock-vos` đổi VOS xóa `clock_vos`; nhãn VOS lấy từ `vos_limits`.
 
 **Thứ tự làm:** Claude runtime (boards.json + shim + ví dụ + lab) trước, trên nhánh riêng, gộp sau khi hồi quy M5 xong; Codex/Gemini bắt đầu khi `boards.json` đã có 2 profile M6.
+
+### 41.10 Ghi chú triển khai runtime (03/12/2026)
+- **Đã làm (Mô phỏng nhanh):** `nucleo_h743zi2`. Gồm:
+  - shim H7 trong `boards/stm32f4` (`VHAL_STM32H7`, đi nhánh L4) và header `boards/stm32h7/include`;
+  - profile sinh một lần, Zio theo UM2407 Rev 6 bảng 18–21; morpho chỉ để vẽ, chân morpho-only nằm trong `LAYOUT_RESERVED["stm32h7"]`;
+  - 7 ví dụ; lab01–03 `h7.c` (lab03 đặt ADC 12 bit để giữ kịch bản 0..4095);
+  - H2 `clock_tree` H7 + `clock_vos`, codegen `stm32h7xx_hal_msp.c`; import `.ioc`/header.
+- **Chỉnh so với 41.9:**
+  - Nguồn FDCAN thứ ba của H7 là **PLL2Q** (`RCC_FDCANCLKSOURCE_PLL2`), không phải PLL2P.
+  - Tín hiệu ADC trong profile H7 viết `ADC1_INPn` (chân ADC12 dùng ADC1); runtime nhận cả `_INPn` và `_INn`.
+  - Ngưỡng `clock_vos` xét SYSCLK và HCLK theo VOS; PCLK chỉ so trần tuyệt đối 120 MHz (`clock_over`). Lý do: lúc reset (HSI 64 MHz, VOS3, APB /1) chip vẫn hợp lệ.
+- **Chưa làm, chờ chủ dự án:**
+  - `nucleo_h563zi`: chưa xác nhận được sơ đồ Zio/LED (UM3115 > 10 MB, không đọc được qua công cụ web).
+  - Renode H743: cần tải `cmsis-device-h7` + `stm32h7xx-hal-driver`.
+  - Hoãn H750.
+- **Giới hạn shim H7:** cổng GPIO A..H (không I..K); chưa DMA stream/DMAMUX; ADC3 (PF10, PF4..6) chưa mô phỏng; chưa USART6/UART7/8, I2C4.
