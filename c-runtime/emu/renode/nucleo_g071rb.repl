@@ -160,3 +160,15 @@ sysbus:
         Tag <0x40010000, 0x400103FF> "SYSCFG"
         Tag <0x40015800, 0x40015BFF> "DBG"
         Tag <0x40023000, 0x400233FF> "CRC"
+
+// Thiết bị I2C1 (PB8/PB9) giống board ảo: c-runtime/emu/renode/vhal_i2c.cs
+lm75: Sensors.VhalLM75 @ i2c1 0x48
+
+oled: Sensors.VhalSSD1306 @ i2c1 0x3C
+
+lcd: Sensors.VhalLCD1602 @ i2c1 0x27
+
+// Cân HX711 x2 (E4.2): mô hình mức chân, ô địa chỉ dành riêng (vhal_i2c.cs, gắn chân bằng vhal_wire_dev)
+hx711: Sensors.VhalHX711 @ sysbus <0x5FF00000, +0x4>
+keypad: Sensors.VhalKeypad @ sysbus <0x5FF00010, +0x4>
+onewire: Sensors.VhalOneWire @ sysbus <0x5FF00020, +0x4>

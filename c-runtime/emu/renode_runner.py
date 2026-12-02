@@ -36,7 +36,7 @@ DEBUG = bool(os.environ.get("VHAL_RENODE_DEBUG"))
 
 FAMILY = {"nucleo_f446re": "f4", "nucleo_f411re": "f4", "nucleo_l476rg": "l4", "bluepill_f103": "f1",
           "nucleo_f401re": "f4", "stm32f407g_disc1": "f4",   # M1 (36.3)
-          "nucleo_g071rb": "g0"}                             # M5 (40.4)
+          "nucleo_g071rb": "g0", "nucleo_g431rb": "g4", "nucleo_g474re": "g4"}   # M5 (40.4)
 
 
 def board_info(board, wiring_path=None):
@@ -61,10 +61,14 @@ TIMERS = {
     # F5: STM32F103 (RM0008), khớp renode/bluepill_f103.repl
     "f1": {"TIM1": (0x40012C00, 1), "TIM2": (0x40000000, 0), "TIM3": (0x40000400, 0), "TIM4": (0x40000800, 0)},
     # M5: STM32G071 (RM0444), mọi timer trên APB - khớp renode/nucleo_g071rb.repl
+    # M5: STM32G431/G474 (RM0440): địa chỉ timer như L476
+    "g4": {"TIM1": (0x40012C00, 1), "TIM2": (0x40000000, 0), "TIM3": (0x40000400, 0), "TIM4": (0x40000800, 0),
+           "TIM8": (0x40013400, 1), "TIM15": (0x40014000, 1), "TIM16": (0x40014400, 1), "TIM17": (0x40014800, 1)},
     "g0": {"TIM1": (0x40012C00, 0), "TIM2": (0x40000000, 0), "TIM3": (0x40000400, 0), "TIM14": (0x40002000, 0),
            "TIM15": (0x40014000, 0), "TIM16": (0x40014400, 0), "TIM17": (0x40014800, 0)},
 }
 ADC_MAP = {"l4": wiring.L476_ADC, "f1": wiring.F103_ADC, "g0": wiring.G0_ADC, "g4": wiring.G4_ADC}
+DEFAULT_UART = {"f1": "usart1", "g4": "lpuart1"}
 I2C_DEFAULT = {"oled": 60, "lm75": 72, "lcd1602": 39}
 
 
@@ -80,6 +84,13 @@ def afmap_g0():
     sys.path.insert(0, str(tools.CRUNTIME / "boards"))
     import gen_pins
     return {(p[1], int(p[2:]), af): (f"TIM{t}", c) for (p, t, c, af) in gen_pins.G0_TIM}
+
+
+def afmap_g4():
+    """{(cổng, chân, AF): (timer, kênh)} của STM32G431/G474 từ boards/gen_pins.py (G4_TIM)."""
+    sys.path.insert(0, str(tools.CRUNTIME / "boards"))
+    import gen_pins
+    return {(p[1], int(p[2:]), af): (f"TIM{t}", c) for (p, t, c, af) in gen_pins.G4_TIM}
 
 
 def afmap_f1():
@@ -339,10 +350,10 @@ def prepare(m, board, work):
     fam = FAMILY[board]
     timers = ", ".join(f"'{k}': ({b:#x}, {hi})" for k, (b, hi) in TIMERS[fam].items())
     afmap = "None"
-    if fam in ("l4", "f1", "g0"):
-        am = {"l4": afmap_l4, "f1": afmap_f1, "g0": afmap_g0}[fam]()
+    if fam in ("l4", "f1", "g0", "g4"):
+        am = {"l4": afmap_l4, "f1": afmap_f1, "g0": afmap_g0, "g4": afmap_g4}[fam]()
         afmap = "{" + ", ".join(f"('{p}', {n}, {af}): ('{t}', {c})" for (p, n, af), (t, c) in am.items()) + "}"
-    uart0 = "usart1" if fam == "f1" else "usart2"      # Serial mặc định: Blue Pill USART1, Nucleo USART2 (VCP)
+    uart0 = DEFAULT_UART.get(fam, "usart2")      # Serial mặc định: Blue Pill USART1, Nucleo USART2 / G4 LPUART1 (VCP)
     out = m.cmd(f"python \"vhal_setup('{uart0}', {{{timers}}}, '{fam}', {afmap})\"")
     if "VHE_OK" not in "\n".join(out):
         raise RuntimeError("vhal_renode.py lỗi:\n" + "\n".join(out))
@@ -459,7 +470,7 @@ class Runner:
     def adc_set(self, channel, v):
         """Giá trị 0..4095 trên một kênh ADC1 (biến trở, trục joystick)."""
         m = self.mon
-        if FAMILY[self.board] == "l4":          # STM32L5_ADC của Renode: điện áp µV, Vref ảo 4,095 V
+        if FAMILY[self.board] in ("l4", "g4"):  # STM32L5_ADC của Renode: điện áp µV, Vref ảo 4,095 V
             m.cmd(f"sysbus.adc1 SetVoltage {v * 1000} {channel}")    # 1 mV = 1 LSB (xem .repl)
         elif FAMILY[self.board] == "g0":        # M5: STM32G0_ADC của Renode: µV, Vref ảo 4,095 V trong .repl
             m.cmd(f"sysbus.adc1 SetVoltage {v * 1000} {channel}")
@@ -605,7 +616,7 @@ class Runner:
             out = self.mon.cmd(f'python "vhal_wire_dev({dht}, {sr04}, [{", ".join(hx)}], {rtc}, {f6s})"')
             if "VHE_OK" not in "\n".join(out):
                 raise RuntimeError("vhal_wire_dev lỗi:\n" + "\n".join(out))
-        if uart_node(w) != ("usart1" if FAMILY[self.board] == "f1" else "usart2"):   # 15.3: Serial theo UART code dùng
+        if uart_node(w) != DEFAULT_UART.get(FAMILY[self.board], "usart2"):   # 15.3: Serial theo UART code dùng
             out = self.mon.cmd(f'python "vhal_uart(\'{uart_node(w)}\')"')
             if "VHE_OK" not in "\n".join(out):
                 raise RuntimeError("vhal_uart lỗi:\n" + "\n".join(out))

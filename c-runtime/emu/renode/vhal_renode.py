@@ -452,7 +452,42 @@ def _clock_sync_g0():
         _set_freq("timer%d" % t, _clk["apb1t"])
 
 
+# M5 (40.4): STM32G4 (RM0440 7.4). Như L4 nhưng không có MSI: SWS 1 = HSI16, 2 = HSE (thạch anh 24 MHz trên
+# NUCLEO-G4), 3 = PLL; PLL = nguồn / (M+1, bit 4..7) × N / R.
+def _clock_sync_g4():
+    cfgr = _sb.ReadDoubleWord(0x40021008)
+    pll = _sb.ReadDoubleWord(0x4002100C)
+    key = (cfgr & 0x3FFF, pll)
+    if key == _clk["key"]:
+        return
+    _clk["key"] = key
+    sws = (cfgr >> 2) & 3
+    if sws == 3:
+        src = 24000000 if pll & 3 == 3 else 16000000
+        m_ = ((pll >> 4) & 0xF) + 1
+        n_ = (pll >> 8) & 0x7F
+        r_ = (((pll >> 25) & 3) + 1) * 2
+        sysclk = src // m_ * n_ // r_
+    elif sws == 2:
+        sysclk = 24000000
+    else:
+        sysclk = 16000000
+    hclk = sysclk // _AHB_DIV.get((cfgr >> 4) & 0xF, 1)
+    pp1, pp2 = (cfgr >> 8) & 7, (cfgr >> 11) & 7
+    d1 = 1 if pp1 < 4 else 2 ** (pp1 - 3)
+    d2 = 1 if pp2 < 4 else 2 ** (pp2 - 3)
+    _clk["apb1t"] = hclk // d1 * (1 if d1 == 1 else 2)
+    _clk["apb2t"] = hclk // d2 * (1 if d2 == 1 else 2)
+    _set_freq("nvic", hclk)
+    for t in _L4_APB1_TIMERS:
+        _set_freq("timer%d" % t, _clk["apb1t"])
+    for t in _L4_APB2_TIMERS:
+        _set_freq("timer%d" % t, _clk["apb2t"])
+
+
 def _clock_sync():
+    if _cfg.get("fam") == "g4":
+        return _clock_sync_g4()
     if _cfg.get("fam") == "l4":
         return _clock_sync_l4()
     if _cfg.get("fam") == "g0":
