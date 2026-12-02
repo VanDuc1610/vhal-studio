@@ -68,6 +68,7 @@ export const VISUAL_TO_SIMULATED_BOARD = {
   esp32_s3_devkit: "esp32s3_arduino",
   arduino_uno: "uno_r3",
   arduino_nano: "nano_v3",
+  rpi_pico: "pico_arduino",
 };
 
 export function getVisualPartDef(ref) {

@@ -656,6 +656,11 @@ int main(void)
       nano_v3: "Gợi ý: Arduino Nano (ATmega328P, 5 V, 16 MHz, LED L = D13, A6/A7 chỉ đọc analog)",
       mega2560_r3: "Gợi ý: Arduino Mega 2560 (ATmega2560, 5 V, 16 MHz, LED L = D13, I2C = D20/D21, 4 UART Serial–Serial3)",
       avr: "Gợi ý: Arduino AVR (5 V, 16 MHz cố định, Mô phỏng nhanh + kiểm mã bằng avr-gcc)",
+      "rp2040:pico_sdk": "Gợi ý: Raspberry Pi Pico · RP2040 (Pico SDK C, LED GP25, UART0 GP0/GP1, I2C0 GP4/GP5)",
+      "rp2040:arduino": "Gợi ý: Raspberry Pi Pico · RP2040 (Arduino-Pico, LED_BUILTIN = 25, Serial = USB CDC, Wire GP4/GP5)",
+      "rp2350:pico_sdk": "Gợi ý: Raspberry Pi Pico 2 · RP2350 (Pico SDK C, 150 MHz, LED GP25, UART0 GP0/GP1, I2C0 GP4/GP5)",
+      "rp2350:arduino": "Gợi ý: Raspberry Pi Pico 2 · RP2350 (Arduino-Pico, 150 MHz, LED_BUILTIN = 25, Serial = USB CDC, Wire GP4/GP5)",
+      rp2: "Gợi ý: Raspberry Pi Pico (3.3 V, LED GP25, Mô phỏng nhanh)",
     };
 
     const AVR_NATIVE_LIMITS_TOOLTIP =
@@ -668,34 +673,77 @@ int main(void)
       if (model === "esp32s3_devkitc") return "esp32s3";
       if (model === "esp32c3_devkitm") return "esp32c3";
       if (model === "esp32_devkit" || String(prof.family || "").toLowerCase() === "esp32") return "esp32";
+      if (model === "pico2" || String(prof.id || "").toLowerCase().startsWith("pico2")) return "rp2350";
+      if (model === "pico" || String(prof.family || "").toLowerCase() === "rp2") return "rp2040";
       return String(prof.family || "").toLowerCase();
     }
 
     function getBoardFrameworkKey(prof) {
       if (!prof) return "";
       if (prof.framework) return String(prof.framework).toLowerCase();
-      if (String(prof.family || "").toLowerCase() === "esp32") {
+      const fam = String(prof.family || "").toLowerCase();
+      if (fam === "esp32") {
         return prof.lang === "cpp" || String(prof.user_file || "").endsWith(".ino") ? "arduino" : "idf";
+      }
+      if (fam === "rp2") {
+        return prof.lang === "cpp" || String(prof.user_file || "").endsWith(".ino") ? "arduino" : "pico_sdk";
       }
       return "";
     }
 
+    function getFrameworkOptionLabel(fw, prof = null) {
+      const k = String(fw || "").toLowerCase();
+      if (k === "arduino") return "Arduino (C++ — setup/loop)";
+      if (k === "idf") return "ESP-IDF (C — app_main)";
+      if (k === "pico_sdk") return "Pico SDK (C — main)";
+      return prof?.name || prof?.id || k;
+    }
+
+    function getFrameworkShortLabel(fw) {
+      const k = String(fw || "").toLowerCase();
+      if (k === "arduino") return "Arduino";
+      if (k === "idf") return "ESP-IDF";
+      if (k === "pico_sdk") return "Pico SDK";
+      return k.toUpperCase();
+    }
+
+    function getFrameworkToastLabel(fw) {
+      const k = String(fw || "").toLowerCase();
+      if (k === "arduino") return "Arduino (C++)";
+      if (k === "idf") return "ESP-IDF (C)";
+      if (k === "pico_sdk") return "Pico SDK (C)";
+      return k;
+    }
+
+    function getSiblingFrameworkBoards(prof) {
+      if (!prof) return [];
+      const fam = String(prof.family || "").toLowerCase();
+      const chipKey = getBoardChipKey(prof);
+      if (!fam || !chipKey) return [];
+      const matches = boards.filter(
+        (b) => String(b.family || "").toLowerCase() === fam && getBoardChipKey(b) === chipKey
+      );
+      const frameworks = new Set(matches.map((b) => getBoardFrameworkKey(b)).filter(Boolean));
+      return frameworks.size >= 2 ? matches : [];
+    }
+    window.__vhalGetSiblingFrameworkBoards = getSiblingFrameworkBoards;
+
     function getSiblingEsp32Boards(prof) {
       if (!prof || String(prof.family || "").toLowerCase() !== "esp32") return [];
-      const chipKey = getBoardChipKey(prof);
-      return boards.filter(
-        (b) => String(b.family || "").toLowerCase() === "esp32" && getBoardChipKey(b) === chipKey
-      );
+      return getSiblingFrameworkBoards(prof);
     }
     window.__vhalGetSiblingEsp32Boards = getSiblingEsp32Boards;
 
-    function getEsp32ShortChipTitle(prof) {
+    function getShortChipTitle(prof) {
       const chip = getBoardChipKey(prof);
       if (chip === "esp32s3") return "ESP32-S3";
       if (chip === "esp32c3") return "ESP32-C3";
       if (chip === "esp32") return "ESP32";
-      return prof?.name || prof?.id || "ESP32";
+      if (chip === "rp2040") return "Pico";
+      if (chip === "rp2350") return "Pico 2";
+      return prof?.name || prof?.id || "";
     }
+    const getEsp32ShortChipTitle = getShortChipTitle;
 
     const BOARD_FAMILY_GROUPS = [
       { key: "avr", label: "Arduino AVR" },
@@ -703,12 +751,13 @@ int main(void)
       { key: "stm32l4", label: "STM32L4" },
       { key: "stm32f1", label: "STM32F1" },
       { key: "esp32", label: "ESP32" },
+      { key: "rp2", label: "Raspberry Pi Pico" },
       { key: "other", label: "Khác" },
     ];
 
     function getBoardFamilyGroupKey(board) {
       const fam = String(board?.family || "").toLowerCase();
-      if (fam === "avr" || fam === "stm32f4" || fam === "stm32l4" || fam === "stm32f1" || fam === "esp32") return fam;
+      if (fam === "avr" || fam === "stm32f4" || fam === "stm32l4" || fam === "stm32f1" || fam === "esp32" || fam === "rp2") return fam;
       return "other";
     }
 
@@ -778,6 +827,15 @@ int main(void)
         mcu: "ATmega2560 (TQFP-100, 8-bit AVR)",
         notes: "LED L trên D13, 4 cổng UART (Serial–Serial3), I2C phần cứng D20 (SDA) / D21 (SCL), logic 5 V.",
       },
+      rp2040: {
+        mcu: "RP2040 (2 × Cortex-M0+)",
+        notes: "LED onboard GP25 (không đưa ra header 40 chân); nút BOOTSEL chỉ hình (không nối GPIO). Không có nút người dùng.",
+      },
+      rp2350: {
+        mcu: "RP2350A (2 × Cortex-M33)",
+        clockNote: "mặc định 150 MHz",
+        notes: "Cùng sơ đồ 40 chân với Raspberry Pi Pico. LED onboard GP25 (không đưa ra header); nút BOOTSEL chỉ hình.",
+      },
     };
 
     function formatKbSize(kb) {
@@ -825,14 +883,27 @@ int main(void)
       const eeprom = Number(eepromKb) > 0 ? `${formatKbSize(eepromKb)} EEPROM` : "";
       const logic = Number.isFinite(logicV) && logicV > 0 ? `Logic ${Number.isInteger(logicV) ? logicV : logicV} V` : "";
       let clock = "";
+      const fwKey = getBoardFrameworkKey(prof);
+      const dynClockNote =
+        base.clockNote ||
+        (chipKey === "rp2040"
+          ? fwKey === "arduino"
+            ? "mặc định 133 MHz"
+            : "mặc định 125 MHz"
+          : "");
       if (clockMhz) {
         if (clockFixed) clock = `${clockMhz} MHz (cố định)`;
-        else if (base.clockNote) clock = `tối đa ${clockMhz} MHz (${base.clockNote})`;
+        else if (dynClockNote) clock = `tối đa ${clockMhz} MHz (${dynClockNote})`;
         else if (base.clockChoices) clock = `tối đa ${clockMhz} MHz (${base.clockChoices})`;
         else clock = `tối đa ${clockMhz} MHz`;
       } else {
         clock = base.clock || base.clockChoices || "";
       }
+      const rawUnsim = Array.isArray(rawSpecs.unsimulated)
+        ? rawSpecs.unsimulated.filter(Boolean).join(", ")
+        : typeof rawSpecs.unsimulated === "string"
+        ? rawSpecs.unsimulated.trim()
+        : "";
       const mcu = base.mcu || mcuPart?.label || prof.name || prof.id;
       return {
         mcu,
@@ -851,7 +922,7 @@ int main(void)
         logic_v: Number.isFinite(logicV) && logicV > 0 ? logicV : null,
         adc_bits: Number(adcBits) || null,
         notes: base.notes || "",
-        unsimulated: base.unsimulated || "",
+        unsimulated: rawUnsim || base.unsimulated || "",
       };
     }
     window.__vhalGetBoardSpecsMeta = getBoardSpecsMeta;
@@ -3141,6 +3212,9 @@ int main(void)
       }
       if (fam === "esp32" || (!fam && String(boardId || "").startsWith("esp32"))) {
         return `#include <stdio.h>\n#include "freertos/FreeRTOS.h"\n#include "freertos/task.h"\n\nvoid app_main(void)\n{\n    while (1) {\n        vTaskDelay(pdMS_TO_TICKS(100));\n    }\n}\n`;
+      }
+      if (fw === "pico_sdk" || fam === "rp2" || (!fam && /^pico/i.test(String(boardId || "")))) {
+        return `#include <stdio.h>\n#include "pico/stdlib.h"\n\nint main(void)\n{\n    stdio_init_all();\n    while (true) {\n        sleep_ms(100);\n    }\n    return 0;\n}\n`;
       }
       return `#include "vhal.h"\n\nint main(void)\n{\n    vhal_init();\n    for (;;) {\n        vhal_delay_ms(100);\n    }\n}\n`;
     }
@@ -7334,6 +7408,8 @@ int main(void)
         const s = String(pin || "").trim();
         let m = s.match(/^GPIO(\d+)$/i);
         if (m) return m[1];
+        m = s.match(/^GP(\d+)$/i);
+        if (m) return m[1];
         m = s.match(/^D(\d+)$/i);
         if (m) return m[1];
         m = s.match(/^A(\d+)$/i);
@@ -7418,7 +7494,9 @@ int main(void)
       const { inst: wiredInst, wired: wiredMap } = getWiredPinsForPartType(partType, instId);
       const wiredEntries = Object.entries(wiredMap);
       const activeProf = getSelectedBoardProfile();
-      const isArduinoBoard = Boolean(activeProf && (getBoardFrameworkKey(activeProf) === "arduino" || activeProf.lang === "cpp"));
+      const activeFw = activeProf ? getBoardFrameworkKey(activeProf) : "";
+      const isArduinoBoard = Boolean(activeProf && (activeFw === "arduino" || activeProf.lang === "cpp"));
+      const isPicoSdkBoard = activeFw === "pico_sdk";
       const stm32Snippet = info?.stm32 ? substituteWiredPinsInSnippet(info.stm32, wiredMap, "stm32") : "";
       const arduinoSnippet = info?.arduino ? substituteWiredPinsInSnippet(info.arduino, wiredMap, "arduino") : "";
 
@@ -7480,9 +7558,19 @@ int main(void)
       if (info?.principle) addSection("Nguyên lý hoạt động", info.principle);
       if (stm32Snippet) addSection("Đoạn code mẫu — STM32 HAL (C)", stm32Snippet, true);
       if (arduinoSnippet) addSection("Đoạn code mẫu — Arduino (C++)", arduinoSnippet, true);
+      if (isPicoSdkBoard) {
+        addSection(
+          "Lưu ý cho Pico SDK (C)",
+          "Board đang dùng Pico SDK (C). Các đoạn code mẫu phía trên dùng API STM32 HAL / Arduino để tham khảo — không chèn trực tiếp vào dự án Pico SDK. Dùng API Pico SDK (hardware/gpio.h, hardware/pwm.h, hardware/adc.h, hardware/i2c.h) hoặc chuyển board sang Arduino (C++) để chèn nhanh code mẫu."
+        );
+      }
       if (info?.notes) addSection("Lưu ý thực tế", info.notes);
 
-      const preferredSnippet = isArduinoBoard ? (arduinoSnippet || stm32Snippet) : (stm32Snippet || arduinoSnippet);
+      const preferredSnippet = isPicoSdkBoard
+        ? ""
+        : isArduinoBoard
+        ? (arduinoSnippet || stm32Snippet)
+        : (stm32Snippet || arduinoSnippet);
       activePartInfoSnippetContext = preferredSnippet
         ? { partType, partTitle: partDef?.title || partDef?.name || partType, snippet: preferredSnippet, wired: wiredMap }
         : null;
@@ -7551,10 +7639,12 @@ int main(void)
         boardLabel = `${nsList.length} board: ${nsList.map((n) => n.name || n.id).join(" · ")}`;
       } else if (hasActiveBoard && prof) {
         boardLabel = prof.name || prof.id;
-        if (String(prof.family || "").toLowerCase() === "esp32") {
-          const chipTitle = getEsp32ShortChipTitle(prof);
+        const famLower = String(prof.family || "").toLowerCase();
+        if (famLower === "esp32" || famLower === "rp2") {
+          const chipTitle = getShortChipTitle(prof);
           const fw = getBoardFrameworkKey(prof);
-          boardLabel = `${chipTitle} (${fw === "arduino" ? "Arduino" : "ESP-IDF"})`;
+          const fwShort = fw === "pico_sdk" ? "SDK" : getFrameworkShortLabel(fw);
+          boardLabel = `${chipTitle} (${fwShort})`;
         }
       }
       if (studioBoardPill) {
@@ -8677,7 +8767,15 @@ int main(void)
         specs?.adc_bits ? `ADC: ${specs.adc_bits}-bit` : "",
         `Số chân nối được: ${pinCount}`,
         `Serial: ${prof.uart || "UART"}`,
-        `Ngôn ngữ: ${getBoardFrameworkKey(prof) === "arduino" || prof.lang === "cpp" ? "C++ (Arduino)" : "C (HAL / IDF)"}`,
+        `Ngôn ngữ: ${
+          getBoardFrameworkKey(prof) === "arduino" || prof.lang === "cpp"
+            ? "C++ (Arduino)"
+            : getBoardFrameworkKey(prof) === "pico_sdk"
+            ? "C (Pico SDK)"
+            : getBoardFrameworkKey(prof) === "idf"
+            ? "C (ESP-IDF)"
+            : "C (HAL)"
+        }`,
       ].filter(Boolean);
       addSec("Thông số board", specBits.join(" • "));
       if (isAvr) {
@@ -8714,12 +8812,17 @@ int main(void)
         );
       } else if (prof.emulator && prof.emulator.available === false && prof.emulator.reason) {
         addSec("Firmware thật", String(prof.emulator.reason));
+      } else if (String(prof.family || "").toLowerCase() === "rp2") {
+        addSec("Firmware thật", "Pico chỉ hỗ trợ Mô phỏng nhanh trong M4; Firmware thật thuộc M4b");
       }
-      if (prof.family === "esp32" && getSiblingEsp32Boards(prof).length >= 2) {
-        const cleanBoardName = String(prof.name || getEsp32ShortChipTitle(prof)).replace(/\s*·\s*(Arduino|ESP-IDF)$/i, "");
+      const modalSiblings = getSiblingFrameworkBoards(prof);
+      if (modalSiblings.length >= 2) {
+        const cleanBoardName = String(prof.name || getShortChipTitle(prof)).replace(/\s*·\s*(Arduino|ESP-IDF|Pico SDK)$/i, "");
+        const shortLabels = modalSiblings.map((sb) => getFrameworkShortLabel(getBoardFrameworkKey(sb)));
+        const optLabels = modalSiblings.map((sb) => getFrameworkOptionLabel(getBoardFrameworkKey(sb), sb));
         addSec(
-          "Chuyển ngôn ngữ Arduino / ESP-IDF",
-          `${cleanBoardName} hỗ trợ cả Arduino (setup/loop) và ESP-IDF (app_main). Chọn board trên bàn để đổi ngôn ngữ trong bảng thuộc tính bên phải hoặc menu chuột phải.`
+          `Chuyển ngôn ngữ ${shortLabels.join(" / ")}`,
+          `${cleanBoardName} hỗ trợ cả ${optLabels.join(" và ")}. Chọn board trên bàn để đổi ngôn ngữ trong bảng thuộc tính bên phải hoặc menu chuột phải.`
         );
       }
       partInfoModalEl.hidden = false;
@@ -8921,9 +9024,9 @@ int main(void)
       return true;
     }
 
-    function switchEsp32Language(nextBoardId, nodeId = null) {
+    function switchBoardFramework(nextBoardId, nodeId = null) {
       const nextProf = boards.find((b) => b.id === nextBoardId);
-      if (!nextProf || String(nextProf.family || "").toLowerCase() !== "esp32") return;
+      if (!nextProf || getSiblingFrameworkBoards(nextProf).length < 2) return;
       const isMulti = Boolean(store?.isMultiMode?.());
       const targetNid = isMulti ? nodeId || store.getActiveNodeId() : "main";
       const curId = isMulti ? store.getNodeState(targetNid)?.boardId : selectedBoardId;
@@ -8960,14 +9063,15 @@ int main(void)
       applyResolvedWiringUI([]);
       scheduleWiringCheck();
       configController?.scheduleCheck?.();
-      const chipTitle = getEsp32ShortChipTitle(nextProf);
-      const isAr = getBoardFrameworkKey(nextProf) === "arduino";
+      const chipTitle = getShortChipTitle(nextProf);
+      const fw = getBoardFrameworkKey(nextProf);
       scene3d?.showToast?.(
-        `Đã chuyển ${chipTitle} sang ${isAr ? "Arduino (C++)" : "ESP-IDF (C)"}.`,
+        `Đã chuyển ${chipTitle} sang ${getFrameworkToastLabel(fw)}.`,
         "info"
       );
-      setCompilerLog("info", `Đã chuyển ngôn ngữ ${chipTitle} sang ${isAr ? "Arduino" : "ESP-IDF"}.`);
+      setCompilerLog("info", `Đã chuyển ngôn ngữ ${chipTitle} sang ${getFrameworkShortLabel(fw)}.`);
     }
+    const switchEsp32Language = switchBoardFramework;
 
     function removeActiveBoard(nodeId = null) {
       if (!hasActiveBoard) return;
@@ -9721,29 +9825,29 @@ int main(void)
           }
         }
 
-        // ESP32 Language Switcher (Arduino <-> ESP-IDF) — dynamic per chip (§37.5)
+        // Framework / Language Switcher — dynamic per (family, chip) (§37.5, §39.5)
+        const siblingBoards = getSiblingFrameworkBoards(prof);
+        if (siblingBoards.length >= 2) {
+          const langSel = document.createElement("select");
+          langSel.className = "wiring-select";
+          langSel.id =
+            String(prof.family || "").toLowerCase() === "esp32"
+              ? "inspector-esp32-lang"
+              : "inspector-board-lang";
+          langSel.dataset.boardLangSelect = "true";
+          siblingBoards.forEach((sb) => {
+            const fw = getBoardFrameworkKey(sb);
+            const o = document.createElement("option");
+            o.value = sb.id;
+            o.textContent = getFrameworkOptionLabel(fw, sb);
+            if (prof.id === sb.id) o.selected = true;
+            langSel.appendChild(o);
+          });
+          langSel.addEventListener("change", () => switchBoardFramework(langSel.value, nid));
+          inspectorBodyEl.appendChild(makeField("Ngôn ngữ lập trình", langSel));
+        }
+
         if (prof.family === "esp32") {
-          const siblingBoards = getSiblingEsp32Boards(prof);
-          if (siblingBoards.length >= 2) {
-            const langSel = document.createElement("select");
-            langSel.className = "wiring-select";
-            langSel.id = "inspector-esp32-lang";
-            siblingBoards.forEach((sb) => {
-              const fw = getBoardFrameworkKey(sb);
-              const o = document.createElement("option");
-              o.value = sb.id;
-              o.textContent =
-                fw === "arduino"
-                  ? "Arduino (C++ — setup/loop)"
-                  : fw === "idf"
-                  ? "ESP-IDF (C — app_main)"
-                  : sb.name || sb.id;
-              if (prof.id === sb.id) o.selected = true;
-              langSel.appendChild(o);
-            });
-            langSel.addEventListener("change", () => switchEsp32Language(langSel.value, nid));
-            inspectorBodyEl.appendChild(makeField("Ngôn ngữ lập trình", langSel));
-          }
 
           // Phase G4a + G4b (§27.5 & §28.5): MAC (Wi-Fi STA), ESP-NOW & Wi-Fi status
           const wirelessSec = document.createElement("div");
@@ -10897,8 +11001,8 @@ int main(void)
       } else if (action === "toggleRun") {
         if (currentFwState === "running") stopFirmware();
         else runFirmware();
-      } else if (action === "switchEsp32Lang" && detail.nextBoardId) {
-        switchEsp32Language(detail.nextBoardId, detail.nodeId || null);
+      } else if ((action === "switchBoardFramework" || action === "switchEsp32Lang") && detail.nextBoardId) {
+        switchBoardFramework(detail.nextBoardId, detail.nodeId || null);
       } else if (action === "boardInfo") {
         openBoardInfoModal(detail.boardId || selectedBoardId);
       } else if (action === "removeBoard") {
@@ -11649,6 +11753,15 @@ int main(void)
             extraKeys.push("nano", "nano v3", "328p", "atmega328p");
           } else if (idName.includes("mega") || idName.includes("2560") || model === "arduino_mega") {
             extraKeys.push("mega", "mega2560", "2560", "atmega2560");
+          }
+        } else if (String(b.family || "").toLowerCase() === "rp2") {
+          extraKeys.push("rp2", "pico", "raspberry", "rpi", "gp25", "3.3v");
+          if (fw === "arduino") extraKeys.push("arduino", "arduino-pico", "cpp", "ino");
+          else if (fw === "pico_sdk") extraKeys.push("pico sdk", "pico-sdk", "sdk", "c");
+          if (chip === "rp2350" || model === "pico2" || idName.includes("pico2")) {
+            extraKeys.push("pico2", "pico 2", "rp2350", "rp2350a", "cortex-m33", "150mhz");
+          } else {
+            extraKeys.push("rp2040", "cortex-m0+", "133mhz", "125mhz");
           }
         } else if (String(b.family || "").startsWith("stm32")) {
           extraKeys.push("stm32", "hal");

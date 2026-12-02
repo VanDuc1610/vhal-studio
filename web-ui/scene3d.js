@@ -57,7 +57,20 @@ const POWER_RAIL_COLORS = {
 const CONNECTABLE_POWER_RAILS = new Set(["3V3", "5V", "GND", "VIN"]);
 const DISPLAY_POWER_LABELS = new Set([
   "3V3", "5V", "GND", "VIN", "E5V", "IOREF", "AREF", "AVDD", "AGND", "U5V", "VBAT", "VDD", "RESET",
+  "VBUS", "VSYS", "3V3_EN", "ADC_VREF", "RUN",
 ]);
+
+function resolvePowerRail(pinName, profile = null) {
+  if (!pinName) return null;
+  const raw = String(pinName);
+  const up = raw.toUpperCase();
+  const pr = profile?.power_rails;
+  if (pr && typeof pr === "object") {
+    const mapped = pr[raw] ?? pr[up];
+    return mapped ? String(mapped).toUpperCase() : null;
+  }
+  return CONNECTABLE_POWER_RAILS.has(up) ? up : null;
+}
 
 function hashColor(str) {
   let h = 0;
@@ -2024,18 +2037,34 @@ class Scene3DWorkbench {
       // Subtle silkscreen board label
       const isDarkPcb = pcbColor.r + pcbColor.g + pcbColor.b < 1.2;
       const isDiscovery = layout.model === "stm32f4_discovery";
-      const silkText = isDiscovery ? "STM32F4DISCOVERY" : (profile.id || "BOARD");
+      const isPicoModel = layout.model === "pico" || layout.model === "pico2";
+      const hasBottomSwd = (layout.parts || []).some(
+        (p) => String(p.kind || "").toLowerCase() === "swd" && (Number(p.pos?.[1]) || 0) > H * 0.7
+      );
+      const silkText = isDiscovery
+        ? "STM32F4DISCOVERY"
+        : layout.model === "pico2"
+        ? "Pico 2"
+        : layout.model === "pico"
+        ? "Pico"
+        : profile.id || "BOARD";
       const silkTex = makeBoardLabelTexture(
         silkText,
         isDarkPcb ? "#1e293b" : "#e2e8f0",
         isDarkPcb ? "#e2e8f0" : "#0f172a"
       );
+      const silkH = isDiscovery ? 5.5 : isPicoModel || hasBottomSwd ? 4.2 : 7;
+      const silkZ = isDiscovery
+        ? 26 - H / 2
+        : isPicoModel || hasBottomSwd
+        ? Math.min(H / 2 - 12.5, 38 - H / 2)
+        : H / 2 - 6.5;
       const silkPlane = new THREE.Mesh(
-        new THREE.PlaneGeometry(Math.min(W * 0.56, 36), isDiscovery ? 5.5 : 7),
+        new THREE.PlaneGeometry(Math.min(W * 0.56, 36), silkH),
         new THREE.MeshBasicMaterial({ map: silkTex })
       );
       silkPlane.rotation.x = -Math.PI / 2;
-      silkPlane.position.set(0, T + 0.05, isDiscovery ? 26 - H / 2 : H / 2 - 6.5);
+      silkPlane.position.set(0, T + 0.05, silkZ);
       targetGroup.add(silkPlane);
 
       if (isDiscovery) {
@@ -2092,6 +2121,10 @@ class Scene3DWorkbench {
     const femaleHoleGeo = new THREE.BoxGeometry(0.95, 0.45, 0.95);
     const hitGeo = new THREE.SphereGeometry(1.15, 8, 8);
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+    const castPadGeo = new THREE.CylinderGeometry(0.58, 0.58, T + 0.08, 10);
+    const castHoleGeo = new THREE.CylinderGeometry(0.32, 0.32, T + 0.16, 8);
+    const castGoldMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.78, roughness: 0.25 });
+    const castHoleMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
     const layoutLabels = layout.labels && typeof layout.labels === "object" ? layout.labels : null;
 
     const countByName = new Map();
@@ -2104,6 +2137,7 @@ class Scene3DWorkbench {
       const oy = Number(hdr.origin?.[1]) || 0;
       const pinsArr = Array.isArray(hdr.pins) ? hdr.pins : [];
       const isFemale = String(hdr.style || "male").toLowerCase() === "female";
+      const isCastellatedHdr = Boolean(layout.castellated || hdr.castellated);
 
       const hw = cols * pitch + 0.4;
       const hd = rows * pitch + 0.4;
@@ -2124,13 +2158,23 @@ class Scene3DWorkbench {
           const pz = oy + r * pitch - H / 2;
           const pyTop = isFemale ? T + shroudH + 0.25 : T + 5.6;
 
+          // Phase M4 (§39.2): gold-plated castellated half-hole edge pads along PCB side edges
+          if (isCastellatedHdr && cols === 1 && Math.abs(Math.abs(px) - W / 2) <= 2.4) {
+            const edgeX = px < 0 ? -W / 2 : W / 2;
+            const cPad = new THREE.Mesh(castPadGeo, castGoldMat);
+            cPad.position.set(edgeX, T / 2, pz);
+            const cHole = new THREE.Mesh(castHoleGeo, castHoleMat);
+            cHole.position.set(edgeX, T / 2, pz);
+            targetGroup.add(cPad, cHole);
+          }
+
           const pinInfo = pinName ? profilePinMap.get(pinName) || null : null;
           const upPin = pinName ? String(pinName).toUpperCase() : "";
           const espAlias = isEsp32 ? this._resolveUart0Alias(upPin, profile, true) : upPin;
           const isUartOnlyPin = Boolean(!pinInfo && espAlias && uartPinSet.has(espAlias));
           const connectable = Boolean(pinInfo || isUartOnlyPin);
-          const powerRail = pinName && CONNECTABLE_POWER_RAILS.has(pinName) ? pinName : null;
-          const isDisplayPower = pinName && DISPLAY_POWER_LABELS.has(pinName);
+          const powerRail = resolvePowerRail(pinName, profile);
+          const isDisplayPower = pinName && DISPLAY_POWER_LABELS.has(upPin);
           const reserved = !connectable && !powerRail;
 
           let baseHex = 0x64748b;
@@ -2263,6 +2307,7 @@ class Scene3DWorkbench {
       const isUsbPart = kind === "usb" || (!kind && nameUpper === "USB");
       const isJackPart = kind === "jack";
       const isIcspPart = kind === "icsp" || (!kind && nameUpper === "ICSP");
+      const isSwdPart = kind === "swd";
       const isJumperPart =
         !kind && ((nameUpper === "BOOT" && !bp.pin) || nameUpper === "BOOT0" || nameUpper === "BOOT1" || nameUpper === "JUMPERS");
       const isXtalPart = !kind && (nameUpper === "XTAL" || nameUpper === "CRYSTAL" || nameUpper.includes("8MHZ"));
@@ -2438,6 +2483,30 @@ class Scene3DWorkbench {
         targetGroup.add(icspGroup);
         bSolidMeshes.push(baseMesh);
         this.boardSolidMeshes.push(baseMesh);
+      } else if (isSwdPart) {
+        // Phase M4 (§39.2): 1x3 horizontal SWD debug header/pads (visual-only, no hitMesh)
+        const swdGroup = new THREE.Group();
+        swdGroup.position.set(lx, T, lz);
+        const swdBase = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.max(pw, 7.6), 1.6, Math.max(pd, 2.4)),
+          shroudMat
+        );
+        swdBase.position.set(0, 0.8, 0);
+        swdGroup.add(swdBase);
+        const swdPinMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.74, roughness: 0.26 });
+        const swdPadGeo = new THREE.CylinderGeometry(0.75, 0.75, 0.14, 12);
+        const swdPinGeo = new THREE.CylinderGeometry(0.32, 0.32, 4.0, 8);
+        for (let i = 0; i < 3; i++) {
+          const oxSwd = (i - 1) * 2.54;
+          const pad = new THREE.Mesh(swdPadGeo, swdPinMat);
+          pad.position.set(oxSwd, 0.08, 0);
+          const p = new THREE.Mesh(swdPinGeo, swdPinMat);
+          p.position.set(oxSwd, 2.2, 0);
+          swdGroup.add(pad, p);
+        }
+        targetGroup.add(swdGroup);
+        bSolidMeshes.push(swdBase);
+        this.boardSolidMeshes.push(swdBase);
       } else if (isUsbPart) {
         const usbVariant = String(bp.variant || "").toLowerCase();
         const isUsbB = usbVariant === "usbb";
@@ -2603,9 +2672,11 @@ class Scene3DWorkbench {
         const isMcuPart = kind === "mcu" || nameUpper === "MCU";
         const mcuVariant = String(bp.variant || "").toLowerCase();
         const isDipMcu = isMcuPart && mcuVariant === "dip";
+        const isQfnMcu = isMcuPart && mcuVariant === "qfn";
         const isRfModule =
           isMcuPart &&
           !isDipMcu &&
+          !isQfnMcu &&
           mcuVariant !== "tqfp" &&
           (isEsp32 || /wroom|mini|esp32/i.test(String(bp.label || "")) || bp.variant === "wroom" || bp.variant === "mini");
         const rotDeg =
@@ -2657,6 +2728,42 @@ class Scene3DWorkbench {
             );
             lbl.rotation.x = -Math.PI / 2;
             lbl.position.set(0, dipH + 0.46, 0);
+            chipGroup.add(lbl);
+          }
+          targetGroup.add(chipGroup);
+          bSolidMeshes.push(chip);
+          this.boardSolidMeshes.push(chip);
+        } else if (isQfnMcu) {
+          // Phase M4 (§39.2): Low-profile square QFN package (RP2040 / RP2350), no protruding LQFP leads
+          const qfnH = 0.95;
+          const chip = new THREE.Mesh(
+            new THREE.BoxGeometry(pw, qfnH, pd),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.42 })
+          );
+          chip.position.set(0, qfnH / 2, 0);
+          chipGroup.add(chip);
+          // Subtle flush metallic perimeter pads under QFN edges
+          const padMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.72, roughness: 0.3 });
+          const padX = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.24, 0.16, pd * 0.82), padMat);
+          padX.position.set(0, 0.08, 0);
+          const padZ = new THREE.Mesh(new THREE.BoxGeometry(pw * 0.82, 0.16, pd + 0.24), padMat);
+          padZ.position.set(0, 0.08, 0);
+          chipGroup.add(padX, padZ);
+          // Pin-1 laser dot in corner
+          const pin1 = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.32, 0.32, 0.08, 10),
+            new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5 })
+          );
+          pin1.position.set(-pw / 2 + 0.95, qfnH + 0.02, -pd / 2 + 0.95);
+          chipGroup.add(pin1);
+          if (bp.label) {
+            const tex = makeBoardLabelTexture(bp.label, "#0f172a", "#cbd5e1");
+            const lbl = new THREE.Mesh(
+              new THREE.PlaneGeometry(pw * 0.86, pd * 0.44),
+              new THREE.MeshBasicMaterial({ map: tex })
+            );
+            lbl.rotation.x = -Math.PI / 2;
+            lbl.position.set(0, qfnH + 0.06, 0);
             chipGroup.add(lbl);
           }
           targetGroup.add(chipGroup);
@@ -3038,6 +3145,17 @@ class Scene3DWorkbench {
     if ((!list || list.length === 0) && pinName) {
       const alt = this._resolveUart0Alias(pinName, prof, false);
       if (alt) list = map.get(alt);
+    }
+    if ((!list || list.length === 0) && pinName && prof?.power_rails && typeof prof.power_rails === "object") {
+      const targetRail = String(pinName).toUpperCase();
+      const matched = [];
+      for (const [physPin, mappedRail] of Object.entries(prof.power_rails)) {
+        if (String(mappedRail || "").toUpperCase() === targetRail) {
+          const entries = map.get(physPin);
+          if (entries && entries.length > 0) matched.push(...entries);
+        }
+      }
+      if (matched.length > 0) list = matched;
     }
     if (!list || list.length === 0) return null;
     let chosen = list[0];
@@ -4992,35 +5110,46 @@ class Scene3DWorkbench {
         else this.store.selectBoard(true);
         const ns = isMulti ? this.store.getNodeState(nid) : null;
         const prof = ns?.profile || this.store.profile;
-        const isEsp = prof?.family === "esp32";
         const items = [
           {
             label: "✎ Viết code",
             onClick: () => this.onStudioAction("openCode", { nodeId: nid }),
           },
         ];
-        if (isEsp) {
-          const siblings =
-            typeof window.__vhalGetSiblingEsp32Boards === "function"
-              ? window.__vhalGetSiblingEsp32Boards(prof)
-              : (this.store?.boardsCatalog || []).filter(
-                  (b) =>
-                    String(b.family || "").toLowerCase() === "esp32" &&
-                    String(b.chip || b.layout?.model || "").toLowerCase() ===
-                      String(prof.chip || prof.layout?.model || "").toLowerCase()
-                );
-          const curFw = String(prof.framework || (prof.lang === "cpp" ? "arduino" : "idf")).toLowerCase();
-          const isAr = curFw === "arduino";
-          const targetFw = isAr ? "idf" : "arduino";
-          const paired = siblings.find(
-            (b) =>
-              b.id !== prof.id &&
-              String(b.framework || (b.lang === "cpp" ? "arduino" : "idf")).toLowerCase() === targetFw
-          );
-          if (paired) {
+        const siblings =
+          typeof window.__vhalGetSiblingFrameworkBoards === "function"
+            ? window.__vhalGetSiblingFrameworkBoards(prof)
+            : typeof window.__vhalGetSiblingEsp32Boards === "function" && prof?.family === "esp32"
+            ? window.__vhalGetSiblingEsp32Boards(prof)
+            : (this.store?.boardsCatalog || []).filter(
+                (b) =>
+                  String(b.family || "").toLowerCase() === String(prof?.family || "").toLowerCase() &&
+                  String(b.chip || b.layout?.model || "").toLowerCase() ===
+                    String(prof?.chip || prof?.layout?.model || "").toLowerCase()
+              );
+        if (siblings.length >= 2) {
+          for (const paired of siblings) {
+            if (!paired || paired.id === prof?.id) continue;
+            const targetFw = String(
+              paired.framework ||
+                (paired.lang === "cpp"
+                  ? "arduino"
+                  : String(paired.family || "").toLowerCase() === "rp2"
+                  ? "pico_sdk"
+                  : "idf")
+            ).toLowerCase();
+            const targetLabel =
+              targetFw === "arduino"
+                ? "Arduino (C++ — setup/loop)"
+                : targetFw === "pico_sdk"
+                ? "Pico SDK (C — main)"
+                : targetFw === "idf"
+                ? "ESP-IDF (C — app_main)"
+                : paired.name || paired.id;
             items.push({
-              label: isAr ? "⚙ Ngôn ngữ: chuyển sang ESP-IDF" : "⚙ Ngôn ngữ: chuyển sang Arduino",
-              onClick: () => this.onStudioAction("switchEsp32Lang", { nodeId: nid, nextBoardId: paired.id }),
+              label: `⚙ Ngôn ngữ: chuyển sang ${targetLabel}`,
+              onClick: () =>
+                this.onStudioAction("switchBoardFramework", { nodeId: nid, nextBoardId: paired.id }),
             });
           }
         }

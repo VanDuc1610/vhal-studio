@@ -1644,7 +1644,10 @@
       const model = String(profile?.layout?.model || "").toLowerCase();
       let prefix = "node";
       if (fam === "esp32" || String(boardId).startsWith("esp32")) prefix = "esp32";
-      else if (fam === "avr") {
+      else if (fam === "rp2" || String(boardId).startsWith("pico")) {
+        const chip = String(profile?.chip || "").toLowerCase();
+        prefix = chip === "rp2350" || model === "pico2" || String(boardId).startsWith("pico2") ? "pico2" : "pico";
+      } else if (fam === "avr") {
         if (model === "arduino_uno" || String(boardId).startsWith("uno")) prefix = "uno";
         else if (model === "arduino_nano" || String(boardId).startsWith("nano")) prefix = "nano";
         else if (model === "arduino_mega" || String(boardId).startsWith("mega")) prefix = "mega";
@@ -2075,8 +2078,14 @@
         return `${partLbl} · ${up}`;
       }
       if (up === "GND") return "GND · Đất chung";
+      if (up === "AGND") return "AGND · Đất tương tự (ADC)";
       if (up === "3V3") return "3V3 · Nguồn 3.3V";
       if (up === "5V") return "5V · Nguồn 5V";
+      if (up === "VBUS") return "VBUS · Nguồn 5V từ USB";
+      if (up === "VSYS") return "VSYS · Nguồn hệ thống (1.8–5.5V)";
+      if (up === "3V3_EN") return "3V3_EN · Bật/tắt bộ ổn áp 3.3V";
+      if (up === "ADC_VREF") return "ADC_VREF · Điện áp tham chiếu ADC";
+      if (up === "RUN") return "RUN · Khởi động lại (tích cực thấp)";
       if (up === "VIN") return "VIN · Nguồn vào";
       if (up === "IOREF") return "IOREF · Điện áp tham chiếu I/O";
       if (up === "AREF") return "AREF · Điện áp tham chiếu ADC";
@@ -2120,7 +2129,7 @@
           const defaultBusKey =
             (prof?.i2c_buses && Object.keys(prof.i2c_buses)[0]) ||
             (prof?.i2cs && Object.keys(prof.i2cs)[0]) ||
-            (prof?.family === "esp32" ? "I2C0" : "I2C1");
+            (prof?.family === "esp32" || prof?.family === "rp2" ? "I2C0" : "I2C1");
           const busLbl = wI2c.bus || defaultBusKey;
           if (wI2c.sda && String(wI2c.sda).toUpperCase() === lookupUp) i2cRoles.push(`${busLbl} SDA`);
           if (wI2c.scl && String(wI2c.scl).toUpperCase() === lookupUp) i2cRoles.push(`${busLbl} SCL`);

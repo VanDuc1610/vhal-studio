@@ -110,10 +110,12 @@
     if (m) return { name: m[1], kind: "uart" };
     m = s.match(/^(I2C\d+)_/);
     if (m) return { name: m[1], kind: "i2c" };
-    m = s.match(/^(TIM\d+|LEDC\d*)_/);
+    m = s.match(/^(TIM\d+|LEDC\d*|PWM\d+)_/);
     if (m) return { name: m[1], kind: "tim" };
     m = s.match(/^(ADC\d+)_/);
     if (m) return { name: m[1], kind: "adc" };
+    m = s.match(/^(SPI\d+)_/);
+    if (m) return { name: m[1], kind: "spi" };
     return null;
   }
 
@@ -589,13 +591,28 @@
 
       if (!pinout.clock || Object.keys(pinout.clock).length === 0) {
         const repTree = nodeRep?.clock?.config || nodeRep?.clock?.code || null;
-        if (repTree?.fixed === true || String(prof?.family || "").toLowerCase() === "avr") {
+        const famLower = String(prof?.family || "").toLowerCase();
+        if (repTree?.fixed === true || prof?.clock_tree?.fixed === true || famLower === "avr") {
           pinout.clock = { fixed: true, sysclk_mhz: Number(prof?.specs?.clock_mhz) || 16 };
-        } else if (String(prof?.family || "") === "esp32") {
+        } else if (famLower === "esp32") {
           const espClk = this._getEsp32ClockInfo(prof, repTree);
           pinout.clock = { cpu_mhz: espClk.defaultMhz };
+        } else if (repTree?.mode === "range" || famLower === "rp2") {
+          const defMhz =
+            Number(repTree?.reset_mhz) ||
+            (repTree?.sysclk ? Math.round(Number(repTree.sysclk) / 1e6) : 0) ||
+            (String(prof?.chip || "").toLowerCase() === "rp2350"
+              ? 150
+              : String(prof?.framework || "").toLowerCase() === "arduino"
+              ? 133
+              : 125);
+          pinout.clock = { sysclk_mhz: defMhz };
         } else {
-          pinout.clock = { sysclk_mhz: 16 };
+          const defMhz =
+            Number(repTree?.reset_mhz) ||
+            (repTree?.sysclk ? Math.round(Number(repTree.sysclk) / 1e6) : 0) ||
+            16;
+          pinout.clock = { sysclk_mhz: defMhz };
         }
       }
       return pinout;
@@ -870,7 +887,7 @@
         const empty = document.createElement("div");
         empty.className = "config-empty-hint";
         empty.textContent = hasBoard
-          ? "Board Generic dùng chân cố định — hãy chọn STM32 (Nucleo / Blue Pill), ESP32 hoặc Arduino AVR để cấu hình chân và clock."
+          ? "Board Generic dùng chân cố định — hãy chọn STM32 (Nucleo / Blue Pill), ESP32, Arduino AVR hoặc Raspberry Pi Pico để cấu hình chân và clock."
           : "Đặt board lên bàn để xem và chỉnh cấu hình chân, clock và ngoại vi.";
         this.bodyEl.appendChild(empty);
         return;
@@ -959,9 +976,22 @@
       const headersGrid = document.createElement("div");
       headersGrid.className = "config-headers-grid";
 
-      const headers = Array.isArray(prof.layout?.headers) && prof.layout.headers.length > 0
+      const baseHeaders = Array.isArray(prof.layout?.headers) && prof.layout.headers.length > 0
         ? prof.layout.headers
         : [{ name: "PINS", cols: 2, pins: (prof.pins || []).map((p) => p.name) }];
+
+      // Phase M4 (§39.5): Include non-header onboard pins (e.g. Pico GP25 LED) in an "Onboard" card
+      const headerPinSet = new Set();
+      for (const h of baseHeaders) {
+        for (const pn of h.pins || []) headerPinSet.add(pn);
+      }
+      const extraOnboardPins = (prof.pins || [])
+        .filter((p) => p && p.name && !headerPinSet.has(p.name))
+        .map((p) => p.name);
+      const headers =
+        extraOnboardPins.length > 0
+          ? [...baseHeaders, { name: "Onboard", cols: 1, pins: extraOnboardPins }]
+          : baseHeaders;
 
       for (const hdr of headers) {
         const card = document.createElement("div");
@@ -1345,15 +1375,36 @@
       const isFixedClock = Boolean(
         tree?.fixed === true ||
           prof?.clock_tree?.fixed === true ||
-          (tree && !isEsp && tree.hclk == null && tree.pclk1 == null && tree.sysclk != null) ||
           fam === "avr"
+      );
+      const isRangeClock = Boolean(
+        !isFixedClock &&
+          !isEsp &&
+          (tree?.mode === "range" || prof?.clock_tree?.mode === "range" || fam === "rp2")
       );
       const espClkInfo = isEsp ? this._getEsp32ClockInfo(prof, tree) : null;
       const fixedMhz = Math.round(((Number(tree?.sysclk) || 0) / 1e6) || Number(prof?.specs?.clock_mhz) || 16);
+      const chipLower = String(prof?.chip || "").toLowerCase();
+      const fwLower = String(prof?.framework || "").toLowerCase();
+      const rangeResetMhz =
+        Number(tree?.reset_mhz) ||
+        (chipLower === "rp2350" ? 150 : fwLower === "arduino" ? 133 : 125);
+      const rangeMinMhz = Math.round(((Number(tree?.min?.sysclk) || 0) / 1e6) || 12);
+      const rangeMaxMhz = Math.round(
+        ((Number(tree?.max?.sysclk) || 0) / 1e6) ||
+          Number(prof?.specs?.clock_mhz) ||
+          (chipLower === "rp2350" ? 150 : 133)
+      );
       const cfg =
         pinoutClk ||
         tree?.config ||
-        (isFixedClock ? { fixed: true, sysclk_mhz: fixedMhz } : isEsp ? { cpu_mhz: espClkInfo.defaultMhz } : { source: "hsi" });
+        (isFixedClock
+          ? { fixed: true, sysclk_mhz: fixedMhz }
+          : isEsp
+          ? { cpu_mhz: espClkInfo.defaultMhz }
+          : isRangeClock
+          ? { sysclk_mhz: rangeResetMhz }
+          : { source: "hsi" });
 
       const layout = document.createElement("div");
       layout.className = "config-clock-layout";
@@ -1364,7 +1415,7 @@
       fTitle.className = "config-card-title";
       fTitle.textContent = isFixedClock
         ? `Xung nhịp cố định (${prof.name || prof.id})`
-        : isEsp
+        : isEsp || isRangeClock
         ? `Cấu hình xung nhịp (${prof.name || prof.id})`
         : `Cấu hình Clock (${prof.name || prof.id})`;
       formCard.appendChild(fTitle);
@@ -1409,6 +1460,79 @@
         sp.textContent = "Tần số CPU (MHz)";
         fld.append(sp, sel);
         formCard.appendChild(fld);
+      } else if (isRangeClock) {
+        // Phase M4 (§39.2 & §39.5): Range-based SYSCLK form (RP2040 / RP2350 set_sys_clock_khz)
+        const quickRow = document.createElement("div");
+        quickRow.className = "config-form-grid";
+        const inpTarget = document.createElement("input");
+        inpTarget.id = "cfg-clock-sysclk-mhz";
+        inpTarget.type = "number";
+        inpTarget.min = "1";
+        inpTarget.max = "500";
+        inpTarget.step = "1";
+        const curRangeMhz = Number(
+          cfg.sysclk_mhz || (tree?.sysclk ? Math.round(tree.sysclk / 1e6) : rangeResetMhz)
+        );
+        inpTarget.value = String(curRangeMhz);
+
+        const targetFld = document.createElement("label");
+        targetFld.className = "config-field";
+        const tSp = document.createElement("span");
+        tSp.textContent = "SYSCLK (MHz)";
+        targetFld.append(tSp, inpTarget);
+
+        const applyRangeMhz = async (mhzVal) => {
+          const mhz = Number(mhzVal);
+          if (!Number.isFinite(mhz) || mhz <= 0) return;
+          const rounded = Math.round(mhz);
+          const nextClk = { sysclk_mhz: rounded };
+          await this.fetchClockTree(prof.id, nextClk);
+          this.render();
+          this.ensurePinoutAndMutate(nid, `Đặt SYSCLK ${rounded} MHz`, (pinout) => {
+            pinout.clock = nextClk;
+          });
+        };
+
+        const btnApplyMhz = document.createElement("button");
+        btnApplyMhz.id = "btn-cfg-clock-apply-mhz";
+        btnApplyMhz.type = "button";
+        btnApplyMhz.className = "btn btn-xs btn-primary";
+        btnApplyMhz.textContent = "Đặt SYSCLK";
+        btnApplyMhz.style.alignSelf = "end";
+        btnApplyMhz.addEventListener("click", () => applyRangeMhz(inpTarget.value));
+        quickRow.append(targetFld, btnApplyMhz);
+        formCard.appendChild(quickRow);
+
+        // Preset buttons (48 / 125 / 133 for RP2040; 48 / 125 / 150 for RP2350)
+        const presets = rangeMaxMhz >= 150 ? [48, 125, 150] : [48, 125, 133];
+        const presetRow = document.createElement("div");
+        presetRow.className = "config-clock-presets";
+        presetRow.style.display = "flex";
+        presetRow.style.flexWrap = "wrap";
+        presetRow.style.gap = "6px";
+        presetRow.style.marginTop = "8px";
+        for (const pMhz of presets) {
+          const pBtn = document.createElement("button");
+          pBtn.type = "button";
+          pBtn.className = `btn btn-xs${curRangeMhz === pMhz ? " btn-primary" : ""}`;
+          pBtn.dataset.clockPresetMhz = String(pMhz);
+          const tags = [];
+          if (pMhz === rangeResetMhz) tags.push("mặc định");
+          if (pMhz === rangeMaxMhz) tags.push("tối đa");
+          pBtn.textContent = tags.length > 0 ? `${pMhz} MHz (${tags.join(" / ")})` : `${pMhz} MHz`;
+          pBtn.addEventListener("click", () => {
+            inpTarget.value = String(pMhz);
+            applyRangeMhz(pMhz);
+          });
+          presetRow.appendChild(pBtn);
+        }
+        formCard.appendChild(presetRow);
+
+        const noteLine = document.createElement("div");
+        noteLine.className = "config-choice-why";
+        noteLine.style.marginTop = "8px";
+        noteLine.textContent = `Dải cho phép: ${rangeMinMhz}–${rangeMaxMhz} MHz (mặc định ${rangeResetMhz} MHz; đổi trong code bằng set_sys_clock_khz()).`;
+        formCard.appendChild(noteLine);
       } else {
         // Target SYSCLK quick input
         const quickRow = document.createElement("div");
@@ -1566,6 +1690,12 @@
           ? [["SYSCLK / F_CPU", tree.sysclk || fixedMhz * 1e6, maxMap.sysclk || null]]
           : isEsp
           ? [["SYSCLK", tree.sysclk, maxMap.sysclk], ["APB", tree.pclk1, maxMap.pclk1]]
+          : isRangeClock
+          ? [
+              ["SYSCLK", tree.sysclk, maxMap.sysclk],
+              ...(tree.clk_peri != null ? [["CLK_PERI", tree.clk_peri, maxMap.clk_peri || null]] : []),
+              ...(tree.clk_usb != null ? [["CLK_USB", tree.clk_usb, maxMap.clk_usb || null]] : []),
+            ]
           : [
               ["SYSCLK", tree.sysclk, maxMap.sysclk],
               ["HCLK", tree.hclk, maxMap.hclk],
@@ -1657,7 +1787,7 @@
         const uKeys = prof.uarts && typeof prof.uarts === "object" ? Object.keys(prof.uarts) : [];
         if (uKeys.length > 0) return uKeys[0];
         const famLower = String(prof.family || "").toLowerCase();
-        return famLower === "esp32" || famLower === "avr" ? "UART0" : "USART2";
+        return famLower === "esp32" || famLower === "avr" || famLower === "rp2" ? "UART0" : "USART2";
       })();
       if (!periphMap.has(defaultUart)) {
         const bar = document.createElement("div");
@@ -1926,8 +2056,11 @@
       const isSingleClock = Boolean(
         String(prof.family || "").toLowerCase() === "esp32" ||
           String(prof.family || "").toLowerCase() === "avr" ||
+          String(prof.family || "").toLowerCase() === "rp2" ||
           clkCfg?.fixed === true ||
           clkCode?.fixed === true ||
+          clkCfg?.mode === "range" ||
+          clkCode?.mode === "range" ||
           (clkCfg && clkCfg.hclk == null && clkCfg.pclk1 == null)
       );
       const clkRows = isSingleClock

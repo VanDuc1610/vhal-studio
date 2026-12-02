@@ -35,6 +35,32 @@
   };
   const POWER_RAILS = ["3V3", "5V", "GND"];
 
+  function getBoardPowerRails(profile) {
+    const pr = profile?.power_rails;
+    if (pr && typeof pr === "object") {
+      const present = new Set(Object.values(pr).map((v) => String(v || "").toUpperCase()).filter(Boolean));
+      const ordered = POWER_RAILS.filter((r) => present.has(r));
+      for (const r of present) {
+        if (!ordered.includes(r)) ordered.push(r);
+      }
+      if (ordered.length > 0) return ordered;
+    }
+    return [...POWER_RAILS];
+  }
+
+  function resolvePowerRail2D(pinName, profile) {
+    if (!pinName) return null;
+    const raw = String(pinName);
+    const up = raw.toUpperCase();
+    const pr = profile?.power_rails;
+    if (pr && typeof pr === "object") {
+      const mapped = pr[raw] ?? pr[up];
+      if (mapped) return String(mapped).toUpperCase();
+    }
+    if (up === "VIN") return "5V";
+    return POWER_RAILS.includes(up) ? up : null;
+  }
+
   function isLightTheme() {
     return document.documentElement?.dataset?.theme === "light";
   }
@@ -961,13 +987,15 @@
         pinPos.set(p.name, { x, y, side: isLeft ? "left" : "right", label: p.label || p.name, pinInfo: p });
       });
 
-      const railPos = {
-        "3V3": { x: -24, y: -bh / 2 },
-        "5V": { x: 0, y: -bh / 2 },
-        GND: { x: 24, y: -bh / 2 },
-      };
+      const rails = getBoardPowerRails(profile);
+      const railPos = {};
+      const railSpan = Math.min(bw - 32, Math.max(24, (rails.length - 1) * 24));
+      rails.forEach((rail, idx) => {
+        const x = rails.length === 1 ? 0 : -railSpan / 2 + (railSpan * idx) / (rails.length - 1);
+        railPos[rail] = { x, y: -bh / 2 };
+      });
 
-      return { bw, bh, pitch, pinPos, railPos };
+      return { bw, bh, pitch, pinPos, railPos, rails };
     }
 
     _isExpanderPart(part) {
@@ -1560,8 +1588,9 @@
         } catch (_err) {}
       });
 
-      // Power rails on top edge (3V3 / 5V / GND) — clickable + hover tooltip (U1b #4)
-      for (const rail of POWER_RAILS) {
+      // Power rails on top edge (from profile.power_rails or default 3V3 / 5V / GND) — clickable + hover tooltip (U1b #4)
+      const boardRails = Array.isArray(layout.rails) && layout.rails.length > 0 ? layout.rails : POWER_RAILS;
+      for (const rail of boardRails) {
         const rp = railPos[rail];
         const railValid = this.wiringStart?.kind === "instPin"
           ? this._isBoardPinValidTarget(this.wiringStart, nodeId, rail, null, true)
@@ -1813,7 +1842,8 @@
         const ne = layoutByNode.get(nid) || layoutByNode.values().next().value;
         if (!ne) continue;
         const part = this.store.getPartDef(inst.type);
-        const rail = ne.layout.railPos[pw.to];
+        const railKey = ne.layout.railPos[pw.to] ? pw.to : resolvePowerRail2D(pw.to, ne.profile);
+        const rail = railKey ? ne.layout.railPos[railKey] : null;
         if (!rail) continue;
 
         const p1 = this._getInstancePinWorldPos(inst, part, pw.role);
@@ -1845,7 +1875,8 @@
         const p = ne.layout.pinPos.get(pinName);
         if (p) return toBoardWorldForNode(nid, p.x, p.y);
         const up = String(pinName || "").toUpperCase();
-        const rail = ne.layout.railPos[up] || (up === "VIN" ? ne.layout.railPos["5V"] : null);
+        const mappedRail = resolvePowerRail2D(pinName, ne.profile);
+        const rail = ne.layout.railPos[up] || (mappedRail ? ne.layout.railPos[mappedRail] : null);
         if (rail) return toBoardWorldForNode(nid, rail.x, rail.y);
         return toBoardWorldForNode(nid, 0, 0);
       };
@@ -2685,7 +2716,10 @@
           optNone.textContent = `${pp.role.toUpperCase()}: Chưa nối`;
           sel.appendChild(optNone);
 
-          for (const rail of POWER_RAILS) {
+          const nodeProf =
+            (this.store.isMultiMode?.() ? this.store.getNodeProfile?.(inst.node) : this.store.profile) || null;
+          const availRails = getBoardPowerRails(nodeProf);
+          for (const rail of availRails) {
             const opt = document.createElement("option");
             opt.value = rail;
             opt.textContent = `${pp.role.toUpperCase()} → ${rail}`;

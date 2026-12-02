@@ -64,6 +64,12 @@
     if (model === "arduino_mega") {
       return "Arduino Mega 2560 · ATmega2560, 5V, 4 UART";
     }
+    if (chip === "rp2350" || model === "pico2") {
+      return "RP2350 Cortex-M33 · 150 MHz, 3.3V · Pico SDK / Arduino";
+    }
+    if (chip === "rp2040" || model === "pico" || fam === "rp2") {
+      return "RP2040 Cortex-M0+ · 133 MHz, 3.3V · Pico SDK / Arduino";
+    }
     if (fam === "avr") {
       return "Arduino AVR · 5V, 16 MHz, C++ (Arduino)";
     }
@@ -78,6 +84,7 @@
     if (fam === "stm32l4") return "STM32L4";
     if (fam === "stm32f1") return "STM32F1";
     if (fam === "esp32") return "ESP32";
+    if (fam === "rp2") return "Raspberry Pi Pico";
     if (fam.startsWith("stm32")) return fam.toUpperCase();
     return "Khác";
   }
@@ -333,6 +340,8 @@
         if (model === "arduino_nano") return { bg: pcbColor || "#006699", txt: "NANO" };
         if (model === "arduino_mega") return { bg: pcbColor || "#006699", txt: "MEGA" };
         if (fam === "avr") return { bg: pcbColor || "#006699", txt: "AVR" };
+        if (chip === "rp2350" || model === "pico2") return { bg: pcbColor || "#0f6b3a", txt: "PICO2" };
+        if (chip === "rp2040" || model === "pico" || fam === "rp2") return { bg: pcbColor || "#0f6b3a", txt: "PICO" };
         if (fam.startsWith("stm32")) return { bg: "#0d9488", txt: "STM" };
         return { bg: "#475569", txt: "MCU" };
       }
@@ -488,9 +497,10 @@
         const stm32Boards = allBoards.filter((b) => String(b.family || "").startsWith("stm32"));
         const esp32Boards = allBoards.filter((b) => String(b.family || "") === "esp32");
         const avrBoards = allBoards.filter((b) => String(b.family || "").toLowerCase() === "avr");
+        const rp2Boards = allBoards.filter((b) => String(b.family || "").toLowerCase() === "rp2");
         const otherBoards = allBoards.filter((b) => {
           const fam = String(b.family || "").toLowerCase();
-          return !fam.startsWith("stm32") && fam !== "esp32" && fam !== "avr";
+          return !fam.startsWith("stm32") && fam !== "esp32" && fam !== "avr" && fam !== "rp2";
         });
 
         if (esp32Boards.length > 0) {
@@ -626,6 +636,77 @@
               active: boardActive && activeBoardId === b.id,
               boardObj: b,
             });
+          }
+        }
+        if (rp2Boards.length > 0) {
+          // Phase M4 (§39.5): group Raspberry Pi Pico boards by chip (rp2040, rp2350), default Arduino
+          const rp2ChipGroups = new Map();
+          for (const b of rp2Boards) {
+            const model = String(b.layout?.model || "").toLowerCase();
+            const chipKey = String(
+              b.chip || (model === "pico2" || String(b.id || "").startsWith("pico2") ? "rp2350" : "rp2040")
+            ).toLowerCase();
+            if (!rp2ChipGroups.has(chipKey)) rp2ChipGroups.set(chipKey, []);
+            rp2ChipGroups.get(chipKey).push(b);
+          }
+          const rp2ChipOrder = [...rp2ChipGroups.entries()].sort(([a], [b]) => {
+            const rank = (k) => (k === "rp2040" ? 0 : k === "rp2350" ? 1 : 2);
+            return rank(a) - rank(b);
+          });
+          for (const [chipKey, grpBoards] of rp2ChipOrder) {
+            const activeIsGroup = boardActive && grpBoards.some((b) => b.id === activeBoardId);
+            const defaultBoard =
+              grpBoards.find((b) => String(b.framework || "").toLowerCase() === "arduino" || b.lang === "cpp") ||
+              grpBoards[0];
+            const targetId = activeIsGroup ? activeBoardId : defaultBoard.id;
+            const rpObj = grpBoards.find((b) => b.id === targetId) || defaultBoard;
+            const isPopRp = grpBoards.some((b) => popularBoardIds.has(b.id));
+            const desc = boardShortDescVi(rpObj);
+            const displayName =
+              chipKey === "rp2350"
+                ? "Raspberry Pi Pico 2"
+                : chipKey === "rp2040"
+                ? "Raspberry Pi Pico"
+                : String(defaultBoard.name || chipKey).replace(/\s*·\s*(Arduino|Pico SDK)$/i, "");
+            const model = String(rpObj?.layout?.model || "");
+            const extraKeys = [
+              chipKey,
+              model,
+              "rp2",
+              "pico",
+              "raspberry",
+              "rpi",
+              "pico sdk",
+              "sdk",
+              "arduino",
+              "arduino-pico",
+              "gp25",
+              "3.3v",
+            ];
+            if (chipKey === "rp2350" || model === "pico2") {
+              extraKeys.push("pico2", "pico 2", "rp2350", "rp2350a", "cortex-m33", "150mhz");
+            } else {
+              extraKeys.push("rp2040", "cortex-m0+", "133mhz", "125mhz");
+            }
+            for (const gb of grpBoards) {
+              extraKeys.push(gb.id, gb.name);
+            }
+            if (
+              (activeTab !== "popular" || isPopRp) &&
+              matchesQuery(displayName, "vi dieu khien", "board", "mcu", "Raspberry Pi Pico", desc, extraKeys)
+            ) {
+              mcuEntries.push({
+                sub: "Raspberry Pi Pico",
+                subFamily: "rp2",
+                boardId: targetId,
+                itemKey: chipKey,
+                name: displayName,
+                desc,
+                popular: isPopRp,
+                active: activeIsGroup,
+                boardObj: rpObj,
+              });
+            }
           }
         }
         for (const b of otherBoards) {
