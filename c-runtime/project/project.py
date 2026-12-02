@@ -2357,6 +2357,10 @@ def _effective_board(kind, detected, why, cfg_board, hint, kept):
         prof = board_profile(hint_ok)
         if prof.get("lang") == "cpp" and prof.get("framework", "arduino") == "arduino" and prof["family"] in ("esp32", "avr"):
             return hint_ok, f"có file .ino; giữ board đang chọn {hint_ok}", notes
+    if detected == "esp32_idf" and "app_main" in why and hint_ok:   # M2: app_main() chỉ đoán họ ESP32 → giữ S3/C3 IDF đang chọn
+        prof = board_profile(hint_ok)
+        if prof["family"] == "esp32" and prof.get("framework") == "idf":
+            return hint_ok, f"{why}; giữ board đang chọn {hint_ok}", notes
     if detected is None and hint_ok and kind in ("arduino", "single", "files"):
         return hint_ok, f"{why}; dùng board đang chọn {hint_ok}", notes
     return detected, why, notes
