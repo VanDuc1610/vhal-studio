@@ -10,7 +10,13 @@
 
 /* ---- Digital / analog --------------------------------------------------- */
 
+#if defined(VHAL_RP2)
+static uint8_t s_adc_bits = 10;          /* M4: arduino-pico mặc định analogRead 10 bit */
+static uint32_t s_aw_freq = 1000;        /* analogWriteFreq mặc định 1 kHz */
+static uint32_t s_aw_range = 255;        /* analogWriteRange mặc định 255 */
+#else
 static uint8_t s_adc_bits = 12;
+#endif
 static uint8_t s_aw_bits = 8;
 
 extern "C" void pinMode(uint8_t pin, uint8_t mode)
@@ -97,7 +103,18 @@ extern "C" uint32_t analogReadMilliVolts(uint8_t pin)
     return (uint32_t)esp32_pin_adc_raw12(pin) * 3300u / 4095u;
 }
 
+#if defined(VHAL_RP2)
+extern "C" void analogWriteResolution(uint8_t bits) { if (bits >= 1 && bits <= 16) { s_aw_bits = bits; s_aw_range = (1u << bits) - 1u; } }
+extern "C" void analogWriteRange(uint32_t range) { if (range >= 15 && range <= 65535) s_aw_range = range; }
+extern "C" void analogWriteFreq(uint32_t freq)
+{
+    if (freq < 100) freq = 100;
+    if (freq > 1000000) freq = 1000000;
+    s_aw_freq = freq;
+}
+#else
 extern "C" void analogWriteResolution(uint8_t bits) { if (bits >= 1 && bits <= 16) s_aw_bits = bits; }
+#endif
 
 extern "C" void analogWrite(uint8_t pin, int value)
 {
@@ -121,13 +138,23 @@ extern "C" void analogWrite(uint8_t pin, int value)
     }
     if (value > 255) value = 255;
     max = 255u;
+#elif defined(VHAL_RP2)
+    /* M4: arduino-pico — pinMode(OUTPUT) ngầm, mọi GP có PWM, thang analogWriteRange, tần số analogWriteFreq */
+    pinMode(pin, OUTPUT);
+    esp32_pin_pwm_freq(pin, s_aw_freq);
+    max = s_aw_range;
+    if ((uint32_t)value > max) value = (int)max;
 #endif
     esp32_pin_pwm(pin, (uint32_t)value, max);       /* 255 = sáng hẳn, như Arduino */
 }
 
 /* ---- Clock CPU (H2) ------------------------------------------------------ */
 
+#if defined(VHAL_RP2)
+static uint32_t s_cpu_mhz = VHAL_RP2_SYS_MHZ;
+#else
 static uint32_t s_cpu_mhz = 240;
+#endif
 
 extern "C" bool setCpuFrequencyMhz(uint32_t mhz)
 {
@@ -632,7 +659,12 @@ bool HardwareSerial::mapped() const
         if (!linked_) {
             char key[32];
             snprintf(key, sizeof key, "arduino:serial%d", num_);
+#if defined(VHAL_RP2)
+            vhal_warn_once(key, "Serial%d (%s) khong noi Serial Monitor (chi Serial = USB) va khong co day sang board khac",
+                           num_, port_);
+#else
             vhal_warn_once(key, "Serial%d khong noi Serial Monitor (chi Serial = UART0) va khong co day sang board khac", num_);
+#endif
         }
         return false;
     }
@@ -649,7 +681,9 @@ void HardwareSerial::begin(unsigned long baud, uint32_t config, int8_t rx, int8_
         frame[1] = par == 2 ? 'E' : par == 3 ? 'O' : 'N';
         frame[2] = stop == 3 ? '2' : '1';
         frame[3] = '\0';
-#if defined(VHAL_AVR)
+#if defined(VHAL_RP2)
+        (void)frame;   /* M4 (39.3): Serial = USB CDC: chỉ console, không chân, không dây */
+#elif defined(VHAL_AVR)
         vhal_cfg_uart("UART0", "D1", "D0", (uint32_t)baud, frame);
         /* M3: trên Uno/Nano/Mega, Serial (UART0) cũng ra thẳng chân D0/D1: có dây sang board khác thì gửi/nhận
          * qua dây (vẫn hiện trên Serial Monitor như chip USB-UART thấy TX) */
@@ -666,6 +700,12 @@ void HardwareSerial::begin(unsigned long baud, uint32_t config, int8_t rx, int8_
         static const int8_t def_rx[4] = { 0, 19, 17, 15 }, def_tx[4] = { 1, 18, 16, 14 };
         int n = num_ < 4 ? num_ : 3;
         rx = -1; tx = -1;
+#elif defined(VHAL_RP2)
+        /* M4: Serial1 = UART0 GP0/GP1, Serial2 = UART1 GP8/GP9 (arduino-pico); setTX/setRX trước begin() */
+        static const int8_t def_rx[3] = { -1, 1, 9 }, def_tx[3] = { -1, 0, 8 };
+        int n = num_ < 3 ? num_ : 2;
+        if (rx < 0) rx = (int8_t)rx_pin_;
+        if (tx < 0) tx = (int8_t)tx_pin_;
 #else
         static const int8_t def_rx[3] = { 3, 9, 16 }, def_tx[3] = { 1, 10, 17 };
         int n = num_ < 3 ? num_ : 2;
@@ -676,7 +716,11 @@ void HardwareSerial::begin(unsigned long baud, uint32_t config, int8_t rx, int8_
         if (tx < 0) tx = def_tx[n];
         esp32_pin_name(tx, txn);
         esp32_pin_name(rx, rxn);
+#if defined(VHAL_RP2)
+        snprintf(port_, sizeof port_, "UART%d", num_ - 1);   /* Serial1 -> UART0, Serial2 -> UART1 */
+#else
         snprintf(port_, sizeof port_, "UART%d", num_);
+#endif
         frame[0] = (char)('5' + ((config >> 2) & 3u));
         frame[1] = par == 2 ? 'E' : par == 3 ? 'O' : 'N';
         frame[2] = stop == 3 ? '2' : '1';
@@ -743,6 +787,12 @@ HardwareSerial Serial2(2);
 #if defined(VHAL_AVR_MEGA)
 HardwareSerial Serial3(3);
 #endif
+#if defined(VHAL_RP2)
+VhalRP2040 rp2040;
+uint32_t VhalRP2040::f_cpu() { return s_cpu_mhz * 1000000u; }
+uint64_t VhalRP2040::getCycleCount64() { return vhal_micros64() * (uint64_t)s_cpu_mhz; }
+uint32_t VhalRP2040::getCycleCount() { return (uint32_t)getCycleCount64(); }
+#endif
 
 /* ---- main --------------------------------------------------------------- */
 #ifndef VHAL_NO_MAIN
@@ -752,6 +802,10 @@ int main(void)
     esp32_pins_init();
 #if defined(VHAL_AVR)
     vhal_cfg_clock(16000000u, 16000000u, 16000000u, 16000000u);     /* H2: AVR 16 MHz cố định */
+#elif defined(VHAL_RP2)
+    vhal_cfg_clock(VHAL_RP2_SYS_MHZ * 1000000u, VHAL_RP2_SYS_MHZ * 1000000u,
+                   VHAL_RP2_SYS_MHZ * 1000000u, VHAL_RP2_SYS_MHZ * 1000000u);   /* M4: arduino-pico 133 / 150 MHz */
+    /* setup1()/loop1() (core1) không được gọi; project.plan cảnh báo lúc build (rp2_core1_unsupported) */
 #else
     vhal_cfg_clock(240000000u, 240000000u, 80000000u, 80000000u);   /* H2: Arduino-ESP32 khởi động 240 MHz */
 #endif

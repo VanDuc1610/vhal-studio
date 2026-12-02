@@ -181,12 +181,20 @@ _PIO_BOARDS = {"nucleo_f446re": "nucleo_f446re", "nucleo_f411re": "nucleo_f411re
                "bluepill_f103c8": "bluepill_f103", "bluepill_f103c6": "bluepill_f103",
                # M3 (38.3): Arduino AVR
                "uno": "uno_r3", "nanoatmega328": "nano_v3", "nanoatmega328new": "nano_v3",
-               "megaatmega2560": "mega2560_r3"}
+               "megaatmega2560": "mega2560_r3",
+               # M4 (39.3): Raspberry Pi Pico (PlatformIO: chỉ Arduino)
+               "pico": "pico_arduino", "rpipico": "pico_arduino", "rpipico2": "pico2_arduino"}
 # M3: FQBN (sketch.yaml / arduino-cli) -> board; khớp theo tiền tố, bỏ phần tùy chọn ":cpu=..."
 _FQBN_BOARDS = {"arduino:avr:uno": "uno_r3", "arduino:avr:nano": "nano_v3", "arduino:avr:mega": "mega2560_r3",
                 "esp32:esp32:esp32s3": "esp32s3_arduino", "esp32:esp32:esp32c3": "esp32c3_arduino",
-                "esp32:esp32:esp32": "esp32_arduino"}
+                "esp32:esp32:esp32": "esp32_arduino",
+                "rp2040:rp2040:rpipico2": "pico2_arduino", "rp2040:rp2040:rpipico": "pico_arduino",
+                "arduino:mbed_rp2040:pico": "pico_arduino"}
 AVR_FAMILY = "avr"          # dấu hiệu chỉ đủ họ (PORTB, avr/*, platform = atmelavr không board)
+RP2_SDK, RP2_ARDUINO = "rp2:sdk", "rp2:arduino"   # M4: chỉ đủ họ Pico (+ framework), chưa rõ Pico hay Pico 2
+_RP2_INO_SIGNS = re.compile(r"#\s*include\s*[<\"](?:pico/|hardware/)|\bARDUINO_ARCH_RP2040\b|\brp2040\s*\.|"
+                            r"\bvoid\s+(?:setup1|loop1)\s*\(")
+_RP2_C_SIGNS = re.compile(r"#\s*include\s*[<\"](?:pico/stdlib\.h|pico/stdio\.h|hardware/(?:gpio|pwm|adc|uart|i2c)\.h)")
 _AVR_SIGNS = re.compile(r"#\s*include\s*<(?:avr|util)/|\b(?:PORT|DDR|PIN)[B-L]\b|\b(?:TCCR\d[A-C]?|TIMSK\d|OCR\d[A-C]?|"
                         r"ADMUX|UCSR\d[A-C]|SREG)\b|\bISR\s*\(")
 
@@ -214,6 +222,55 @@ def _detect_sketch_yaml(kept):
         return None, f"{path}: nhiều profile ({', '.join(fq)}) — hãy chọn board"
     b = _fqbn_board(fq[0])
     return (b, f"{path}: fqbn {fq[0]}") if b else (None, f"{path}: fqbn {fq[0]} chưa hỗ trợ")
+
+
+def _cmake_text(text):
+    """CMake: bỏ comment '#' tới cuối dòng (trừ '#' nằm trong chuỗi "...")."""
+    out = []
+    for line in text.splitlines():
+        q, cut = False, len(line)
+        for i, ch in enumerate(line):
+            if ch == '"':
+                q = not q
+            elif ch == "#" and not q:
+                cut = i
+                break
+        out.append(line[:cut])
+    return "\n".join(out)
+
+
+def _cmake_files(kept):
+    return [(q, _cmake_text(c)) for q, c in kept.items() if q.split("/")[-1] == "CMakeLists.txt"]
+
+
+def _detect_cmake_pico(kept):
+    """M4 (39.3): CMakeLists.txt của Pico SDK -> (board | RP2_SDK | None | False, lý do). Chỉ đọc văn bản, không chạy CMake."""
+    pico = [(q, t) for q, t in _cmake_files(kept)
+            if re.search(r"\bpico_sdk_init\s*\(|\bpico_add_extra_outputs\s*\(|pico_sdk_import\.cmake", t)]
+    if not pico:
+        return False, ""
+    for q, t in pico:
+        m = re.search(r'\bset\s*\(\s*PICO_BOARD\s+"?([\w-]+)"?', t)
+        if m:
+            name = m.group(1).lower()
+            if name in ("pico2", "pico2_w"):
+                return "pico2_sdk", f"{q}: PICO_BOARD {m.group(1)}"
+            if name in ("pico", "pico_w"):
+                return "pico_sdk", f"{q}: PICO_BOARD {m.group(1)}"
+            return None, f"{q}: PICO_BOARD {m.group(1)} chưa hỗ trợ (chỉ pico / pico2)"
+        m = re.search(r'\bset\s*\(\s*PICO_PLATFORM\s+"?(rp2350[\w-]*|rp2040)"?', t, re.I)
+        if m:
+            b = "pico2_sdk" if m.group(1).lower().startswith("rp2350") else "pico_sdk"
+            return b, f"{q}: PICO_PLATFORM {m.group(1)}"
+    return RP2_SDK, f"{pico[0][0]}: dự án Pico SDK (pico_sdk_init)"
+
+
+def cmake_stdio_usb(kept):
+    """M4: pico_enable_stdio_usb(<t> 1) và không bật stdio UART -> console USB."""
+    t = "\n".join(c for _, c in _cmake_files(kept))
+    usb = re.search(r"\bpico_enable_stdio_usb\s*\(\s*\S+\s+1\s*\)", t)
+    uart = re.search(r"\bpico_enable_stdio_uart\s*\(\s*\S+\s+1\s*\)", t)
+    return bool(usb and not uart)
 
 
 def _detect_ioc(kept):
@@ -273,6 +330,8 @@ def _content_guess(texts):
         return "nucleo_f446re", "code gọi HAL_Init (STM32)"
     if re.search(r"\bvoid\s+app_main\s*\(", joined):
         return "esp32_idf", "code có app_main()"
+    if _RP2_C_SIGNS.search(joined):
+        return RP2_SDK, "code dùng Pico SDK (pico/stdlib.h, hardware/...)"
     if re.search(r"\bvoid\s+setup\s*\(", joined) and re.search(r"\bvoid\s+loop\s*\(", joined):
         return "esp32_arduino", "code có setup() + loop()"
     if "vhal.h" in joined:
@@ -291,7 +350,12 @@ def detect(kept):
     b, why = _detect_sketch_yaml(kept)
     if b is not False:
         return "arduino", b, why
+    b, why = _detect_cmake_pico(kept)
+    if b is not False:
+        return ("single" if len(_sources(kept)) <= 1 else "files"), b, why
     if any(_ext(p) == ".ino" for p in kept):
+        if any(_RP2_INO_SIGNS.search(c) for q, c in kept.items() if _ext(q) in (".ino", ".c", ".cpp", ".h")):
+            return "arduino", RP2_ARDUINO, "code .ino dùng API Raspberry Pi Pico (pico/..., rp2040., setup1)"
         if any(_AVR_SIGNS.search(c) for q, c in kept.items() if _ext(q) in (".ino", ".c", ".cpp", ".h")):
             return "arduino", AVR_FAMILY, "code .ino dùng thanh ghi/thư viện AVR (PORTx, avr/...)"
         return "arduino", "esp32_arduino", "có file .ino"
@@ -335,6 +399,14 @@ def _avr_a0(profile):
     return sum(1 for p in profile.get("pins", []) if p["name"].startswith("D"))
 
 
+def _rp2_name(v):
+    """M4 (39.2): 25 / "25" / "GP25" / "GPIO25" -> "GP25"; None nếu không phải dạng chân Pico."""
+    if isinstance(v, bool) or not isinstance(v, (int, str)):
+        return None
+    m = re.fullmatch(r"(?:GPIO|GP)?\s*(\d{1,2})", str(v).strip(), flags=re.I)
+    return f"GP{int(m.group(1))}" if m else None
+
+
 def _avr_name(profile, v):
     """M3 (38.2): 'D13' / 13 / '13' / 'A0' / 'D14' (alias A0 trên Uno/Nano) -> tên chuẩn 'D13' / 'A0'."""
     if isinstance(v, bool) or not isinstance(v, (int, str)):
@@ -354,6 +426,10 @@ def _norm_pin(profile, v, what):
     family = profile["family"]
     if family == "avr":
         name = _avr_name(profile, v)
+    elif family == "rp2":
+        if isinstance(v, bool) or not isinstance(v, (int, str)):
+            raise ProjectError(f"{what}: chân phải là số hoặc chuỗi 'GPx'")
+        name = _rp2_name(v)
     elif family == "esp32":
         if isinstance(v, bool) or not isinstance(v, (int, str)):
             raise ProjectError(f"{what}: chân phải là số hoặc chuỗi 'GPIOx'")
@@ -366,7 +442,7 @@ def _norm_pin(profile, v, what):
         name = f"P{m.group(1)}{int(m.group(2))}" if m else None
     pins = _pin_table(profile)
     if not name or name not in pins:
-        hint = {"esp32": "GPIO0…GPIO39", "avr": "D0…D13, A0…A5"}.get(family, "PA0…PD2")
+        hint = {"esp32": "GPIO0…GPIO39", "avr": "D0…D13, A0…A5", "rp2": "GP0…GP22, GP25, GP26…GP28"}.get(family, "PA0…PD2")
         raise ProjectError(f"{what}: chân '{v}' không dùng được trên {profile['name']} ({hint}, xem bảng chân)")
     return name
 
@@ -469,6 +545,7 @@ def _resolve(profile, cfg_wiring, chk):
     src = {k: user.get(k, defaults.get(k, False)) for k in WIRING_KEYS}
     pins, used = _pin_table(profile), {}
     esp = profile["family"] == "esp32"
+    rp2 = profile["family"] == "rp2"            # M4: I2C chọn SDA/SCL tự do như ESP32, bus suy từ cặp chân
 
     def each(slots, fn):
         for s in slots or [None]:
@@ -589,7 +666,7 @@ def _resolve(profile, cfg_wiring, chk):
     v = src["i2c"]
     r["i2c"] = None
     if v not in (False, None):
-        v = obj(v, (("sda", "scl") if esp else ("bus",)) + I2C_DEVICES, "i2c", None)
+        v = obj(v, (("sda", "scl") if esp or rp2 else ("bus",)) + I2C_DEVICES, "i2c", None)
         if v is not None:
             devs, bad_addr = {}, []
             mcp_int = {"inta": None, "intb": None}
@@ -615,6 +692,17 @@ def _resolve(profile, cfg_wiring, chk):
                 sda = norm(v.get("sda"), "i2c.sda", slots, "sda")
                 scl = norm(v.get("scl"), "i2c.scl", slots, "scl")
                 bus = "I2C0"
+            elif rp2:
+                sda = norm(v.get("sda"), "i2c.sda", slots, "sda")
+                scl = norm(v.get("scl"), "i2c.scl", slots, "scl")
+                bus = next((n for n, b in (profile.get("i2cs") or {}).items()
+                            if sda in b["sda"] and scl in b["scl"]), None)
+                if bus is None and sda is not None and scl is not None:
+                    each(slots, lambda s: chk.error(
+                        f"i2c: {sda} (SDA) và {scl} (SCL) không cùng một bus I2C của RP2 "
+                        "(I2C0: SDA GP0/4/8/12/16/20, SCL GP1/5/9/13/17/21; I2C1: SDA GP2/6/10/14/18/26, SCL GP3/7/11/15/19/27)",
+                        slot=s))
+                bus = bus or "I2C0"
             else:
                 buses = profile.get("i2c_buses", {})
                 bus = v.get("bus", "I2C1")
@@ -862,6 +950,16 @@ def _resolve(profile, cfg_wiring, chk):
             if v != "UART0":
                 chk.add("warning", f"Serial Monitor nối {v}: Mô phỏng nhanh chỉ hiện UART0 (Serial); {v} dùng cho dây "
                         "sang board khác", slot="serial")
+            r["serial"] = v
+    elif v not in (False, None) and profile["family"] == "rp2":
+        # M4 (39.3): Pico SDK: console UART0 (mặc định) | UART1 | USB; Arduino: Serial luôn là USB
+        opts = list(profile.get("uarts", {})) + ["USB"]
+        if v not in opts:
+            chk.error(f"wiring.serial '{v}' không có (chọn: {', '.join(opts)})", slot="serial")
+        elif profile.get("framework") == "arduino" and v != "USB":
+            chk.add("warning", f"wiring.serial '{v}': với Arduino trên Pico, Serial Monitor luôn là USB (Serial); "
+                    f"{v} dùng qua Serial1/Serial2 và dây sang board khác", slot="serial")
+        else:
             r["serial"] = v
     elif v not in (False, None):
         uarts = SERIAL_UARTS.get(profile["family"])
@@ -1644,6 +1742,8 @@ def _link_pin(profile, raw):
     uart_pins = {p for u in (profile.get("uarts") or {}).values() for k in ("tx", "rx") for p in u[k]}
     if profile["family"] == "avr":                       # M3: D18 / 18 / A0
         name = _avr_name(profile, up)
+    elif profile["family"] == "rp2":                     # M4: GP5 / 5
+        name = _rp2_name(up)
     elif profile["family"] == "esp32":
         m = re.fullmatch(r"(?:GPIO|IO)?\s*(\d{1,2})", up.strip(), flags=re.I)
         name = f"GPIO{int(m.group(1))}" if m else None
@@ -2044,6 +2144,8 @@ def _pin_id(profile, name):
         return int(name[4:])
     if profile["family"] == "avr":                       # M3: số chân Arduino (A0 = 14 / 54)
         return int(name[1:]) + (_avr_a0(profile) if name[0] == "A" else 0)
+    if profile["family"] == "rp2":                       # M4: GP n -> n
+        return int(name[2:])
     return (ord(name[1]) - ord("A")) * 16 + int(name[2:])
 
 
@@ -2122,7 +2224,10 @@ def wiring_env(profile, w):
     uarts = SERIAL_UARTS.get(profile["family"], {})
     if w.get("serial") in uarts and w["serial"] != "USART2":
         parts.append(f"ser={uarts[w['serial']]}")
-    return {"VHAL_WIRING": ";".join(parts)}
+    env = {"VHAL_WIRING": ";".join(parts)}
+    if profile["family"] == "rp2" and w.get("serial") in ("UART1", "USB"):   # M4: console Pico SDK
+        env["VHAL_RP2_CONSOLE"] = w["serial"]
+    return env
 
 
 # --------------------------------------------------------------------------- Arduino .ino
@@ -2353,10 +2458,27 @@ def _effective_board(kind, detected, why, cfg_board, hint, kept):
             return hint_ok, f"{why}; giữ board đang chọn {hint_ok}", notes
         notes.append({"code": "board_guess", "message": f"{why}: đoán Arduino Uno R3 — đổi board nếu bạn dùng Nano/Mega"})
         return "uno_r3", why, notes
+    if detected in (RP2_SDK, RP2_ARDUINO):            # M4 (39.3): chỉ đủ họ Pico
+        want = "pico_sdk" if detected == RP2_SDK else "arduino"
+        hp = board_profile(hint_ok) if hint_ok else None
+        if hp and hp["family"] == "rp2":
+            if hp.get("framework") == want:
+                return hint_ok, f"{why}; giữ board đang chọn {hint_ok}", notes
+            same = ("pico2" if hp.get("chip") == "rp2350" else "pico") + ("_sdk" if want == "pico_sdk" else "_arduino")
+            notes.append({"code": "board_conflict",
+                          "message": f"{why} nhưng board đang chọn là {hint_ok} — dùng {same} (cùng chip, đúng framework)"})
+            return same, why, notes
+        guess = "pico_sdk" if want == "pico_sdk" else "pico_arduino"
+        notes.append({"code": "board_guess", "message": f"{why}: đoán Raspberry Pi Pico (RP2040) — đổi sang Pico 2 nếu bạn dùng RP2350"})
+        return guess, why, notes
     if kind == "arduino" and detected == "esp32_arduino" and why == "có file .ino" and hint_ok:
         prof = board_profile(hint_ok)
-        if prof.get("lang") == "cpp" and prof.get("framework", "arduino") == "arduino" and prof["family"] in ("esp32", "avr"):
+        if prof.get("lang") == "cpp" and prof.get("framework", "arduino") == "arduino" and prof["family"] in ("esp32", "avr", "rp2"):
             return hint_ok, f"có file .ino; giữ board đang chọn {hint_ok}", notes
+        if prof["family"] == "rp2":                    # M4: .ino + đang chọn Pico SDK -> bản Arduino cùng chip
+            same = "pico2_arduino" if prof.get("chip") == "rp2350" else "pico_arduino"
+            notes.append({"code": "board_conflict", "message": f"có file .ino nhưng {hint_ok} là Pico SDK — dùng {same}"})
+            return same, f"có file .ino; dùng {same}", notes
     if detected == "esp32_idf" and "app_main" in why and hint_ok:   # M2: app_main() chỉ đoán họ ESP32 → giữ S3/C3 IDF đang chọn
         prof = board_profile(hint_ok)
         if prof["family"] == "esp32" and prof.get("framework") == "idf":
@@ -2460,6 +2582,20 @@ def plan(board, files, engine="native"):
         wiring = {**wiring, "serial": serial}
     if why:
         warnings.append(why)
+    if profile["family"] == "rp2" and wiring is not None and profile.get("framework") == "pico_sdk" \
+            and cmake_stdio_usb(kept) and wiring.get("serial") in (None, "UART0"):
+        wiring = {**wiring, "serial": "USB"}        # M4: pico_enable_stdio_usb(t 1) -> console USB
+        warnings.append("CMakeLists.txt bật stdio USB (pico_enable_stdio_usb): Serial Monitor nối console USB")
+    if profile["family"] == "rp2":                  # M4 (39.1): core1 không chạy
+        for u in units:
+            if not u.get("user"):
+                continue
+            txt = kept.get(u["path"], "")
+            m = re.search(r"\bmulticore_launch_core1\s*\(|\bvoid\s+(?:setup1|loop1)\s*\(", txt)
+            if m:
+                line = txt.count("\n", 0, m.start()) + 1
+                warnings.append(f"{u['path']}:{line}: core1 KHÔNG chạy trong Mô phỏng nhanh M4 "
+                                "(multicore_launch_core1 / setup1 / loop1 bị bỏ qua) [rp2_core1_unsupported]")
 
     return {
         "board": board,
@@ -3648,6 +3784,11 @@ def _cp_pin_from_value(profile, v):
     m = re.fullmatch(r"GPIO_NUM_(\d+)", v)
     if m:
         v = m.group(1)
+    if profile.get("family") == "rp2":                   # M4: 25 / GP25 / LED_BUILTIN / PICO_DEFAULT_LED_PIN
+        if v.upper() in ("LED_BUILTIN", "PICO_DEFAULT_LED_PIN"):
+            return "GP25"
+        n = _rp2_name(v)
+        return n if n in names else None
     if profile.get("family") == "avr":                   # M3: 13 / D13 / A0 / LED_BUILTIN
         if v.upper() == "LED_BUILTIN":
             return "D13"

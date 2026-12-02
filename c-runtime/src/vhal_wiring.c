@@ -14,6 +14,8 @@
 #  define VHAL_WIRING_DEFAULT "v=1;led=60,61,62,63;btn=0H;adc=33,34;buz=38;seg=71,72;i2c=1:24,25;oled=60;lm75=72;lcd=39;dht=73:22;servo=20;sr04=74,75;rgb=16,17,77:0"
 #elif defined(VHAL_BOARD_BLUEPILL_F103)    /* F5 (PROJECT_SPEC 20.4): LED PC13, Serial USART1 */
 #  define VHAL_WIRING_DEFAULT "v=1;led=45;btn=-;adc=0,1;buz=16;seg=4,5;i2c=1:22,23;oled=60;lm75=72;lcd=39;dht=-;servo=8;sr04=-;rgb=-;ser=1"
+#elif defined(VHAL_RP2)          /* M4 (39.2): Pico / Pico 2 — chân = GP n, LED GP25, nút GP16 kích thấp */
+#  define VHAL_WIRING_DEFAULT "v=1;led=25,15,14,13;btn=16L;adc=26,27;buz=18;seg=10,11;i2c=0:5,4;oled=60;lm75=72;lcd=39;dht=20:22;servo=19;sr04=6,7;rgb=-;ws=22:8"
 #elif defined(VHAL_AVR_MEGA)     /* M3 (38.2): Mega 2560 — chân = số Arduino, A0 = 54 */
 #  define VHAL_WIRING_DEFAULT "v=1;led=13,12,11,10;btn=2,3;adc=54,55;buz=8;seg=4,5;i2c=0:21,20;oled=60;lm75=72;lcd=39;dht=7:22;servo=9;sr04=22,23;rgb=-;ws=6:8"
 #elif defined(VHAL_AVR)          /* M3: Uno R3 / Nano — A0 = 14 */

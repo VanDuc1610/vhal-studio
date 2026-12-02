@@ -67,7 +67,7 @@ bridge\.venv\Scripts\python -m uvicorn bridge.server:app --port 8040
 Mở http://localhost:8040.
 
 ## Tiến độ
-Đã xong: các giai đoạn B → H2, mở rộng linh kiện P1–P3, vi điều khiển M1 (STM32 F401/F407), M2 (ESP32-S3/C3), M3 (Arduino AVR). Đang làm: M4 Pico. Tiếp theo → M5 → M6 → P4 → H3–H6 → I. Chi tiết: [`coordination/ROADMAP.md`](coordination/ROADMAP.md), [`coordination/STATUS.md`](coordination/STATUS.md).
+Đã xong: các giai đoạn B → H2, mở rộng linh kiện P1–P3, vi điều khiển M1 (STM32 F401/F407), M2 (ESP32-S3/C3), M3 (Arduino AVR). Đang làm: M4 Pico. Tiếp theo: M5 → M6 → P4 → H3–H6 → I. Chi tiết: [`coordination/ROADMAP.md`](coordination/ROADMAP.md), [`coordination/STATUS.md`](coordination/STATUS.md).
 
 ## Cách làm
 Dự án được làm bởi ba agent AI theo hợp đồng chung: Claude (runtime, điều phối, kiểm thử), Codex (bridge), Gemini (web-ui). Quy tắc: [`AGENTS.md`](AGENTS.md).

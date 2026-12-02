@@ -48,6 +48,11 @@ BOARD_CLOCK = {
     "uno_r3": {"chip": "avr", "mcu": "ATmega328P", "reset_mhz": 16, "fixed": True},
     "nano_v3": {"chip": "avr", "mcu": "ATmega328P", "reset_mhz": 16, "fixed": True},
     "mega2560_r3": {"chip": "avr", "mcu": "ATmega2560", "reset_mhz": 16, "fixed": True},
+    # M4 (39.2): đổi trong dải bằng set_sys_clock_khz (Pico SDK 125 MHz, arduino-pico 133 MHz; RP2350 150 MHz)
+    "pico_sdk": {"chip": "rp2", "mcu": "RP2040", "reset_mhz": 125, "min_mhz": 12, "max_mhz": 133},
+    "pico_arduino": {"chip": "rp2", "mcu": "RP2040", "reset_mhz": 133, "min_mhz": 12, "max_mhz": 133},
+    "pico2_sdk": {"chip": "rp2", "mcu": "RP2350", "reset_mhz": 150, "min_mhz": 12, "max_mhz": 150},
+    "pico2_arduino": {"chip": "rp2", "mcu": "RP2350", "reset_mhz": 150, "min_mhz": 12, "max_mhz": 150},
 }
 AHB_DIVS = (1, 2, 4, 8, 16, 64, 128, 256, 512)
 APB_DIVS = (1, 2, 4, 8, 16)
@@ -71,11 +76,14 @@ def _issue(level, code, message, why="", fix="", **kw):
 
 def _family(profile):
     f = profile.get("family")
-    return f if f in ("esp32", "avr") else "stm32"
+    return f if f in ("esp32", "avr", "rp2") else "stm32"
 
 
-def _pwm_signal(profile):
-    """Tên tín hiệu PWM kiểu Arduino: LEDC (ESP32) / TIMER (AVR, M3)."""
+def _pwm_signal(profile, pin=None):
+    """Tên tín hiệu PWM kiểu Arduino: LEDC (ESP32) / TIMER (AVR, M3) / PWMn_A|B (RP2, M4)."""
+    if profile.get("family") == "rp2" and pin:
+        n = int(re.sub(r"\D", "", pin) or 0)
+        return f"PWM{(n >> 1) & 7}_{'AB'[n & 1]}"
     return "TIMER" if profile.get("family") == "avr" else "LEDC"
 
 
@@ -132,6 +140,9 @@ def _pin_signals(profile, pin):
         sig += [("adc", f) for f in funcs if re.fullmatch(r"ADC\d+", f)]
         if "pwm" in caps:
             sig.append(("pwm", "TIMER"))
+    if _family(profile) == "rp2":                        # M4: ADC0..2 (GP26..28), PWM mọi chân theo slice
+        sig += [("adc", f) for f in funcs if re.fullmatch(r"ADC\d", f)]
+        sig += [("pwm", f) for f in funcs if re.fullmatch(r"PWM\d+_[AB]", f)]
     if _family(profile) == "esp32":
         if pin in ESP32_ADC2:
             sig.append(("adc", f"ADC2_CH{ESP32_ADC2[pin]}"))
@@ -280,6 +291,13 @@ def normalize_clock(board, clock):
                                             "Board Arduino dùng thạch anh 16 MHz; mô phỏng không đổi clock.",
                                             "Bỏ cấu hình clock.")]
         return {"cpu_mhz": 16}, errs
+    if bc["chip"] == "rp2":                              # M4: một tần số sysclk trong dải
+        c = clock or {}
+        mhz = _num(c.get("sysclk_mhz", c.get("cpu_mhz")), bc["reset_mhz"]) if clock else bc["reset_mhz"]
+        if not isinstance(mhz, (int, float)) or mhz <= 0:
+            return None, [_issue("error", "clock_over", f"sysclk_mhz '{c.get('sysclk_mhz')}' không hợp lệ",
+                                 "Cần một số MHz dương.", f"Nhập số MHz, ví dụ {bc['reset_mhz']}.")]
+        return {"sysclk_mhz": mhz}, []
     if bc["chip"] == "esp32":
         cpu = _num((clock or {}).get("cpu_mhz"), bc["reset_mhz"]) if clock else bc["reset_mhz"]
         return {"cpu_mhz": cpu}, []
@@ -307,6 +325,21 @@ def clock_tree(board, clock=None):
         hz = 16 * MHZ
         return {"sysclk": hz, "hclk": None, "pclk1": None, "pclk2": None, "timclk1": hz, "timclk2": hz,
                 "max": {"sysclk": hz}, "fixed": True, "config": full, "errors": errs}
+    if bc.get("chip") == "rp2":                          # M4 (39.2): mode "range"
+        mx, mn = bc["max_mhz"] * MHZ, bc["min_mhz"] * MHZ
+        base = {"hclk": None, "pclk1": None, "pclk2": None, "timclk1": None, "timclk2": None, "mode": "range",
+                "fixed": False, "reset_mhz": bc["reset_mhz"], "min": {"sysclk": mn}, "max": {"sysclk": mx}}
+        if full is None:
+            return {"sysclk": None, **base, "config": None, "errors": errs}
+        hz = int(full["sysclk_mhz"] * MHZ)
+        if hz > mx:
+            errs.append(_issue("error", "clock_over", f"{bc['mcu']} vượt tối đa {bc['max_mhz']} MHz ({hz // MHZ} MHz)",
+                               "Chip vẫn có thể ép xung nhưng ngoài thông số nhà sản xuất (cần tăng điện áp lõi).",
+                               f"Đặt ≤ {bc['max_mhz']} MHz."))
+        elif hz < mn:
+            errs.append(_issue("error", "clock_over", f"{bc['mcu']} không chạy dưới {bc['min_mhz']} MHz",
+                               "PLL hệ thống cần tối thiểu bằng thạch anh 12 MHz.", f"Đặt ≥ {bc['min_mhz']} MHz."))
+        return {"sysclk": hz, **base, "timclk1": hz, "timclk2": hz, "config": full, "errors": errs}
     if bc.get("chip") == "esp32":
         cpu = full["cpu_mhz"]
         if cpu not in bc["cpu"]:
@@ -873,8 +906,10 @@ def _from_arduino(code, profile, board):
 
     def rec(pin_expr, func, path, t, m, **kw):
         pin, raw = _pin_of(code, profile, pin_expr)
-        if raw is not None and raw in ESP32_FLASH:
+        if raw is not None and raw in ESP32_FLASH and _family(profile) == "esp32":
             raw_pins.append((raw, func, path, _line(t, m.start())))
+        if pin and func == "pwm" and _family(profile) == "rp2":      # M4: tín hiệu theo slice của chân
+            kw["signal"] = _pwm_signal(profile, pin)
         if pin:
             _code_record(pins, pin, func, path, _line(t, m.start()), **kw)
 
@@ -910,6 +945,10 @@ def _from_arduino(code, profile, board):
                 rec(m.group(1), "pwm", path, t, m, signal=_pwm_signal(profile), hz=50)
     for path, t, m in code.finditer(_A_SERIAL):
         n = int(m.group(1) or 0)
+        if _family(profile) == "rp2":                    # M4: Serial = USB (không UART), Serial1/2 = UART0/1
+            if n == 0:
+                continue
+            n -= 1
         port = f"UART{n}"
         baud, why = code.int_of(m.group(2))
         d = {"baud": baud, "file": path, "line": _line(t, m.start())}
@@ -1111,6 +1150,88 @@ def _from_idf(code, profile, board):
     return pins, periph, clock, raw_pins
 
 
+_P_INIT = re.compile(r"\bgpio_init\s*\(\s*([^()]+?)\s*\)")
+_P_DIR = re.compile(r"\bgpio_set_dir\s*\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)")
+_P_PULL = re.compile(r"\bgpio_(pull_up|pull_down)\s*\(\s*([^()]+?)\s*\)")
+_P_IRQ = re.compile(r"\bgpio_set_irq_enabled(?:_with_callback)?\s*\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*,")
+_P_ADC = re.compile(r"\badc_gpio_init\s*\(\s*([^()]+?)\s*\)")
+_P_FUNC = re.compile(r"\bgpio_set_function\s*\(\s*([^,()]+?)\s*,\s*(GPIO_FUNC_\w+)\s*\)")
+_P_UART = re.compile(r"\buart_init\s*\(\s*uart([01])\s*,\s*([^()]+?)\s*\)")
+_P_I2C = re.compile(r"\bi2c_init\s*\(\s*i2c([01])\s*,\s*([^()]+?)\s*\)")
+_P_CLK = re.compile(r"\bset_sys_clock_khz\s*\(\s*([^,()]+?)\s*,")
+
+
+def _from_pico(code, profile, board):
+    """M4 (39.2): đọc tĩnh code Pico SDK -> pins/periph/clock như _from_idf."""
+    pins, periph = {}, {}
+
+    def pin_of(expr):
+        return _pin_of(code, profile, expr)[0]
+
+    dirs = {}
+    for path, t, m in code.finditer(_P_DIR):
+        p = pin_of(m.group(1))
+        if p:
+            v = code.resolve(m.group(2))
+            dirs[p] = (v in ("GPIO_OUT", "true", "1"), path, _line(t, m.start()))
+    pulls = {}
+    for path, t, m in code.finditer(_P_PULL):
+        p = pin_of(m.group(2))
+        if p:
+            pulls[p] = "up" if m.group(1) == "pull_up" else "down"
+    irq = {}
+    for path, t, m in code.finditer(_P_IRQ):
+        p = pin_of(m.group(1))
+        if p:
+            ev = code.resolve(m.group(2))
+            irq[p] = ("both" if "RISE" in ev and "FALL" in ev else "falling" if "FALL" in ev else "rising",
+                      path, _line(t, m.start()))
+    for p, (edge, path, line) in irq.items():
+        _code_record(pins, p, "exti", path, line, edge=edge, pull=pulls.get(p, "none"))
+    for p, (out, path, line) in dirs.items():
+        if p in irq:
+            continue
+        if out:
+            _code_record(pins, p, "gpio_out", path, line)
+        else:
+            _code_record(pins, p, "gpio_in", path, line, pull=pulls.get(p, "none"))
+    for path, t, m in code.finditer(_P_ADC):
+        p = pin_of(m.group(1))
+        if p:
+            sig = next((s for f, s in _pin_signals(profile, p) if f == "adc"), None)
+            _code_record(pins, p, "adc", path, _line(t, m.start()), signal=sig)
+    for path, t, m in code.finditer(_P_FUNC):
+        p = pin_of(m.group(1))
+        fn = m.group(2)
+        if not p:
+            continue
+        funcs = (_pins(profile).get(p) or {}).get("funcs") or []
+        if fn == "GPIO_FUNC_PWM":
+            _code_record(pins, p, "pwm", path, _line(t, m.start()), signal=_pwm_signal(profile, p))
+        elif fn in ("GPIO_FUNC_UART", "GPIO_FUNC_I2C"):
+            kind = "uart" if fn == "GPIO_FUNC_UART" else "i2c"
+            sig = next((f for f in funcs if f.startswith("UART" if kind == "uart" else "I2C")), None)
+            if sig:
+                _code_record(pins, p, kind, path, _line(t, m.start()), signal=sig)
+                port, role = sig.split("_", 1)
+                periph.setdefault(port, {"file": path, "line": _line(t, m.start())})[role.lower()] = p
+    for rx, kind in ((_P_UART, "UART"), (_P_I2C, "I2C")):
+        for path, t, m in code.finditer(rx):
+            port = f"{kind}{m.group(1)}"
+            d = periph.setdefault(port, {})
+            d.update(file=path, line=_line(t, m.start()))
+            val, why = code.int_of(m.group(2))
+            d["baud" if kind == "UART" else "hz"] = val
+            if why:
+                d["why"] = why
+    clock = None
+    for path, t, m in code.finditer(_P_CLK):
+        khz, _ = code.int_of(m.group(1))
+        if khz:
+            clock = {"sysclk_mhz": khz / 1000, "file": path, "line": _line(t, m.start())}
+    return pins, periph, clock, []
+
+
 def config_from_code(files, profile, board):
     """Cấu hình do code đặt: {"style","pins":{pin:[rec]},"periph":{name:{…}},"clock":{…}|None,
     "wifi":bool,"flash_pins":[(gpio,func,file,line)]}."""
@@ -1130,6 +1251,9 @@ def config_from_code(files, profile, board):
     elif board.endswith("_idf"):
         style = "idf"
         pins, periph, clock, raw = _from_idf(code, profile, board)
+    elif profile.get("framework") == "pico_sdk":        # M4
+        style = "pico_sdk"
+        pins, periph, clock, raw = _from_pico(code, profile, board)
     else:
         style = "arduino"
         pins, periph, clock, raw = _from_arduino(code, profile, board)
@@ -1933,11 +2057,15 @@ def _gen_esp(po, profile, board, nfiles, style):
     if cpu and cpu not in (80, 160, 240):
         raise P.ProjectError(f"ESP32 không chạy CPU {cpu} MHz (chỉ 80/160/240)")
     pins_sorted = sorted(cfgp.items(), key=lambda kv: _pin_key(kv[0]))
+    rp2 = _family(profile) == "rp2"
+
+    def num(pin):
+        return int(re.sub(r"\D", "", pin))
 
     def lab(pin):
-        return (cfgp.get(pin, {}).get("label") or f"PIN_{int(pin[4:])}") + "_PIN"
+        return (cfgp.get(pin, {}).get("label") or f"PIN_{num(pin)}") + "_PIN"
 
-    defs = [f"#define {lab(p)} {'GPIO_NUM_' if style == 'idf' else ''}{int(p[4:])}" for p, _ in pins_sorted]
+    defs = [f"#define {lab(p)} {'GPIO_NUM_' if style == 'idf' else ''}{num(p)}" for p, _ in pins_sorted]
     buses = {"uart": {}, "i2c": {}}
     for pin, c in cfgp.items():
         if c["func"] in buses:
@@ -1955,13 +2083,28 @@ def _gen_esp(po, profile, board, nfiles, style):
         for name, u in sorted(buses["uart"].items()):
             n = int(name[4:] or 0)
             baud = int((per.get(name) or {}).get("baud") or 115200)
+            if rp2:                                  # M4: arduino-pico Serial1 = UART0, Serial2 = UART1
+                ser = f"Serial{n + 1}"
+                if u.get("TX"):
+                    body.append(f"  {ser}.setTX({lab(u['TX'])});")
+                if u.get("RX"):
+                    body.append(f"  {ser}.setRX({lab(u['RX'])});")
+                body.append(f"  {ser}.begin({baud});")
+                continue
             ser = "Serial" if n == 0 else f"Serial{n}"
             body.append(f"  {ser}.begin({baud}, SERIAL_8N1, {lab(u['RX'])}, {lab(u['TX'])});"
                         if n and u.get("RX") and u.get("TX") else f"  {ser}.begin({baud});")
         for name, u in sorted(buses["i2c"].items()):
             w = "Wire1" if name.endswith("1") else "Wire"
-            body.append(f"  {w}.begin({lab(u['SDA'])}, {lab(u['SCL'])});" if u.get("SDA") and u.get("SCL")
-                        else f"  {w}.begin();")
+            if rp2:                                  # M4: Wire.setSDA/setSCL rồi begin()
+                if u.get("SDA"):
+                    body.append(f"  {w}.setSDA({lab(u['SDA'])});")
+                if u.get("SCL"):
+                    body.append(f"  {w}.setSCL({lab(u['SCL'])});")
+                body.append(f"  {w}.begin();")
+            else:
+                body.append(f"  {w}.begin({lab(u['SDA'])}, {lab(u['SCL'])});" if u.get("SDA") and u.get("SCL")
+                            else f"  {w}.begin();")
             if (per.get(name) or {}).get("hz"):
                 body.append(f"  {w}.setClock({int(per[name]['hz'])});")
         for pin, c in pins_sorted:
@@ -1971,6 +2114,8 @@ def _gen_esp(po, profile, board, nfiles, style):
                          f"  digitalWrite({L}, {'HIGH' if c.get('level') else 'LOW'});"]
             elif f in ("gpio_in", "exti"):
                 body.append(f"  pinMode({L}, {({'up': 'INPUT_PULLUP', 'down': 'INPUT_PULLDOWN'}).get(c.get('pull'), 'INPUT')});")
+            elif f == "pwm" and rp2:
+                body += [f"  pinMode({L}, OUTPUT);", f"  analogWriteFreq({int(c.get('hz') or 1000)});"]
             elif f == "pwm":
                 body.append(f"  ledcAttach({L}, {int(c.get('hz') or 1000)}, 8);")
         block = ["// VHAL CONFIG BEGIN — sinh bởi VHAL Studio từ cấu hình chân; sinh lại sẽ thay khối này", *defs,
@@ -2040,6 +2185,88 @@ def _gen_esp(po, profile, board, nfiles, style):
     return [{"path": path, "content": new}], "\n".join(block), []
 
 
+def _gen_pico(po, profile, board, nfiles):
+    """M4 (39.2): style pico_sdk — #define chân + vhal_board_init() gọi đầu main()."""
+    cfgp = po.get("pins") or {}
+    per = po.get("periph") or {}
+    mhz = (po.get("clock") or {}).get("sysclk_mhz")
+    pins_sorted = sorted(cfgp.items(), key=lambda kv: _pin_key(kv[0]))
+
+    def num(pin):
+        return int(re.sub(r"\D", "", pin))
+
+    def lab(pin):
+        return (cfgp.get(pin, {}).get("label") or f"PIN_{num(pin)}") + "_PIN"
+
+    inc = ['#include "pico/stdlib.h"']
+    defs = [f"#define {lab(p)} {num(p)}" for p, _ in pins_sorted]
+    body = []
+    if mhz:
+        inc.append('#include "hardware/clocks.h"')
+        body.append(f"  set_sys_clock_khz({int(mhz * 1000)}, true);")
+    buses = {"uart": {}, "i2c": {}}
+    for pin, c in cfgp.items():
+        if c["func"] in buses:
+            pn, role = c["signal"].split("_", 1)
+            buses[c["func"]].setdefault(pn, {})[role] = pin
+    for name in per:
+        if name.startswith("UART"):
+            buses["uart"].setdefault(name, {})
+        elif name.startswith("I2C"):
+            buses["i2c"].setdefault(name, {})
+    if buses["uart"]:
+        inc.append('#include "hardware/uart.h"')
+    for name, u in sorted(buses["uart"].items()):
+        n = int(name[4:] or 0)
+        body.append(f"  uart_init(uart{n}, {int((per.get(name) or {}).get('baud') or 115200)});")
+        for role in ("TX", "RX"):
+            if u.get(role):
+                body.append(f"  gpio_set_function({lab(u[role])}, GPIO_FUNC_UART);")
+    if buses["i2c"]:
+        inc.append('#include "hardware/i2c.h"')
+    for name, u in sorted(buses["i2c"].items()):
+        n = int(name[3:] or 0)
+        body.append(f"  i2c_init(i2c{n}, {int((per.get(name) or {}).get('hz') or 100000)});")
+        for role in ("SDA", "SCL"):
+            if u.get(role):
+                body += [f"  gpio_set_function({lab(u[role])}, GPIO_FUNC_I2C);", f"  gpio_pull_up({lab(u[role])});"]
+    adc = [p for p, c in pins_sorted if c["func"] == "adc"]
+    pwm = [(p, c) for p, c in pins_sorted if c["func"] == "pwm"]
+    if adc:
+        inc.append('#include "hardware/adc.h"')
+        body.append("  adc_init();")
+        body += [f"  adc_gpio_init({lab(p)});" for p in adc]
+    if pwm:
+        inc.append('#include "hardware/pwm.h"')
+    for pin, c in pins_sorted:
+        f, L = c["func"], lab(pin)
+        if f == "gpio_out":
+            body += [f"  gpio_init({L});", f"  gpio_set_dir({L}, GPIO_OUT);",
+                     f"  gpio_put({L}, {1 if c.get('level') else 0});"]
+        elif f in ("gpio_in", "exti"):
+            body += [f"  gpio_init({L});", f"  gpio_set_dir({L}, GPIO_IN);"]
+            if c.get("pull") == "up":
+                body.append(f"  gpio_pull_up({L});")
+            elif c.get("pull") == "down":
+                body.append(f"  gpio_pull_down({L});")
+        elif f == "pwm":
+            hz = int(c.get("hz") or 1000)
+            sys_hz = int((mhz or _bc(board)["reset_mhz"]) * MHZ)
+            div = max(1.0, sys_hz / (hz * 65536.0))
+            wrap = max(1, min(65535, int(sys_hz / (hz * div)) - 1))
+            body += [f"  gpio_set_function({L}, GPIO_FUNC_PWM);",
+                     f"  pwm_set_clkdiv(pwm_gpio_to_slice_num({L}), {div:.2f}f);",
+                     f"  pwm_set_wrap(pwm_gpio_to_slice_num({L}), {wrap});   /* ~{hz} Hz */",
+                     f"  pwm_set_enabled(pwm_gpio_to_slice_num({L}), true);"]
+    block = ["// VHAL CONFIG BEGIN — sinh bởi VHAL Studio từ cấu hình chân; sinh lại sẽ thay khối này", *inc, *defs,
+             "static void vhal_board_init(void)", "{", *body, "}", "// VHAL CONFIG END"]
+    path = next((p for p in sorted(nfiles) if p.endswith(".c") and re.search(r"\bint\s+main\s*\(", nfiles[p])), None) \
+        or "main.c"
+    old = nfiles.get(path) or "int main(void)\n{\n    stdio_init_all();\n    while (true) {\n        sleep_ms(10);\n    }\n}\n"
+    new = _insert_block(old, block, r"(\bint\s+main\s*\(\s*(?:void)?\s*\)\s*\{)", "vhal_board_init();")
+    return [{"path": path, "content": new}], "\n".join(block), []
+
+
 def _node_prefix(files, node):
     kept, _, _ = P.normalize(files)
     try:
@@ -2062,7 +2289,8 @@ def config_codegen(files, node=None, style=None):
         raise P.ProjectError("Chưa có cấu hình (pinout.json hoặc .ioc) để sinh code")
     if perrs:
         raise P.ProjectError("pinout.json còn lỗi: " + perrs[0])
-    auto = "hal" if _family(profile) == "stm32" else "idf" if board.endswith("_idf") else "arduino"
+    auto = "hal" if _family(profile) == "stm32" else "idf" if board.endswith("_idf") else \
+        "pico_sdk" if profile.get("framework") == "pico_sdk" else "arduino"
     if style not in (None, auto):
         raise P.ProjectError(f"style '{style}' không hợp với board {board} (dùng {auto})")
     for p, c in (po.get("pins") or {}).items():
@@ -2070,6 +2298,8 @@ def config_codegen(files, node=None, style=None):
             raise P.ProjectError(f"{p} không làm được {FUNC_VI[c['func']]}: {_why_not(profile, p, c['func'])}")
     if auto == "hal":
         out, snippet, notes = _gen_hal(po, profile, board, nfiles)
+    elif auto == "pico_sdk":
+        out, snippet, notes = _gen_pico(po, profile, board, nfiles)
     else:
         out, snippet, notes = _gen_esp(po, profile, board, nfiles, auto)
     if "system.json" in P.normalize(files)[0]:

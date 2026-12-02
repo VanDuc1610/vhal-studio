@@ -14,7 +14,10 @@ extern "C" {
 
 /* M2 (37.3): số GPIO theo chip (S3: GPIO0..48, C3: GPIO0..21, ESP32: GPIO0..39) */
 /* M3 (38.3): Arduino AVR dùng lại shim này; "GPIO n" = số chân Arduino (D0..; A0 = 14 trên Uno/Nano, 54 trên Mega) */
-#if defined(VHAL_AVR_MEGA)
+/* M4 (39.3): Pico / Pico 2 dùng lại shim này; "GPIO n" = GP n (GP0..GP29; 23/24/29 nội bộ) */
+#if defined(VHAL_RP2)
+#define ESP32_GPIO_COUNT 30
+#elif defined(VHAL_AVR_MEGA)
 #define ESP32_GPIO_COUNT 70
 #define AVR_A0 54
 #define AVR_NUM_ANALOG 16
@@ -57,7 +60,10 @@ void esp32_pin_pwm_freq(int gpio, uint32_t hz);     /* tần số LEDC (buzzer k
 #define ESP32_I2C_SDA_GPIO (vhal_wiring()->i2c_sda)
 #define ESP32_I2C_SCL_GPIO (vhal_wiring()->i2c_scl)
 /* Chân mặc định của Wire.begin() trên DevKit thật (không đổi theo đấu dây). */
-#if defined(VHAL_AVR_MEGA)          /* M3: I2C phần cứng cố định của AVR (TWI) */
+#if defined(VHAL_RP2)               /* M4: Wire = I2C0 GP4/GP5 (arduino-pico) */
+#define ESP32_WIRE_DEFAULT_SDA 4
+#define ESP32_WIRE_DEFAULT_SCL 5
+#elif defined(VHAL_AVR_MEGA)        /* M3: I2C phần cứng cố định của AVR (TWI) */
 #define ESP32_WIRE_DEFAULT_SDA 20
 #define ESP32_WIRE_DEFAULT_SCL 21
 #elif defined(VHAL_AVR)

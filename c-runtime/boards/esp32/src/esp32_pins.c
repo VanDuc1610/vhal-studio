@@ -30,7 +30,9 @@ static int adc_index(int g) { return vhal_wiring_adc(g); }
 
 const char *esp32_pin_name(int g, char *buf)
 {
-#if defined(VHAL_AVR)
+#if defined(VHAL_RP2)
+    snprintf(buf, 8, "GP%d", g);
+#elif defined(VHAL_AVR)
     if (g >= AVR_A0 && g < AVR_A0 + AVR_NUM_ANALOG) snprintf(buf, 8, "A%d", g - AVR_A0);
     else snprintf(buf, 8, "D%d", g);
 #else
@@ -41,7 +43,9 @@ const char *esp32_pin_name(int g, char *buf)
 
 int esp32_pin_exists(int g)
 {
-#if defined(VHAL_AVR)               /* M3: mọi chân 0..COUNT-1 (Nano A6/A7 chỉ analog: kiểm ở pin_config) */
+#if defined(VHAL_RP2)               /* M4: GP23 (SMPS), GP24 (VBUS), GP29 (VSYS/3) nội bộ; GP25 = LED */
+    return g >= 0 && g < ESP32_GPIO_COUNT && g != 23 && g != 24 && g != 29;
+#elif defined(VHAL_AVR)             /* M3: mọi chân 0..COUNT-1 (Nano A6/A7 chỉ analog: kiểm ở pin_config) */
     return g >= 0 && g < ESP32_GPIO_COUNT;
 #elif defined(VHAL_ESP32_S3)          /* M2: 22..25 không có; 26..32 flash, 33..37 PSRAM octal (bản R8) */
     return g >= 0 && g < ESP32_GPIO_COUNT && !(g >= 22 && g <= 37);
@@ -293,9 +297,11 @@ int esp32_pin_adc_raw12(int g)
     if (a < 0) {
         {
             const vhal_wiring_t *w = vhal_wiring();
-            char msg[96];
-            if (w->nadc == 2) snprintf(msg, sizeof msg, "khong noi bien tro ao (dang noi: GPIO%d = ADC0, GPIO%d = ADC1); doc ra 0", w->adc[0], w->adc[1]);
-            else if (w->nadc == 1) snprintf(msg, sizeof msg, "khong noi bien tro ao (dang noi: GPIO%d = ADC0); doc ra 0", w->adc[0]);
+            char msg[96], a0[8], a1[8];
+            if (w->nadc >= 1) esp32_pin_name(w->adc[0], a0);
+            if (w->nadc >= 2) esp32_pin_name(w->adc[1], a1);
+            if (w->nadc == 2) snprintf(msg, sizeof msg, "khong noi bien tro ao (dang noi: %s = ADC0, %s = ADC1); doc ra 0", a0, a1);
+            else if (w->nadc == 1) snprintf(msg, sizeof msg, "khong noi bien tro ao (dang noi: %s = ADC0); doc ra 0", a0);
             else snprintf(msg, sizeof msg, "khong noi bien tro ao (khong co bien tro nao duoc dau); doc ra 0");
             warn_pin(g, "noadc", msg);
         }
@@ -369,7 +375,11 @@ void esp32_pin_pwm_freq(int g, uint32_t hz)
     {   /* H2: pwm_cfg (LEDC) */
         char name[12];
         esp32_pin_name(g, name);
-#if defined(VHAL_AVR)
+#if defined(VHAL_RP2)
+        char slice[8];                                    /* M4: slice (n>>1)&7, kênh A=0 / B=1 */
+        snprintf(slice, sizeof slice, "PWM%d", (g >> 1) & 7);
+        vhal_cfg_pwm(name, slice, g & 1, (double)hz);
+#elif defined(VHAL_AVR)
         vhal_cfg_pwm(name, "TIMER", 0, (double)hz);       /* M3: Timer0/1/2 (Mega 0..5) của AVR */
 #else
         vhal_cfg_pwm(name, "LEDC", 0, (double)hz);

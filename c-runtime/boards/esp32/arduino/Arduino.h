@@ -70,11 +70,33 @@
 #elif defined(VHAL_AVR)
 #define LED_BUILTIN 13
 #define BUILTIN_LED LED_BUILTIN
+#elif defined(VHAL_RP2)
+#define LED_BUILTIN 25
+#define BUILTIN_LED LED_BUILTIN
+#define PIN_LED LED_BUILTIN
 #else
 #define LED_BUILTIN 2
 #define BUILTIN_LED LED_BUILTIN
 #endif
-#if defined(VHAL_AVR)
+#if defined(VHAL_RP2)
+/* M4 (39.3): kiểu arduino-pico — chân số = GP n, A0..A2 = GP26..28, A3 = GP29 (VSYS/3) */
+#define F_CPU (VHAL_RP2_SYS_MHZ * 1000000L)
+#if defined(VHAL_RP2350)
+#define VHAL_RP2_SYS_MHZ 150
+#else
+#define VHAL_RP2_SYS_MHZ 133
+#endif
+#define NUM_DIGITAL_PINS 30
+#define NUM_ANALOG_INPUTS 4
+static const uint8_t A0 = 26, A1 = 27, A2 = 28, A3 = 29;
+static const uint8_t SDA = 4, SCL = 5, PIN_WIRE0_SDA = 4, PIN_WIRE0_SCL = 5, PIN_WIRE1_SDA = 26, PIN_WIRE1_SCL = 27;
+static const uint8_t SS = 17, MOSI = 19, MISO = 16, SCK = 18;
+static const uint8_t PIN_SERIAL1_TX = 0, PIN_SERIAL1_RX = 1, PIN_SERIAL2_TX = 8, PIN_SERIAL2_RX = 9;
+#define NOT_AN_INTERRUPT -1
+#define digitalPinToInterrupt(p) ((p) < 30 ? (p) : NOT_AN_INTERRUPT)
+#define digitalPinHasPWM(p) ((p) < 30)
+#define analogInputToDigitalPin(p) ((p) < 4 ? (p) + 26 : -1)
+#elif defined(VHAL_AVR)
 /* M3 (38.3): Arduino AVR — chân analog là số chân Arduino (Uno/Nano A0 = 14, Mega A0 = 54) */
 #define F_CPU 16000000L
 #define NUM_DIGITAL_PINS ESP32_GPIO_COUNT
@@ -125,7 +147,7 @@ static const uint8_t SS = AVR_A0 == 54 ? 53 : 10, MOSI = AVR_A0 == 54 ? 51 : 11,
 #define A4 32
 #define A5 33
 #endif
-#if !defined(VHAL_AVR)
+#if !defined(VHAL_AVR) && !defined(VHAL_RP2)
 #define A6 34
 #define A7 35
 #define digitalPinToInterrupt(p) (p)
@@ -231,6 +253,10 @@ void pinMode(uint8_t pin, uint8_t mode);
 #if defined(VHAL_AVR)
 void analogReference(uint8_t mode);
 int vhal_avr_has_pwm(uint8_t pin);
+#endif
+#if defined(VHAL_RP2)
+void analogWriteFreq(uint32_t freq);       /* arduino-pico: mặc định 1 kHz */
+void analogWriteRange(uint32_t range);     /* mặc định 255 */
 #endif
 void digitalWrite(uint8_t pin, uint8_t val);
 /* M2 (37.3): LED RGB WS2812 (core 3.x). pin = chân GPIO hoặc RGB_BUILTIN; r, g, b 0..255. */
@@ -474,7 +500,11 @@ public:
     size_t write(const uint8_t *buffer, size_t size) override;
     using Print::write;
     operator bool() const { return true; }
+    bool setTX(int pin) { tx_pin_ = pin; return true; }     /* arduino-pico (M4): đổi chân trước begin() */
+    bool setRX(int pin) { rx_pin_ = pin; return true; }
+    bool setPinout(int tx, int rx) { tx_pin_ = tx; rx_pin_ = rx; return true; }
 private:
+    int tx_pin_ = -1, rx_pin_ = -1;
     bool mapped() const;
     int getc_();
     int num_;
@@ -492,6 +522,21 @@ extern HardwareSerial Serial3;
 
 void setup(void);
 void loop(void);
+#if defined(VHAL_RP2)
+/* M4 (39.1): setup1()/loop1() của core1 KHÔNG chạy trong Mô phỏng nhanh (cảnh báo khi build).
+ * Đối tượng rp2040 của arduino-pico (một phần): */
+class VhalRP2040 {
+public:
+    uint32_t f_cpu();
+    uint32_t getCycleCount();
+    uint64_t getCycleCount64();
+    int getFreeHeap() { return 200 * 1024; }
+    void reboot() { }
+    void idleOtherCore() { }
+    void resumeOtherCore() { }
+};
+extern VhalRP2040 rp2040;
+#endif
 #endif /* __cplusplus */
 
 /* <cstdio> (bị <string> kéo vào) đã #undef printf/puts/putchar: đặt lại chuyển

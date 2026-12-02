@@ -203,8 +203,23 @@ bool timerAlarmEnabled(hw_timer_t *t) { return t != NULL && t->alarm_on; }
 TwoWire Wire(0);
 TwoWire Wire1(1);
 
+static int wire_default(int num, int sda)
+{
+#if defined(VHAL_RP2)
+    if (num == 1) return sda ? 26 : 27;                  /* M4: Wire1 = I2C1 GP26/GP27 (arduino-pico) */
+#endif
+    (void)num;
+    return sda ? ESP32_WIRE_DEFAULT_SDA : ESP32_WIRE_DEFAULT_SCL;
+}
+
 bool TwoWire::begin(int sda, int scl, uint32_t frequency)
 {
+#if defined(VHAL_RP2)
+    if (sda < 0) sda = sda_;                             /* M4: Wire.setSDA()/setSCL() trước begin() */
+    if (scl < 0) scl = scl_;
+    if (sda < 0) sda = wire_default(num_, 1);
+    if (scl < 0) scl = wire_default(num_, 0);
+#endif
     sda_ = sda >= 0 ? sda : ESP32_WIRE_DEFAULT_SDA;     /* mặc định của Wire: SDA 21, SCL 22 */
     scl_ = scl >= 0 ? scl : ESP32_WIRE_DEFAULT_SCL;
     if (frequency) clock_ = frequency;
@@ -217,6 +232,10 @@ bool TwoWire::begin(int sda, int scl, uint32_t frequency)
 /* G3: slave. Callback onReceive/onRequest chạy trên luồng nhận như task I2C slave của arduino-esp32. */
 bool TwoWire::begin(uint8_t slaveAddr, int sda, int scl, uint32_t frequency)
 {
+#if defined(VHAL_RP2)
+    if (sda < 0) sda = sda_ >= 0 ? sda_ : wire_default(num_, 1);
+    if (scl < 0) scl = scl_ >= 0 ? scl_ : wire_default(num_, 0);
+#endif
     sda_ = sda >= 0 ? sda : ESP32_WIRE_DEFAULT_SDA;
     scl_ = scl >= 0 ? scl : ESP32_WIRE_DEFAULT_SCL;
     if (frequency) clock_ = frequency;

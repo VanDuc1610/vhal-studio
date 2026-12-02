@@ -23,6 +23,8 @@ public:
     size_t slaveWrite(const uint8_t *data, size_t n);
     bool end() { begun_ = false; return true; }
     bool setPins(int sda, int scl) { sda_ = sda; scl_ = scl; return true; }
+    bool setSDA(int sda) { sda_ = sda; return true; }      /* arduino-pico (M4) */
+    bool setSCL(int scl) { scl_ = scl; return true; }
     bool setClock(uint32_t frequency) { clock_ = frequency; return true; }
     uint32_t getClock() { return clock_; }
     uint8_t busNum() const { return num_; }
