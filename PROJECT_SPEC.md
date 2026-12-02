@@ -4443,3 +4443,77 @@ H2 (mục 29) làm tiếp. Tab "Cấu hình" của H2 là một mục trong "Cô
 - Timer APB2 của G4: TIM1, TIM8, TIM15, TIM16, TIM17, TIM20; G0 mọi timer dùng TIMCLK chung.
 
 **UI:** nhóm `STM32G0`, `STM32G4` thêm **sau** `STM32F1` (không đổi vị trí nhóm cũ). Starter code G0/G4: `SystemClock_Config()` dùng **HSI16 16 MHz** (không PLL, không boost), `#include "stm32g0xx_hal.h"` / `"stm32g4xx_hal.h"`. Regex tín hiệu nhận `LPUART\d+` và `(FD)?CAN\d+`. `can_xcvr` lọc chân `link:true`; nhãn chân TXD/RXD lấy từ `prof.cans`.
+
+## 41. Giai đoạn M6 — STM32 H7 và H5: NUCLEO-H743ZI2, NUCLEO-H563ZI (DỰ THẢO 03/12/2026; nền: mục 8, 12, 13.5, 15, 25, 26, 29, 36, 40; `EXPANSION_PHASES.md` mục 5)
+
+> **Trạng thái:** DỰ THẢO — chờ góp ý `bridge/REVIEW_M6_CONTRACT.md` (Codex) và `web-ui/REVIEW_M6_CONTRACT.md` (Gemini), rồi Claude chốt ở 41.8.
+>
+> **Phạm vi so với `EXPANSION_PHASES.md` ("H743/H750 → H563"):** H750 không có board Nucleo (chỉ STM32H750B-DK, kèm màn hình LCD), nên dự thảo **hoãn H750**. Lõi H750 giống H743, chỉ khác bộ nhớ. Việc bỏ/hoãn H750 là đổi phạm vi phase → **chờ chủ dự án quyết** (AGENTS 7); trong lúc chờ làm H743 + H563.
+>
+> **Công cụ:** Mô phỏng nhanh (shim) **không cần tải gì**. Renode H743 cần HAL ST thật: `cmsis-device-h7`, `stm32h7xx-hal-driver` (repo ST, `--depth 1`, vào `C:\vhal-tools\stm32`) → **chờ chủ dự án đồng ý tải**. Renode 1.17 **không có** platform H5 → H563 chỉ Mô phỏng nhanh ở M6 (như Pico ở M4); không cần tải CubeH5.
+>
+> **Thứ tự làm (runtime):** H743 native → H563 native → FDCAN H7/H5 native → Renode H743 (sau khi được tải).
+
+### 41.1 Phạm vi và định danh
+| id | Board | Chip | Clock tối đa / lúc reset | Bộ nhớ | Ghi chú |
+|---|---|---|---|---|---|
+| `nucleo_h743zi2` | NUCLEO-H743ZI2 (MB1364, Nucleo-144) | STM32H743ZIT6 (rev V), Cortex-M7 + FPU kép, L1 cache 16+16 KB | 480 MHz (VOS0) / HSI 64 MHz | Flash 2 MB, RAM 1 MB (DTCM 128 + AXI 512 + SRAM1–3 288 + SRAM4 64 + ITCM 64) | LD1 xanh lá PB0, LD2 vàng PE1, LD3 đỏ PB14; B1 PC13; USART3 PD8/PD9 = ST-LINK VCP; HSE = MCO 8 MHz của ST-LINK. ADC 16 bit. FDCAN1–2. |
+| `nucleo_h563zi` | NUCLEO-H563ZI (MB1404, Nucleo-144) | STM32H563ZIT6, Cortex-M33 (TrustZone tắt), ICACHE | 250 MHz (VOS0) / HSI 64 /2 = 32 MHz | Flash 2 MB, SRAM 640 KB | LD1 PB0, LD2 PF4, LD3 PG4; B1 PC13; USART3 PD8/PD9 = VCP; HSE 8 MHz. ADC 12 bit. FDCAN1–2. |
+
+- **Profile:** `family:"stm32h7"|"stm32h5"`, `lang:"c"`, `logic_v:3.3`, `specs` (`flash_kb`, `ram_kb`, `clock_mhz`, `adc_bits:16|12`, `unsimulated`). `defines`: `VHAL_BOARD_NUCLEO_H743ZI2` + `STM32H743xx`; `VHAL_BOARD_NUCLEO_H563ZI` + `STM32H563xx`; cùng `USE_HAL_DRIVER`.
+- **B1:** Nucleo-144 B1 có điện trở kéo xuống, nhấn nối VDD → kích **cao** cả hai board (Claude kiểm lại theo UM2407/UM3115 khi sinh; ghi đồng bộ 3 chỗ như 40.8).
+- **Engine:** H743: Mô phỏng nhanh + Renode (khi có HAL thật). H563: chỉ Mô phỏng nhanh; `engines()` không liệt kê Renode → UI/bridge xử lý như Pico (mục 39).
+- **Không mô phỏng ở M6** (`specs.unsimulated`): Ethernet, USB OTG, SDMMC, FMC/QSPI/OCTOSPI, LTDC/DMA2D/JPEG, DCMI, HRTIM, DFSDM, SAI, TrustZone/OTFDEC (H5), CORDIC/FMAC, DAC, RNG/HASH/CRYP, khung CAN-FD > 8 byte / BRS. **Cache/MPU: chỉ API** (gọi được, không mô phỏng thời gian/độ trễ, không cảnh báo).
+
+### 41.2 `boards.json` (Claude)
+- Mô hình bố cục mới **`layout.model:"nucleo144"`** (kích thước ~70 × 133,3 mm; đầu nối Zio CN7–CN10 + morpho CN11/CN12; ST-LINK tách được ở trên). Cả hai board dùng chung mô hình; nhãn chip, LED theo profile. Mọi `layout.parts[]` có `kind`. LED: 3 phần tử `kind:"led"` (`LD1` `#22c55e`, `LD2` `#eab308`, `LD3` `#ef4444`).
+- Đủ các khối như `nucleo_g474re`: `pins`, `i2c_buses`, `uarts`, `i2cs`, `cans`, `power`, `layout`, `wiring`, `leds`, `buttons`, `adc`, `uart`, `i2c`, `seg7`, `buzzer`, `temp`, `examples_dir`.
+- **Chân header Arduino (Zio):** D13 = PA5, D14/D15 = PB9/PB8 (I2C1), A0 = PA3 (H743) — Claude chốt toàn bộ bảng theo UM khi sinh, tránh chân VCP/Ethernet RMII/USB và chân `onboard`.
+- **Serial mặc định:** `wiring.serial = "USART3"` cả hai board; `uart` = `"USART3 · ST-LINK VCP (PD8/PD9)"`. Shim: USART3 dùng ô UART 3 (`ser=3`) — runtime ghi `ser=3` vì khác mặc định USART2 của shim.
+- **`cans`:** H743 `FDCAN1` (TX PD1 / RX PD0; thêm PB9/PB8, PA12/PA11 nếu đúng datasheet), `FDCAN2` (TX PB13 / RX PB12, PB6/PB5); H563 tương tự theo datasheet. Schema như G4.
+- **ADC:** H743 `adc.bits:16` (giá trị đọc tối đa 65535 ở `ADC_RESOLUTION_16B`); H563 12 bit.
+
+### 41.3 H2 `clock_tree` H7/H5 (Claude)
+Schema mục 29 mở rộng, trường mới **tùy chọn, có mặc định**:
+- `clock = {source, pll_src, m, n, p, q?, ahb, apb1, apb2, apb3?, apb4?, vos?}`.
+  - `source`: `hsi` | `hse` | `csi` (H7/H5 4 MHz) | `pll`. `pll_src`: `hsi` | `hse` | `csi`.
+  - PLL1: `m` = DIVM1, `n` = DIVN1, `p` = DIVP1 (H7: số chẵn hoặc 1), `q` = DIVQ1 (nguồn FDCAN tùy chọn).
+  - `ahb` = HPRE (H7: HCLK = SYSCLK/D1CPRE/HPRE, D1CPRE cố định 1 trên form); `apb1`/`apb2` = D2PPRE1/D2PPRE2 (H5: PPRE1/PPRE2); `apb3` = D1PPRE (H5: PPRE3); `apb4` = D3PPRE (chỉ H7). Mặc định 1, form H2 hiện ô theo `clock_tree.buses`.
+  - `vos`: 0..3 (H7 mặc định 1 khi > 64 MHz ở dạng rút gọn; H5 tương tự).
+- **Giới hạn:** H743 SYSCLK ≤ 480 MHz (VOS0) / ≤ 400 (VOS1), HCLK ≤ 240, mỗi PCLK ≤ 120. H563 SYSCLK ≤ 250 (VOS0) / ≤ 200 (VOS1), HCLK ≤ 250, PCLK ≤ 250.
+- **Lỗi mới `clock_vos`** (giống `clock_boost` ở 40.8): SYSCLK vượt ngưỡng của VOS đang chọn → `errors[]` mức `error`, `from:"config"|"code"`; code đặt > ngưỡng mà không gọi `__HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE0)` → `from:"code"`. Không chặn Run. Vượt max tuyệt đối → `clock_over`.
+- `clock_tree` trả `chip:"h7"|"h5"`, `reset_mhz:64|32`, `buses:["apb1","apb2","apb3","apb4"]` (H5 không có `apb4`); các khóa `pclk3`, `pclk4`, `timclk1`, `timclk2` như cũ.
+- Dạng rút gọn `{"sysclk_mhz": N}`: runtime tự giải PLL (nguồn HSI), đặt `vos` tối thiểu hợp lệ, chia AHB/APB để không vượt giới hạn.
+- Codegen HAL: H7 sinh `HAL_PWREx_ConfigSupply(PWR_LDO_SUPPLY)`, VOS, `RCC_OscInitStruct.PLL.PLLRGE/PLLVCOSEL`, latency theo bảng; H5 sinh VOS, `PLL1_VCIRANGE`, latency.
+
+### 41.4 Runtime — Mô phỏng nhanh (Claude)
+- Shim HAL dùng chung `boards/stm32f4` (như G0/G4): `VHAL_STM32H7`, `VHAL_STM32H5`. API khác: RCC (PLL1 DIVM/N/P/Q/R, PLLRGE, VCOSEL, D1CPRE/HPRE/D1PPRE/D2PPRE1/2/D3PPRE ở H7; `ClockType` mở rộng PCLK3/PCLK4), PWR (`HAL_PWREx_ConfigSupply`, `__HAL_PWR_VOLTAGESCALING_CONFIG`, `__HAL_PWR_GET_FLAG(PWR_FLAG_VOSRDY)`), GPIO (cổng A–K), I2C `Init.Timing`, UART FIFO/`ClockPrescaler`, ADC H7 (`ADC_RESOLUTION_16B`, `HAL_ADCEx_Calibration_Start(h, ADC_CALIB_OFFSET, ADC_SINGLE_ENDED)`, `ConversionDataManagement`), TIM như cũ.
+- **Cache/MPU (chỉ API):** `SCB_EnableICache/DCache`, `SCB_Disable*`, `SCB_Clean/InvalidateDCache(_by_Addr)`, `HAL_MPU_Enable/Disable/ConfigRegion` (H7), `HAL_ICACHE_Enable/Disable` (H5): no-op, trả `HAL_OK`.
+- Header mỏng `boards/stm32h7/include/`, `boards/stm32h5/include/` (`stm32h7xx_hal.h`, `stm32h7xx.h`, `main.h`, …).
+- **FDCAN:** dùng lại `stm32_fdcan.c` (mục 40.8) cho H7/H5: cùng API, cùng quy tắc khung classic, `[fdcan_fd_unsupported]`. Clock nhân FDCAN: H7 `FdcanClockSelection` HSE | PLL1Q | PLL2P (mặc định HSE như CubeMX H7); H5 PLL1Q mặc định. Tối đa 2 transceiver (mục 25.2).
+- **Ví dụ** (`examples/<id>/`): `01_blink` (LD1 PB0), `02_button_exti` (B1 → LD2), `03_adc_pwm` (biến trở A0 → PWM LD1; H743 in `ADC=65535 DUTY=999` ở mức tối đa, H563 `ADC=4095`), `04_uart_i2c_lm75` (USART3), `05_clock_max` (H743 480 MHz VOS0 → `SYSCLK=480000000`; H563 250 MHz → `SYSCLK=250000000`), `06_fdcan_loopback` (INTERNAL_LOOPBACK, `RX id=0x123 len=8`), H743 thêm `07_cache_mpu` (bật cache + MPU vùng AXI SRAM, in `CACHE OK`).
+- **Lab:** lab01–lab03 cho 2 id: `starter/h7.c`, `starter/h5.c`, `solutions/h7.c`, `solutions/h5.c`.
+- **Import:** `.ioc` (`Mcu.Name=STM32H743ZITx`, `STM32H563ZITx`) và `#include "stm32h7xx_hal.h"` / `"stm32h5xx_hal.h"` → board tương ứng (mỗi họ chỉ một board → không `board_guess`); mâu thuẫn `vhal.json` → `board_conflict`.
+
+### 41.5 Runtime — Renode H743 (Claude, sau khi được tải HAL H7)
+- `build_stm32.BOARDS`: `-mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard`, startup `startup_stm32h743xx.s`, linker riêng (Flash 0x08000000 2 MB, RAM chạy ở AXI SRAM 0x24000000 512 KB, stack DTCM).
+- `emu/renode/nucleo_h743zi2.repl` dựa trên `platforms/cpus/stm32h743.repl` có sẵn (+ LED/nút như `boards/nucleo_h753zi.repl`). Claude kiểm từng mô hình USART3/I2C/ADC/EXTI/TIM; mô hình thiếu/lệch thì tự viết (như `VhalG0EXTI`) hoặc bỏ feature tương ứng khỏi `features` và ghi lý do.
+- `renode_runner.FAMILY` thêm `"h7"`; `vhal_renode.py` `_clock_sync_h7`.
+
+### 41.6 Bridge (Codex)
+- Không danh sách board cứng, không nhánh theo `family`. H563 không có Renode → mọi đường chọn engine/chấm đi qua `api.engines()` như Pico.
+- `bridge/tests/test_phase_m6.py`: manifest/`/api/boards` 2 id; engines (H743 native + renode khi có, H563 chỉ native); `/api/examples` (7/6); `/api/labs` lab01–03 × 2, lab04 bị từ chối; grade lab01–03 native (Renode H743 khi có); B1 kích cao theo profile; Serial mặc định `USART3`; H2 `clock_vos`/`clock_over` và trường tùy chọn `apb3`/`apb4`/`vos` đi qua nguyên vẹn; hai node H743 + G474 nối CAN qua transceiver (FDCAN1 ↔ FDCAN1) native.
+
+### 41.7 UI (Gemini)
+- `<optgroup>` `STM32H7`, `STM32H5` thêm **sau** `STM32G4`; Ctrl+K `h7`, `h743`, `h5`, `h563`, `nucleo144`.
+- **Mô hình 3D/2D mới `nucleo144`** (bo dài hơn Nucleo-64, Zio + morpho, 3 LED). Dựng theo `layout.headers` trong profile, không hardcode chân.
+- H2 Clock: ô `apb3`/`apb4`/`vos` hiện theo `clock_tree.buses` / `chip`; nguồn `csi`; hiện `clock_vos` như lỗi clock khác. Thông tin board: Flash/RAM/clock/`adc_bits`/`specs.unsimulated`.
+- Starter code theo `family` (`#include "stm32h7xx_hal.h"` / `"stm32h5xx_hal.h"`, `SystemClock_Config()` dùng HSI không PLL; H7 có `HAL_PWREx_ConfigSupply(PWR_LDO_SUPPLY)`).
+- Thanh biến trở/ADC hiển thị theo `adc.bits` (0–65535 ở H743).
+- `web-ui/tests/test_m6_boards.py`.
+
+### 41.8 Đóng khi
+- Runtime: `check_boards` (ví dụ 2 board, lỗi biên dịch ngoại vi thiếu), `check_emu` (Renode H743 nếu đã có HAL thật), `check_labs` (lab01–03 × 2), `check_project` (`t_m6*`: chân, H2 `clock_vos`, import `.ioc`, FDCAN native, cache/MPU API) xanh.
+- Bridge pytest xanh; UI `test_m6_boards.py` xanh; `coordination/m6_accept_final.py` đạt; hồi quy toàn bộ không lỗi mới.
+
+**Câu hỏi mở cho góp ý:** (1) mô hình `nucleo144` có cần đủ morpho CN11/CN12 ở 2D hay chỉ Zio; (2) H563 không Renode — UI hiển thị giống Pico là đủ?; (3) `clock.vos` để người dùng chọn hay chỉ báo lỗi và để codegen tự chọn.
