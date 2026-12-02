@@ -1,7 +1,7 @@
 /*
  * stm32_fdcan.c — M5 (PROJECT_SPEC 40.3): FDCAN của STM32G4 qua bus CAN của VHAL (khung classic).
  *
- * Bitrate danh định = PCLK1 / (ClockDivider × NominalPrescaler × (1 + NominalTimeSeg1 + NominalTimeSeg2)).
+ * Bitrate danh định = clock nhân (PCLK1 | HSE 24 MHz | PLLQ, PROJECT_SPEC 40.8) / (ClockDivider × NominalPrescaler × (1 + NominalTimeSeg1 + NominalTimeSeg2)).
  * Bộ lọc: tối đa 28 chuẩn + 8 mở rộng (MASK / DUAL / RANGE; TO_RXFIFO0/1 / REJECT), khung không khớp theo
  * HAL_FDCAN_ConfigGlobalFilter (mặc định sau Init: nhận vào FIFO0 như chip reset). Rx FIFO 3 khung (đầy: mất khung).
  * Tx: gửi ngay khi bus có dây (vhal_link_can_tx), TxBufferComplete gọi ngay; INTERNAL/EXTERNAL_LOOPBACK tự nhận.
@@ -150,7 +150,9 @@ static uint32_t bitrate_of(const FDCAN_HandleTypeDef *h)
     static const uint32_t cdiv[16] = {1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30};
     uint32_t pre = h->Init.NominalPrescaler ? h->Init.NominalPrescaler : 1u;
     uint32_t tq = 1u + h->Init.NominalTimeSeg1 + h->Init.NominalTimeSeg2;
-    return HAL_RCC_GetPCLK1Freq() / cdiv[h->Init.ClockDivider & 0xFu] / (pre * tq);
+    uint32_t k = vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_HSE ? 24000000u
+               : vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL ? vhal_stm32_pllq_hz : HAL_RCC_GetPCLK1Freq();
+    return k / cdiv[h->Init.ClockDivider & 0xFu] / (pre * tq);
 }
 
 static const char *mode_name(uint32_t m)

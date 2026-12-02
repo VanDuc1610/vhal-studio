@@ -1,0 +1,8 @@
+CC=C:\msys64\ucrt64\bin\gcc.exe
+CXX=C:\msys64\ucrt64\bin\g++.exe
+[PASS] nucleo_l476rg/01_blink_button_hal.c build (khong warning)
+[PASS] nucleo_l476rg/01_blink_button_hal.c chay (khong WARN)
+[PASS] nucleo_l476rg/02_exti_adc_pwm.c build (khong warning)
+[PASS] nucleo_l476rg/02_exti_adc_pwm.c chay (khong WARN)
+
+4/4 passed

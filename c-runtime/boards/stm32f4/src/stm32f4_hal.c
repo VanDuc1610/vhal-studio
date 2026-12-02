@@ -554,6 +554,9 @@ HAL_StatusTypeDef HAL_RCC_OscConfig(RCC_OscInitTypeDef *o)
         vco = (uint64_t)src / o->PLL.PLLM * o->PLL.PLLN;
         s_pll_r_hz = (uint32_t)(vco / o->PLL.PLLR);
         s_pll_p_hz = o->PLL.PLLP ? (uint32_t)(vco / o->PLL.PLLP) : 0;
+#if defined(VHAL_STM32G)
+        vhal_stm32_pllq_hz = o->PLL.PLLQ ? (uint32_t)(vco / o->PLL.PLLQ) : 0;
+#endif
     }
     return HAL_OK;
 }
@@ -586,7 +589,18 @@ static uint32_t sysclk_of(uint32_t source)
     }
 }
 
+#if defined(VHAL_STM32G)
+uint32_t vhal_stm32_fdcan_clksel = RCC_FDCANCLKSOURCE_PCLK1;   /* như CubeMX; chip reset là HSE */
+uint32_t vhal_stm32_pllq_hz;
+HAL_StatusTypeDef HAL_RCCEx_PeriphCLKConfig(RCC_PeriphCLKInitTypeDef *p)
+{
+    if (p == NULL) return HAL_ERROR;
+    if (p->PeriphClockSelection & RCC_PERIPHCLK_FDCAN) vhal_stm32_fdcan_clksel = p->FdcanClockSelection;
+    return HAL_OK;
+}
+#else
 HAL_StatusTypeDef HAL_RCCEx_PeriphCLKConfig(RCC_PeriphCLKInitTypeDef *p) { return p ? HAL_OK : HAL_ERROR; }
+#endif
 void HAL_RCCEx_EnableMSIPLLMode(void) { }
 #if defined(VHAL_STM32G)
 HAL_StatusTypeDef HAL_PWREx_ControlVoltageScaling(uint32_t VoltageScaling)
@@ -638,7 +652,18 @@ static uint32_t sysclk_of(uint32_t source)
     }
 }
 
+#if defined(VHAL_STM32G)
+uint32_t vhal_stm32_fdcan_clksel = RCC_FDCANCLKSOURCE_PCLK1;   /* như CubeMX; chip reset là HSE */
+uint32_t vhal_stm32_pllq_hz;
+HAL_StatusTypeDef HAL_RCCEx_PeriphCLKConfig(RCC_PeriphCLKInitTypeDef *p)
+{
+    if (p == NULL) return HAL_ERROR;
+    if (p->PeriphClockSelection & RCC_PERIPHCLK_FDCAN) vhal_stm32_fdcan_clksel = p->FdcanClockSelection;
+    return HAL_OK;
+}
+#else
 HAL_StatusTypeDef HAL_RCCEx_PeriphCLKConfig(RCC_PeriphCLKInitTypeDef *p) { return p ? HAL_OK : HAL_ERROR; }
+#endif
 HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(struct __ADC_HandleTypeDef *hadc) { return hadc ? HAL_OK : HAL_ERROR; }
 #else
 HAL_StatusTypeDef HAL_RCC_OscConfig(RCC_OscInitTypeDef *o)

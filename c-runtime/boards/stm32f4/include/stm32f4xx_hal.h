@@ -641,7 +641,9 @@ void HAL_SYSCFG_StrobeDBattpinsConfig(uint32_t ConfigDeadBattery);
 #define __HAL_RCC_CRC_CLK_ENABLE()     __VHAL_NOP_MACRO()
 #define __HAL_RCC_ADC12_CONFIG(x)  ((void)(x))
 #define __HAL_RCC_ADC_CONFIG(x)    ((void)(x))
-#define __HAL_RCC_FDCAN_CONFIG(x)  ((void)(x))
+extern uint32_t vhal_stm32_fdcan_clksel;     /* M5: nguồn clock nhân FDCAN (RCC_FDCANCLKSOURCE_*) */
+extern uint32_t vhal_stm32_pllq_hz;
+#define __HAL_RCC_FDCAN_CONFIG(x)  ((void)(vhal_stm32_fdcan_clksel = (x)))
 void HAL_PWREx_DisableUCPDDeadBattery(void);
 #endif
 #define __HAL_RCC_LSEDRIVE_CONFIG(x) ((void)(x))
