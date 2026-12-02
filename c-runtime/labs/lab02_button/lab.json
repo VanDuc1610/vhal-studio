@@ -21,7 +21,10 @@
     "pico_sdk": "solutions/pico_sdk.c",
     "pico2_sdk": "solutions/pico_sdk.c",
     "pico_arduino": "solutions/pico_arduino.ino",
-    "pico2_arduino": "solutions/pico_arduino.ino"
+    "pico2_arduino": "solutions/pico_arduino.ino",
+    "nucleo_g071rb": "solutions/g0.c",
+    "nucleo_g431rb": "solutions/g4.c",
+    "nucleo_g474re": "solutions/g4.c"
   },
   "starters": {
     "generic": "starter/generic.c",
@@ -41,7 +44,10 @@
     "pico_sdk": "starter/pico_sdk.c",
     "pico2_sdk": "starter/pico_sdk.c",
     "pico_arduino": "starter/pico_arduino.ino",
-    "pico2_arduino": "starter/pico_arduino.ino"
+    "pico2_arduino": "starter/pico_arduino.ino",
+    "nucleo_g071rb": "starter/g0.c",
+    "nucleo_g431rb": "starter/g4.c",
+    "nucleo_g474re": "starter/g4.c"
   },
   "mutants": [
     {"file": "wrong/no_debounce.c", "board": "generic", "must_fail": ["Chống dội phím"]},
