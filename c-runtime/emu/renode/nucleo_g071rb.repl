@@ -143,10 +143,9 @@ dma1: DMA.STM32G0DMA @ sysbus 0x40020000
     numberOfChannels: 7
     0 -> nvic@9
 
-adc1: Analog.STM32G0_ADC @ sysbus 0x40012400
-    referenceVoltage: 4.095   // Vref ảo: 1 mV = 1 LSB (renode_runner.adc_set, như L476)
-    externalEventFrequency: 1000
-    -> nvic@12
+// ADC G0: model riêng (vhal_i2c.cs VhalG0ADC) - STM32G0_ADC của Renode đọc CHSELR như mặt nạ bit, HAL G0 dùng
+// chế độ sequencer (CHSELRMOD) nên lấy nhầm kênh. Giá trị kênh do runner đặt (SetChannel).
+adc1: Sensors.VhalG0ADC @ sysbus <0x40012400, +0x400>
 
 iwdg: Timers.STM32_IndependentWatchdog @ sysbus 0x40003000
     frequency: 32000

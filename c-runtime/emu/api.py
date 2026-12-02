@@ -16,7 +16,8 @@ import tools  # noqa: E402
 import wiring  # noqa: E402
 from build_stm32 import BuildError  # noqa: E402,F401  (bridge bắt lỗi này)
 
-STM32 = ("nucleo_f446re", "nucleo_f411re", "nucleo_l476rg", "bluepill_f103", "nucleo_f401re", "stm32f407g_disc1")   # M1
+STM32 = ("nucleo_f446re", "nucleo_f411re", "nucleo_l476rg", "bluepill_f103", "nucleo_f401re", "stm32f407g_disc1",   # M1
+         "nucleo_g071rb", "nucleo_g431rb", "nucleo_g474re")                                                     # M5
 ESP32 = ("esp32_arduino", "esp32_idf", "esp32s3_arduino", "esp32s3_idf", "esp32c3_arduino", "esp32c3_idf")   # M2
 
 # Ngoại vi đi qua emulator, để UI làm mờ phần không có (PROJECT_SPEC 12.4)

@@ -472,9 +472,7 @@ class Runner:
         m = self.mon
         if FAMILY[self.board] in ("l4", "g4"):  # STM32L5_ADC của Renode: điện áp µV, Vref ảo 4,095 V
             m.cmd(f"sysbus.adc1 SetVoltage {v * 1000} {channel}")    # 1 mV = 1 LSB (xem .repl)
-        elif FAMILY[self.board] == "g0":        # M5: STM32G0_ADC của Renode: µV, Vref ảo 4,095 V trong .repl
-            m.cmd(f"sysbus.adc1 SetVoltage {v * 1000} {channel}")
-        elif FAMILY[self.board] == "f1":        # F5: VhalF1ADC (vhal_i2c.cs)
+        elif FAMILY[self.board] in ("f1", "g0"):    # F5: VhalF1ADC; M5: VhalG0ADC (vhal_i2c.cs)
             m.cmd(f"sysbus.adc1 SetChannel {channel} {v}")
         else:
             m.cmd(f"sysbus.adc1 FeedSample {v} {channel} -1")

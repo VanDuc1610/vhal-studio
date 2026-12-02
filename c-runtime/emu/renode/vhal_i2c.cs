@@ -1835,4 +1835,66 @@ namespace Antmicro.Renode.Peripherals.Sensors
         private readonly uint[] cr = new uint[4];
         private readonly bool[] level = new bool[16 * 6];
     }
+    // M5 (PROJECT_SPEC 40.4): ADC của STM32G0 (RM0444 15.12). Model STM32G0_ADC của Renode hiểu CHSELR là mặt nạ bit,
+    // trong khi HAL G0 dùng chế độ sequencer (CFGR1.CHSELRMOD = 1, CHSELR = SQ1..SQ8 4 bit, 0xF = hết) -> đọc nhầm
+    // kênh. Model này: ISR 0x00 (ghi 1 để xóa: ADRDY, EOC, EOS, EOCAL, CCRDY), CR 0x08 (ADEN -> ADRDY, ADCAL tự xóa
+    // + EOCAL, ADSTART -> chuyển đổi kênh thứ nhất của chuỗi), CFGR1 0x0C, CHSELR 0x28 (ghi -> CCRDY), DR 0x40.
+    public class VhalG0ADC : IDoubleWordPeripheral
+    {
+        public VhalG0ADC(IMachine machine) { Reset(); }
+
+        public void Reset() { regs = new uint[0x100]; values = new int[19]; }
+
+        public void SetChannel(int channel, int value)
+        {
+            if (channel >= 0 && channel < values.Length) values[channel] = Math.Max(0, Math.Min(4095, value));
+        }
+
+        public uint ReadDoubleWord(long offset)
+        {
+            int i = (int)(offset >> 2) & 0xFF;
+            if (offset == 0x40)
+            {
+                regs[0] &= ~0x4u;                         // đọc DR xóa EOC
+                return regs[0x10];
+            }
+            return regs[i];
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            int i = (int)(offset >> 2) & 0xFF;
+            if (offset == 0x00) { regs[0] &= ~value; return; }          // ISR: ghi 1 để xóa
+            if (offset == 0x08)
+            {
+                uint cr = value;
+                if ((cr & 0x80000000u) != 0) { cr &= ~0x80000000u; regs[0] |= 0x800u; }   // ADCAL xong ngay -> EOCAL
+                if ((cr & 0x2u) != 0) { cr &= ~0x3u; regs[0] &= ~0x1u; }                  // ADDIS
+                else if ((cr & 0x1u) != 0) regs[0] |= 0x1u;                                // ADEN -> ADRDY
+                if ((cr & 0x10u) != 0) cr &= ~0x14u;                                       // ADSTP
+                if ((cr & 0x4u) != 0) { Convert(); cr &= ~0x4u; }                          // ADSTART: một lần
+                regs[2] = cr;
+                return;
+            }
+            regs[i] = value;
+            if (offset == 0x28) regs[0] |= 0x2000u;                     // CHSELR -> CCRDY
+        }
+
+        private void Convert()
+        {
+            uint chsel = regs[0x0A];
+            int ch;
+            if ((regs[3] & 0x200000u) != 0) ch = (int)(chsel & 0xF);       // sequencer: SQ1
+            else
+            {
+                ch = 0;
+                while (ch < 19 && (chsel & (1u << ch)) == 0) ch++;          // mặt nạ bit: kênh thấp nhất
+            }
+            regs[0x10] = (uint)(ch < values.Length ? values[ch] : 0);
+            regs[0] |= 0xCu;                                                // EOC + EOS
+        }
+
+        private uint[] regs;
+        private int[] values;
+    }
 }
