@@ -184,16 +184,20 @@ def create_app(root: Path = ROOT, compiler=compile_code, *, emulator_backend=Non
             key != node and item._emulator and item.process is not None
             and item.process.returncode is None for key, item in runners.items())
 
-    async def sync_nodes(files, sysinfo):
-        nonlocal project_identity
+    async def project_signature(files, sysinfo):
         # Source changes identify a new project revision; visual/wiring edits
         # keep cache and continue through Runner.configure_inputs at Run.
         identity = tuple((n["id"], n["dir"]) for n in sysinfo["nodes"]) if sysinfo else (("main", ""),)
         if not 1 <= len(identity) <= 4:
             raise ValueError("Dự án phải có 1–4 node")
         raw = await asyncio.to_thread(normalized_files, files) if files else {}
-        signature = (identity, tuple(sorted((p, c) for p, c in raw.items()
-                     if not p.endswith(("scene.json", "system.json", "vhal.json", ".md")))))
+        return (identity, tuple(sorted((p, c) for p, c in raw.items()
+                if not p.endswith(("scene.json", "system.json", "vhal.json", ".md")))))
+
+    async def sync_nodes(files, sysinfo):
+        nonlocal project_identity
+        signature = await project_signature(files, sysinfo)
+        identity = signature[0]
         previous = dict(project_identity[0]) if project_identity else {"main": ""}
         current = dict(identity)
         old_paths = set(project_identity[1]) if project_identity else set()
@@ -205,9 +209,14 @@ def create_app(root: Path = ROOT, compiler=compile_code, *, emulator_backend=Non
             def owned(paths):
                 return {(p, c) for p, c in paths if p.startswith(prefix) and (prefix or not p.startswith(others))}
             changed_project = project_identity is not None and owned(old_paths) != owned(new_paths)
-            if changed_project or key not in current or previous.get(key) != current[key]:
+            changed_node = key not in current or previous.get(key) != current[key]
+            if changed_project or changed_node:
                 checks.invalidate(key)
-                run_revisions.pop(key, None)
+                pending = run_revisions.get(key)
+                # Stop the old runner, but keep preparations for this same
+                # project revision (parallel Run All requests for other nodes).
+                if changed_node or (pending is not None and pending[1] != signature):
+                    run_revisions.pop(key, None)
                 await item.stop()
                 cleanup(key)
                 await router.begin(key, forget=True)
@@ -563,6 +572,7 @@ def create_app(root: Path = ROOT, compiler=compile_code, *, emulator_backend=Non
     async def run(request: RunRequest):
         try:
             selected, sysinfo = await asyncio.to_thread(select_node, request.files, request.node)
+            signature = await project_signature(request.files, sysinfo)
             if request.engine == 'emulator' and await uses_radio(request, sysinfo):
                 return JSONResponse({'ok': False, 'error': EMULATOR_RADIO_ERROR}, status_code=409)
         except ValueError as exc:
@@ -575,7 +585,7 @@ def create_app(root: Path = ROOT, compiler=compile_code, *, emulator_backend=Non
         async with operation_lock:
             if request.engine == "emulator" and emulator_busy(request.node):
                 return JSONResponse({"ok": False, "error": emulator_conflict}, status_code=409)
-            revision = object()
+            revision = (object(), signature)
             run_revisions[request.node] = revision
             checks.invalidate(request.node)
         try:
@@ -666,7 +676,7 @@ def create_app(root: Path = ROOT, compiler=compile_code, *, emulator_backend=Non
             else:
                 selected = list(runners)
             for key in selected:
-                run_revisions[key] = object()
+                run_revisions.pop(key, None)
                 checks.invalidate(key, forget=False)
                 await runners[key].stop()
                 cleanup(key)

@@ -1,6 +1,7 @@
 """M3 bridge protocol tests; real runtime/toolchain cases are separate below."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
 import threading
@@ -258,6 +259,91 @@ def test_non_avr_run_has_no_check(monkeypatch, fake_run):
         result = http.post('/api/run', json={'code': 'x'}).json()
         assert result['ok'] and result['avr_check_state'] == 'none'
         assert result['avr_check'] is None and not fake_run.state.avr_checks.current
+
+
+@pytest.fixture
+def parallel_run(monkeypatch):
+    nodes = ('main', 'stm32_1', 'esp32_1')
+    boards = dict(zip(nodes, ('nucleo_f446re', 'nucleo_l476rg', 'esp32_arduino')))
+    directories = {node: '' if node == 'main' else node for node in nodes}
+    paths = {node: (directory + '/' if directory else '') + 'firmware.c'
+             for node, directory in directories.items()}
+    info = dict(ok=True, nodes=[dict(id=node, dir=directories[node]) for node in nodes],
+                links=[], errors=[], warnings=[], electrical={'nodes': []})
+    control = SimpleNamespace(wait=lambda source: None, built=[])
+
+    def files(revision):
+        return [dict(path=paths[node], content=f'{node}:{revision}') for node in nodes]
+
+    def select(source, node):
+        raw = {item['path']: item['content'] for item in source}
+        return {'firmware.c': raw[paths[node]]}, deepcopy(info)
+
+    def prepare(board, code, source, **kwargs):
+        control.wait(source['firmware.c'])
+        return dict(files=deepcopy(source), env={}, wiring={})
+
+    def compile(code, **kwargs):
+        control.built.append(kwargs['plan']['files']['firmware.c'])
+        return SimpleNamespace(command=['unused'], env={}, stderr='', cleanup=lambda: None)
+
+    async def start(self, command, **kwargs):
+        await self.set_status('running', 'test')
+
+    # Keep the transport, revision tracking, project signature and runner cleanup
+    # real; no compiler tools or firmware processes are needed for this race.
+    monkeypatch.setattr(server, 'select_node', select)
+    monkeypatch.setattr(server, 'prepare', prepare)
+    monkeypatch.setattr(Runner, 'start', start)
+    app = server.create_app(compiler=compile, warm_pool=False)
+    with TestClient(app) as http:
+        def run(node, revision):
+            response = http.post('/api/run', json=dict(node=node, board=boards[node], files=files(revision)))
+            assert response.status_code == 200, response.text
+            return response.json()
+        for node in nodes:
+            assert run(node, 'old')['ok']
+        yield SimpleNamespace(app=app, run=run, nodes=nodes, control=control)
+
+
+def test_parallel_run_all_preserves_same_project_preparations(parallel_run):
+    h = parallel_run
+    old_runners = dict(h.app.state.runners)
+    barrier = threading.Barrier(3)
+    h.control.wait = lambda source: barrier.wait(timeout=5)
+    with ThreadPoolExecutor(max_workers=3) as workers:
+        pending = [workers.submit(h.run, node, 'new') for node in h.nodes]
+        results = [future.result(timeout=10) for future in pending]
+    assert all(result['ok'] for result in results), results
+    assert set(h.app.state.runners) == set(h.nodes)
+    assert all(item.state == 'running' for item in h.app.state.runners.values())
+    assert all(old_runners[node] is not h.app.state.runners[node] for node in h.nodes)
+    assert all(item.state == 'stopped' for item in old_runners.values())
+    assert set(h.control.built) == {f'{node}:{revision}'
+                                  for node in h.nodes for revision in ('old', 'new')}
+
+
+def test_new_project_cancels_other_nodes_old_preparation(parallel_run):
+    h = parallel_run
+    entered, release = threading.Event(), threading.Event()
+
+    def wait(source):
+        if source == 'main:old':
+            entered.set()
+            assert release.wait(5)
+
+    h.control.wait = wait
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        pending = workers.submit(h.run, 'main', 'old')
+        try:
+            assert entered.wait(3)
+            assert h.run('esp32_1', 'new')['ok']
+        finally:
+            release.set()
+        result = pending.result(timeout=10)
+    assert result == dict(ok=False, error='Run đã được thay bằng yêu cầu mới')
+    assert h.control.built.count('main:old') == 1  # Only the seeded Run compiled.
+    assert h.app.state.runners['esp32_1'].state == 'running'
 
 
 def test_emulator_rejected_before_compile_for_run_and_grade(monkeypatch, fake_run):
