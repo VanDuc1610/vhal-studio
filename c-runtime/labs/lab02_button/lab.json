@@ -17,7 +17,11 @@
     "esp32s3_arduino": "solutions/esp32s3_arduino.ino",
     "uno_r3": "solutions/arduino_avr.ino",
     "nano_v3": "solutions/arduino_avr.ino",
-    "mega2560_r3": "solutions/arduino_avr.ino"
+    "mega2560_r3": "solutions/arduino_avr.ino",
+    "pico_sdk": "solutions/pico_sdk.c",
+    "pico2_sdk": "solutions/pico_sdk.c",
+    "pico_arduino": "solutions/pico_arduino.ino",
+    "pico2_arduino": "solutions/pico_arduino.ino"
   },
   "starters": {
     "generic": "starter/generic.c",
@@ -33,7 +37,11 @@
     "esp32s3_arduino": "starter/esp32s3_arduino.ino",
     "uno_r3": "starter/arduino_avr.ino",
     "nano_v3": "starter/arduino_avr.ino",
-    "mega2560_r3": "starter/arduino_avr.ino"
+    "mega2560_r3": "starter/arduino_avr.ino",
+    "pico_sdk": "starter/pico_sdk.c",
+    "pico2_sdk": "starter/pico_sdk.c",
+    "pico_arduino": "starter/pico_arduino.ino",
+    "pico2_arduino": "starter/pico_arduino.ino"
   },
   "mutants": [
     {"file": "wrong/no_debounce.c", "board": "generic", "must_fail": ["Chống dội phím"]},

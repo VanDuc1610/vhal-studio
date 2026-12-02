@@ -61,6 +61,9 @@ def engines():
         if prof.get("family") == "avr":
             out[b] = {"emulator": None, "available": False, "features": [],
                       "reason": "AVR chỉ hỗ trợ Mô phỏng nhanh trong M3; Firmware thật thuộc M3b"}
+        elif prof.get("family") == "rp2":      # M4 (39.1): Renode 1.17 chưa có RP2040/RP2350
+            out[b] = {"emulator": None, "available": False, "features": [],
+                      "reason": "Pico chỉ hỗ trợ Mô phỏng nhanh trong M4; Firmware thật thuộc M4b"}
     return out
 
 

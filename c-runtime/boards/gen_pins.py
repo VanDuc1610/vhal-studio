@@ -264,8 +264,11 @@ LAYOUT_RESERVED = {"stm32": {"PA2", "PA3", "PA13", "PA14", "PC14", "PC15", "PH0"
                    # M2 (PROJECT_SPEC 37.1–37.2): chân có trên header nhưng không nằm trong pins:
                    # UART0 (USB-UART) và GPIO35–37 (PSRAM octal trên bản R8)
                    "esp32s3": {"GPIO43", "GPIO44", "GPIO35", "GPIO36", "GPIO37"},
-                   "esp32c3": {"GPIO20", "GPIO21"}}
-LAYOUT_POWER = {"3V3", "5V", "GND", "VIN", "E5V", "IOREF", "AVDD", "AGND", "U5V", "VBAT", "VDD"}
+                   "esp32c3": {"GPIO20", "GPIO21"},
+                   # M4 (39.2): GP23/24/29 nội bộ, không ra header
+                   "rp2": set()}
+LAYOUT_POWER = {"3V3", "5V", "GND", "VIN", "E5V", "IOREF", "AVDD", "AGND", "U5V", "VBAT", "VDD",
+                "VBUS", "VSYS", "3V3_EN", "ADC_VREF", "RUN"}   # M4: chân nguồn/điều khiển header Pico
 
 # G2 (PROJECT_SPEC 24.3): UART và chân TX/RX dùng được (bảng AF của chip, gói 64 chân), chân đầu là mặc định.
 # ESP32 gán lại chân bằng Serial2.begin(baud, cfg, rx, tx) / uart_set_pin: đây chỉ là chân mặc định.

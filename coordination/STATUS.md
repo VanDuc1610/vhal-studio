@@ -143,6 +143,9 @@
     - Còn: U1b-6a (tour, chập chờn đã biết) và F4 fps SwiftShader (đã biết) — như lúc đóng M2.
   - **M3 ĐÓNG 2026-12-02.** Tag git `phase-m3`.
 - **M4 mở 2026-12-02** (Raspberry Pi Pico / Pico 2; PROJECT_SPEC 39 chốt sau `bridge/REVIEW_M4_CONTRACT.md`, `web-ui/REVIEW_M4_CONTRACT.md`). Claude làm runtime trước, rồi brief Codex/Gemini.
+  - **Runtime M4 (Claude) — TẠM DỪNG 02/12 theo yêu cầu chủ dự án**, đã xong: shim Pico SDK `boards/rp2/` (gpio/pwm/adc/uart/i2c/spi tối thiểu/timer/clock/multicore cảnh báo), Arduino `VHAL_RP2` (Serial = USB, Serial1/2 = UART0/1, Wire GP4/5, Wire1 GP26/27, analogWriteFreq/Range), 4 board trong `boards.json`, `project.py` (chân `GPn`, I2C theo cặp chân, serial UART0/UART1/USB, nhận diện CMake/.ino/FQBN/PlatformIO, cảnh báo core1), `config.py` (clock `mode:"range"`, đọc tĩnh + sinh code `pico_sdk`), `emu/api.py` reason M4b, ví dụ 3/id, lab01–03 × 4 id.
+  - Kết quả: `check_boards` Pico 24/24; `check_labs` Pico: đạt trừ (1) starter `pico_sdk.c` lab02/03 lệch `make_starters.py --check` → chạy lại `make_starters.py`; (2) lab03 Arduino 9/11 (chưa xem test nào trượt).
+  - Còn lại: sửa 2 lỗi trên, `t_m4*` trong `check_project`, cập nhật spec 39 (console không có `port`, core1 cảnh báo ở plan.warnings, slice RP2350 = RP2040 với GP0–29), brief Codex/Gemini, hồi quy.
     - **P3 runtime (Claude) xong phần chính:**
       - mô hình `vd_ow_*` (DS18B20 mức chân: reset/presence, Search/Match/Skip/Read ROM, Alarm Search, Convert 9–12 bit, scratchpad + CRC, Copy/Recall, Read Power, không pull-up) và `vd_ws2812_*` (giải mã xung, định dạng khung);
       - native: wiring `ow=`/`ws=`, tin `ds18b20` vào, `vhal_ws2812_show` + shim `Adafruit_NeoPixel.h`, cảnh báo `ws2812_bitbang`, `gpio_cfg` không ngập khi `pinMode` đổi liên tục;
