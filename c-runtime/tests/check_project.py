@@ -259,7 +259,8 @@ def t_wiring_c_sync():
     src = (project.CRUNTIME / "src" / "vhal_wiring.c").read_text(encoding="utf-8")
     c_defaults = re.findall(r'#\s*define VHAL_WIRING_DEFAULT "([^"]+)"', src)
     for b in ("nucleo_f446re", "nucleo_f411re", "nucleo_l476rg", "esp32_arduino", "esp32_idf", "bluepill_f103",
-              "uno_r3", "nano_v3", "mega2560_r3", "pico_sdk", "pico2_arduino"):
+              "uno_r3", "nano_v3", "mega2560_r3", "pico_sdk", "pico2_arduino",
+              "nucleo_g071rb", "nucleo_g431rb", "nucleo_g474re"):
         prof = project.board_profile(b)
         w, _ = project.resolve_wiring(prof, None)
         env = project.wiring_env(prof, w)["VHAL_WIRING"]
