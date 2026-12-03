@@ -4559,6 +4559,11 @@ def t_m6_native():
     u = "".join(e.get("text", "") for e in ev if e.get("type") == "uart_tx")
     report("M6 native H743: FDCAN1 internal loopback -> RX id=0x123 len=8 (DLC H7 << 16)",
            ok and "RX id=0x123 len=8 d0=0" in u, u[-200:])
+    nohse = src.replace("RCC_OSCILLATORTYPE_HSI | RCC_OSCILLATORTYPE_HSE", "RCC_OSCILLATORTYPE_HSI")
+    okh, logh, evh = _h2_build(b, {"main.c": nohse, "vhal.json": vj}, 1.3)
+    uh = "".join(e.get("text", "") for e in evh if e.get("type") == "uart_tx")
+    report("M6 native H743: không bật HSE (clock nhân FDCAN mặc định) -> [fdcan_clock_off], không nhận khung",
+           okh and "fdcan_clock_off" in logh and "RX id" not in uh, (uh[-200:], logh[-400:]))
     fd = src.replace("tx.FDFormat = FDCAN_CLASSIC_CAN;", "tx.FDFormat = FDCAN_FD_CAN;")
     ok, log, ev = _h2_build(b, {"main.c": fd, "vhal.json": vj}, 1.3)
     u = "".join(e.get("text", "") for e in ev if e.get("type") == "uart_tx")

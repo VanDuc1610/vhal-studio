@@ -24,12 +24,12 @@
       notes: "Nút thật có hiện tượng dội phím (bounce) 5–20 ms, nên lọc chống dội bằng delay nhỏ hoặc đếm thời gian.",
     },
     pot: {
-      summary: "Biến trở xoay chia áp tuyến tính 0–3.3 V vào bộ chuyển đổi ADC 12-bit.",
+      summary: "Biến trở xoay chia áp tuyến tính 0–3.3 V (hoặc 0–5 V trên AVR) vào bộ chuyển đổi ADC.",
       pins: "Con chạy (giữa) → chân ADC (adc) • VCC → 3.3V • GND → đất",
-      principle: "Xoay trục đổi điện áp ngõ ra từ 0 V đến 3.3 V; bộ ADC 12-bit đọc giá trị nguyên từ 0 đến 4095.",
-      stm32: 'HAL_ADC_Start(&hadc1);\nHAL_ADC_PollForConversion(&hadc1, 10);\nuint32_t raw = HAL_ADC_GetValue(&hadc1); // 0..4095',
+      principle: "Xoay trục đổi điện áp ngõ ra tuyến tính; bộ ADC đọc giá trị nguyên tùy độ phân giải board: 10-bit 0..1023 (AVR), 12-bit 0..4095 (STM32F/L/G/H5, ESP32, Pico), hoặc 16-bit 0..65535 trên STM32H7 (ADC_RESOLUTION_16B).",
+      stm32: 'HAL_ADC_Start(&hadc1);\nHAL_ADC_PollForConversion(&hadc1, 10);\nuint32_t raw = HAL_ADC_GetValue(&hadc1); // 0..4095 (12-bit) hoặc 0..65535 (STM32H7 16-bit)',
       arduino: 'int raw = analogRead(34); // 0..4095 (ESP32 12-bit)',
-      notes: "Trên ESP32, các chân GPIO34–39 chỉ nhận đầu vào (input_only), rất phù hợp để đọc ADC.",
+      notes: "Trên ESP32, các chân GPIO34–39 chỉ nhận đầu vào (input_only), rất phù hợp để đọc ADC. Trên STM32H7 (NUCLEO-H743ZI2), mặc định ADC 16-bit trả về 0..65535.",
     },
     servo: {
       summary: "Động cơ servo SG90 quay góc chính xác 0–180° theo độ rộng xung PWM 50 Hz.",
@@ -253,10 +253,10 @@
     can_xcvr: {
       summary: "Module transceiver CAN (SN65HVD230 3,3 V hoặc TJA1050 5 V) chuyển đổi mức logic TXD/RXD của vi điều khiển sang bus vi sai CANH/CANL.",
       pins: "TXD → CAN/FDCAN TX của MCU • RXD → CAN/FDCAN RX của MCU • VCC • GND • CANH (vàng) ↔ CANH board khác • CANL (xanh lá) ↔ CANL board khác",
-      principle: "Mọi board trên cùng bus CAN nối chung CANH↔CANH, CANL↔CANL và GND chung. Các board phải đặt cùng bitrate (VD 500 kbit/s); khung gửi đi đến mọi node và được lọc bởi bộ lọc phần cứng (STM32 bxCAN / STM32G4 FDCAN / ESP32 TWAI). STM32G4 hỗ trợ FDCAN1–3 (chỉ khung classic DLC ≤ 8; khung FD > 8 byte hoặc BRS cảnh báo fdcan_fd_unsupported).",
-      stm32: '// STM32 bxCAN (F446/L476 CAN1: PA12 TX / PA11 RX, 500 kbit/s)\nCAN_TxHeaderTypeDef hdr = { .StdId = 0x100, .IDE = CAN_ID_STD, .RTR = CAN_RTR_DATA, .DLC = 2 };\nuint8_t data[2] = { 0x01, 0x19 };\nuint32_t mbx;\nHAL_CAN_AddTxMessage(&hcan1, &hdr, data, &mbx);\n\n// STM32G4 FDCAN (G431 FDCAN1, G474 FDCAN1..3: PA12 TX / PA11 RX)\nFDCAN_TxHeaderTypeDef fhdr = { .Identifier = 0x123, .IdType = FDCAN_STANDARD_ID, .TxFrameType = FDCAN_DATA_FRAME, .DataLength = FDCAN_DLC_BYTES_8, .FDFormat = FDCAN_CLASSIC_CAN, .BitRateSwitch = FDCAN_BRS_OFF };\nHAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &fhdr, data);',
+      principle: "Mọi board trên cùng bus CAN nối chung CANH↔CANH, CANL↔CANL và GND chung. Các board phải đặt cùng bitrate (VD 500 kbit/s); khung gửi đi đến mọi node và được lọc bởi bộ lọc phần cứng (STM32 bxCAN / STM32G4, STM32H7 & STM32H5 FDCAN / ESP32 TWAI). STM32G4 hỗ trợ FDCAN1–3, STM32H7/H5 hỗ trợ FDCAN1–2 (chỉ khung classic DLC ≤ 8; khung FD > 8 byte hoặc BRS cảnh báo fdcan_fd_unsupported).",
+      stm32: '// STM32 bxCAN (F446/L476 CAN1: PA12 TX / PA11 RX, 500 kbit/s)\nCAN_TxHeaderTypeDef hdr = { .StdId = 0x100, .IDE = CAN_ID_STD, .RTR = CAN_RTR_DATA, .DLC = 2 };\nuint8_t data[2] = { 0x01, 0x19 };\nuint32_t mbx;\nHAL_CAN_AddTxMessage(&hcan1, &hdr, data, &mbx);\n\n// STM32G4 / STM32H7 / STM32H5 FDCAN (G4: PA12/PA11; H7/H5 FDCAN1: PD1/PD0, PB9/PB8; FDCAN2: PB13/PB12, PB6/PB5)\nFDCAN_TxHeaderTypeDef fhdr = { .Identifier = 0x123, .IdType = FDCAN_STANDARD_ID, .TxFrameType = FDCAN_DATA_FRAME, .DataLength = FDCAN_DLC_BYTES_8, .FDFormat = FDCAN_CLASSIC_CAN, .BitRateSwitch = FDCAN_BRS_OFF };\nHAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &fhdr, data);',
       arduino: '#include <CAN.h>\n// ESP32 TWAI: TX GPIO5, RX GPIO4\nCAN.setPins(4, 5);\nCAN.begin(500E3);\nCAN.beginPacket(0x700); CAN.write(1); CAN.endPacket();',
-      notes: "Nối TXD/RXD vào chân CAN/FDCAN của board trước (F411 và G071 không có bộ CAN; G431 có FDCAN1, G474 có FDCAN1–3, tối đa 2 transceiver mỗi node). Sau đó click CANH/CANL trên transceiver board A rồi click CANH/CANL trên transceiver board B. Dùng SN65HVD230 (3,3 V) cho STM32/ESP32; TJA1050 xuất 5 V sẽ sinh cảnh báo trên chân 3,3 V.",
+      notes: "Nối TXD/RXD vào chân CAN/FDCAN của board trước (F411 và G071 không có bộ CAN; G431 có FDCAN1, G474 có FDCAN1–3, STM32H7/H5 có FDCAN1–2 — tối đa 2 transceiver mỗi node; trên H5/H7 clock nhân FDCAN mặc định là HSE nên cần bật HSE hoặc đổi nguồn PLL1Q). Sau đó click CANH/CANL trên transceiver board A rồi click CANH/CANL trên transceiver board B. Dùng SN65HVD230 (3,3 V) cho STM32/ESP32; TJA1050 xuất 5 V sẽ sinh cảnh báo trên chân 3,3 V.",
     },
     /* ---------------- Phase P1 (§31.7): 5 GPIO/ADC Parts ---------------- */
     limit_switch: {

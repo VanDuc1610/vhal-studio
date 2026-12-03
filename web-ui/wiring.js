@@ -57,6 +57,11 @@
       if (fam === "stm32g4") return "STM32G4 C/HAL · NUCLEO-64 (170 MHz, FDCAN)";
       return "STM32 C/HAL · NUCLEO-64";
     }
+    if (model === "nucleo144") {
+      if (fam === "stm32h7") return "STM32H7 C/HAL · NUCLEO-144 (480 MHz, ADC 16-bit, FDCAN)";
+      if (fam === "stm32h5") return "STM32H5 C/HAL · NUCLEO-144 (Cortex-M33, 250 MHz, FDCAN)";
+      return "STM32 C/HAL · NUCLEO-144";
+    }
     if (model === "arduino_uno") {
       return "Arduino Uno R3 · ATmega328P, 5V, 16 MHz";
     }
@@ -87,6 +92,8 @@
     if (fam === "stm32f1") return "STM32F1";
     if (fam === "stm32g0") return "STM32G0";
     if (fam === "stm32g4") return "STM32G4";
+    if (fam === "stm32h7") return "STM32H7";
+    if (fam === "stm32h5") return "STM32H5";
     if (fam === "esp32") return "ESP32";
     if (fam === "rp2") return "Raspberry Pi Pico";
     if (fam.startsWith("stm32")) return fam.toUpperCase();
@@ -359,6 +366,11 @@
           if (fam === "stm32g4") return { bg: "#0369a1", txt: "G4" };
           return { bg: "#0d9488", txt: "STM" };
         }
+        if (model === "nucleo144") {
+          if (fam === "stm32h7") return { bg: "#4f46e5", txt: "H7" };
+          if (fam === "stm32h5") return { bg: "#7c3aed", txt: "H5" };
+          return { bg: "#4338ca", txt: "N144" };
+        }
         if (model === "arduino_uno") return { bg: pcbColor || "#006699", txt: "UNO" };
         if (model === "arduino_nano") return { bg: pcbColor || "#006699", txt: "NANO" };
         if (model === "arduino_mega") return { bg: pcbColor || "#006699", txt: "MEGA" };
@@ -593,7 +605,9 @@
           if (f === "stm32f1") return 2;
           if (f === "stm32g0") return 3;
           if (f === "stm32g4") return 4;
-          return 5;
+          if (f === "stm32h7") return 5;
+          if (f === "stm32h5") return 6;
+          return 7;
         };
         const sortedStm32 = [...stm32Boards].sort((a, b) => stmFamilyRank(a.family) - stmFamilyRank(b.family));
         for (const b of sortedStm32) {
@@ -604,7 +618,9 @@
           const model = String(b.layout?.model || "");
           const idName = `${b.id || ""} ${b.name || ""} ${model}`.toLowerCase();
           const extraKeys = [];
-          if (model === "nucleo64" || idName.includes("nucleo")) extraKeys.push("nucleo", "nucleo64");
+          if (idName.includes("nucleo")) extraKeys.push("nucleo");
+          if (model === "nucleo64") extraKeys.push("nucleo", "nucleo64");
+          if (model === "nucleo144") extraKeys.push("nucleo", "nucleo144", "nucleo-144", "zio");
           if (model === "stm32f4_discovery" || idName.includes("disc")) extraKeys.push("discovery", "disc1", "f407");
           if (idName.includes("f401")) extraKeys.push("f401");
           if (idName.includes("f407")) extraKeys.push("f407", "discovery", "disc1");
@@ -616,6 +632,10 @@
           if (famLow === "stm32g4") extraKeys.push("g4", "stm32g4", "fdcan");
           if (idName.includes("g431")) extraKeys.push("g431", "stm32g431");
           if (idName.includes("g474")) extraKeys.push("g474", "stm32g474");
+          if (famLow === "stm32h7") extraKeys.push("h7", "stm32h7", "cortex-m7", "480mhz", "fdcan", "16bit");
+          if (idName.includes("h743")) extraKeys.push("h7", "h743", "stm32h7", "stm32h743");
+          if (famLow === "stm32h5") extraKeys.push("h5", "stm32h5", "cortex-m33", "250mhz", "fdcan");
+          if (idName.includes("h563")) extraKeys.push("h5", "h563", "stm32h5", "stm32h563");
           if (b.uarts && typeof b.uarts === "object" && Object.keys(b.uarts).some((k) => /^lpuart/i.test(k))) {
             extraKeys.push("lpuart");
           }

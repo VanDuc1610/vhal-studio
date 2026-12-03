@@ -574,7 +574,7 @@ static uint32_t s_hsi_hz = HSI_HZ;
 static uint32_t s_pclk3 = RESET_HZ, s_pclk4 = RESET_HZ;
 static uint32_t s_vos = 3U;                       /* reset: VOS3 */
 uint32_t vhal_stm32_fdcan_clksel = RCC_FDCANCLKSOURCE_HSE;   /* reset FDCANSEL = hse_ck */
-uint32_t vhal_stm32_pllq_hz, vhal_stm32_pll2q_hz;
+uint32_t vhal_stm32_pllq_hz, vhal_stm32_pll2q_hz, vhal_stm32_hse_on;
 
 static uint32_t h7_src_hz(uint32_t src)
 {
@@ -585,6 +585,7 @@ HAL_StatusTypeDef HAL_RCC_OscConfig(RCC_OscInitTypeDef *o)
 {
     if (o == NULL) return HAL_ERROR;
     if ((o->OscillatorType & RCC_OSCILLATORTYPE_HSI) && (o->HSIState & 1U)) s_hsi_hz = HSI_HZ >> ((o->HSIState >> 3) & 3U);
+    if (o->OscillatorType & RCC_OSCILLATORTYPE_HSE) vhal_stm32_hse_on = o->HSEState != RCC_HSE_OFF;
     if (o->PLL.PLLState == RCC_PLL_ON) {
         uint32_t src = h7_src_hz(o->PLL.PLLSource);
         uint64_t vco;

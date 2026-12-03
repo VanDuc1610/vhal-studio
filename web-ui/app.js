@@ -651,6 +651,10 @@ int main(void)
       nucleo_g071rb: "Gợi ý: NUCLEO-G071RB (STM32G071RB Cortex-M0+, 64 MHz, LD4 = PA5, B1 = PC13 kích mức thấp, USART2 PA2/PA3, không có CAN)",
       nucleo_g431rb: "Gợi ý: NUCLEO-G431RB (STM32G431RB Cortex-M4F, 170 MHz, LD2 = PA5, B1 = PC13 kích mức cao, LPUART1 PA2/PA3, FDCAN1)",
       nucleo_g474re: "Gợi ý: NUCLEO-G474RE (STM32G474RE Cortex-M4F, 170 MHz, LD2 = PA5, B1 = PC13 kích mức cao, LPUART1 PA2/PA3, FDCAN1–3)",
+      stm32h7: "Gợi ý: STM32H7 C/HAL (Cortex-M7F, HSI 64 MHz, tối đa 480 MHz VOS0, ADC 16-bit, FDCAN1–2)",
+      stm32h5: "Gợi ý: STM32H5 C/HAL (Cortex-M33, HSI/2 32 MHz, tối đa 250 MHz VOS0, FDCAN1–2, chỉ Mô phỏng nhanh)",
+      nucleo_h743zi2: "Gợi ý: NUCLEO-H743ZI2 (STM32H743ZI Cortex-M7F, 480 MHz VOS0, ADC 16-bit, LD1 PB0 / LD2 PE1 / LD3 PB14, B1 PC13 kích mức cao, USART3 PD8/PD9, FDCAN1–2)",
+      nucleo_h563zi: "Gợi ý: NUCLEO-H563ZI (STM32H563ZI Cortex-M33, 250 MHz VOS0, LD1 PB0 / LD2 PF4 / LD3 PG4, B1 PC13 kích mức cao, USART3 PD8/PD9, FDCAN1–2, chỉ Mô phỏng nhanh)",
       "esp32:arduino": "Gợi ý: Khai báo hàm trước khi dùng",
       "esp32:idf": "Gợi ý: Viết void app_main(void)",
       "esp32s3:arduino": "Gợi ý: ESP32-S3 (LED RGB WS2812 GPIO48 / RGB_BUILTIN, BOOT GPIO0, khai báo hàm trước khi dùng)",
@@ -757,6 +761,8 @@ int main(void)
       { key: "stm32f1", label: "STM32F1" },
       { key: "stm32g0", label: "STM32G0" },
       { key: "stm32g4", label: "STM32G4" },
+      { key: "stm32h7", label: "STM32H7" },
+      { key: "stm32h5", label: "STM32H5" },
       { key: "esp32", label: "ESP32" },
       { key: "rp2", label: "Raspberry Pi Pico" },
       { key: "other", label: "Khác" },
@@ -822,6 +828,17 @@ int main(void)
         ramDetail: "128 KB SRAM (80 + 16 + 32 KB CCM)",
         clockNote: "mặc định HSI16 16 MHz, HSE 24 MHz",
         notes: "LD2 = PA5, B1 = PC13 (kích mức cao), LPUART1 PA2/PA3 (ST-LINK VCP), FDCAN1–3. > 150 MHz cần Boost mode.",
+      },
+      nucleo_h743zi2: {
+        mcu: "STM32H743ZIT6 (LQFP144, Cortex-M7F)",
+        ramDetail: "1 MB RAM (DTCM 128 + AXI 512 + SRAM1–3 288 + SRAM4 64 + ITCM 64 KB)",
+        clockNote: "mặc định HSI 64 MHz, HSE 8 MHz",
+        notes: "LD1 = PB0 (xanh lá), LD2 = PE1 (vàng), LD3 = PB14 (đỏ), B1 = PC13 (kích mức cao), USART3 PD8/PD9 (ST-LINK VCP), ADC 16-bit, FDCAN1–2. 480 MHz cần VOS0.",
+      },
+      nucleo_h563zi: {
+        mcu: "STM32H563ZIT6 (LQFP144, Cortex-M33)",
+        clockNote: "mặc định HSI/2 = 32 MHz, HSE 8 MHz",
+        notes: "LD1 = PB0 (xanh lá), LD2 = PF4 (vàng), LD3 = PG4 (đỏ), B1 = PC13 (kích mức cao), USART3 PD8/PD9 (ST-LINK VCP), ADC 12-bit, FDCAN1–2 (clock nhân mặc định HSE). 250 MHz cần VOS0.",
       },
       esp32: {
         mcu: "ESP32-WROOM-32 (Xtensa LX6 2 nhân)",
@@ -3239,6 +3256,12 @@ int main(void)
       }
       if (fam === "stm32g4" || (!fam && /g4\d\d/i.test(String(boardId || "")))) {
         return `#include "stm32g4xx_hal.h"\n\nvoid SystemClock_Config(void);\nvoid Error_Handler(void);\n\nint main(void)\n{\n    HAL_Init();\n    SystemClock_Config();\n    while (1) {\n        HAL_Delay(100);\n    }\n}\n\nvoid SystemClock_Config(void)\n{\n    RCC_OscInitTypeDef RCC_OscInitStruct = {0};\n    RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};\n    HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1);\n    RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;\n    RCC_OscInitStruct.HSIState = RCC_HSI_ON;\n    RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;\n    RCC_OscInitStruct.PLL.PLLState = RCC_PLL_NONE;\n    if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) Error_Handler();\n    RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;\n    RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;\n    RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;\n    RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;\n    RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;\n    if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_0) != HAL_OK) Error_Handler();\n}\n\nvoid Error_Handler(void)\n{\n    __disable_irq();\n    while (1) {}\n}\n`;
+      }
+      if (fam === "stm32h7" || (!fam && /h7\d\d/i.test(String(boardId || "")))) {
+        return `#include "main.h"\n#include "stm32h7xx_hal.h"\n\nvoid SystemClock_Config(void);\nstatic void MX_GPIO_Init(void);\n\nint main(void)\n{\n  HAL_Init();\n  SystemClock_Config();\n  MX_GPIO_Init();\n  while (1)\n  {\n    HAL_GPIO_TogglePin(LD1_GPIO_Port, LD1_Pin);\n    HAL_Delay(500);\n  }\n}\n\nvoid SystemClock_Config(void)\n{\n  RCC_OscInitTypeDef RCC_OscInitStruct = {0};\n  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};\n  HAL_PWREx_ConfigSupply(PWR_LDO_SUPPLY);\n  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE3);\n  while (!__HAL_PWR_GET_FLAG(PWR_FLAG_VOSRDY)) {}\n  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;\n  RCC_OscInitStruct.HSIState = RCC_HSI_DIV1;\n  RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;\n  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_NONE;\n  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) Error_Handler();\n  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2\n                              | RCC_CLOCKTYPE_D3PCLK1 | RCC_CLOCKTYPE_D1PCLK1;\n  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;\n  RCC_ClkInitStruct.SYSCLKDivider = RCC_SYSCLK_DIV1;\n  RCC_ClkInitStruct.AHBCLKDivider = RCC_HCLK_DIV1;\n  RCC_ClkInitStruct.APB3CLKDivider = RCC_APB3_DIV2;\n  RCC_ClkInitStruct.APB1CLKDivider = RCC_APB1_DIV2;\n  RCC_ClkInitStruct.APB2CLKDivider = RCC_APB2_DIV2;\n  RCC_ClkInitStruct.APB4CLKDivider = RCC_APB4_DIV2;\n  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_1) != HAL_OK) Error_Handler();\n}\n\nstatic void MX_GPIO_Init(void)\n{\n  GPIO_InitTypeDef g = {0};\n  __HAL_RCC_GPIOB_CLK_ENABLE();\n  HAL_GPIO_WritePin(LD1_GPIO_Port, LD1_Pin, GPIO_PIN_RESET);\n  g.Pin = LD1_Pin;\n  g.Mode = GPIO_MODE_OUTPUT_PP;\n  g.Pull = GPIO_NOPULL;\n  g.Speed = GPIO_SPEED_FREQ_LOW;\n  HAL_GPIO_Init(LD1_GPIO_Port, &g);\n}\n\nvoid Error_Handler(void)\n{\n  __disable_irq();\n  while (1) {}\n}\n`;
+      }
+      if (fam === "stm32h5" || (!fam && /h5\d\d/i.test(String(boardId || "")))) {
+        return `#include "main.h"\n#include "stm32h5xx_hal.h"\n\nvoid SystemClock_Config(void);\nstatic void MX_GPIO_Init(void);\n\nint main(void)\n{\n  HAL_Init();\n  SystemClock_Config();\n  MX_GPIO_Init();\n  while (1)\n  {\n    HAL_GPIO_TogglePin(LD1_GPIO_Port, LD1_Pin);\n    HAL_Delay(500);\n  }\n}\n\nvoid SystemClock_Config(void)\n{\n  RCC_OscInitTypeDef RCC_OscInitStruct = {0};\n  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};\n  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE3);\n  while (!__HAL_PWR_GET_FLAG(PWR_FLAG_VOSRDY)) {}\n  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;\n  RCC_OscInitStruct.HSIState = RCC_HSI_ON;\n  RCC_OscInitStruct.HSIDiv = RCC_HSI_DIV2;\n  RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;\n  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_NONE;\n  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) Error_Handler();\n  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2\n                              | RCC_CLOCKTYPE_PCLK3;\n  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;\n  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;\n  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;\n  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;\n  RCC_ClkInitStruct.APB3CLKDivider = RCC_HCLK_DIV1;\n  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_1) != HAL_OK) Error_Handler();\n}\n\nstatic void MX_GPIO_Init(void)\n{\n  GPIO_InitTypeDef g = {0};\n  __HAL_RCC_GPIOB_CLK_ENABLE();\n  HAL_GPIO_WritePin(LD1_GPIO_Port, LD1_Pin, GPIO_PIN_RESET);\n  g.Pin = LD1_Pin;\n  g.Mode = GPIO_MODE_OUTPUT_PP;\n  g.Pull = GPIO_NOPULL;\n  g.Speed = GPIO_SPEED_FREQ_LOW;\n  HAL_GPIO_Init(LD1_GPIO_Port, &g);\n}\n\nvoid Error_Handler(void)\n{\n  __disable_irq();\n  while (1) {}\n}\n`;
       }
       if (fam === "esp32" || (!fam && String(boardId || "").startsWith("esp32"))) {
         return `#include <stdio.h>\n#include "freertos/FreeRTOS.h"\n#include "freertos/task.h"\n\nvoid app_main(void)\n{\n    while (1) {\n        vTaskDelay(pdMS_TO_TICKS(100));\n    }\n}\n`;
@@ -10092,7 +10115,7 @@ int main(void)
         // Board hardware summary (Flash / RAM / EEPROM / Logic / Clock) (§36.6, §38.7)
         const bSpecs = getBoardSpecsMeta(prof);
         const isAvrBoard = String(prof.family || "").toLowerCase() === "avr";
-        if (bSpecs && (bSpecs.flash || bSpecs.ram || bSpecs.clock || bSpecs.eeprom || bSpecs.logic)) {
+        if (bSpecs && (bSpecs.flash || bSpecs.ram || bSpecs.clock || bSpecs.eeprom || bSpecs.logic || bSpecs.adc_bits)) {
           const specEl = document.createElement("div");
           specEl.className = "inspector-board-specs";
           specEl.dataset.boardSpecs = prof.id;
@@ -10102,10 +10125,19 @@ int main(void)
             bSpecs.eeprom,
             bSpecs.logic,
             bSpecs.clock,
+            bSpecs.adc_bits ? `ADC ${bSpecs.adc_bits}-bit` : "",
           ]
             .filter(Boolean)
             .join(" · ");
           inspectorBodyEl.appendChild(specEl);
+        }
+        if (prof.emulator && prof.emulator.available === false && prof.emulator.reason) {
+          const reasonEl = document.createElement("div");
+          reasonEl.className = "inspector-board-specs inspector-engine-reason";
+          reasonEl.dataset.engineReason = "1";
+          reasonEl.textContent = `Chế độ chạy: chỉ Mô phỏng nhanh — ${String(prof.emulator.reason)}`;
+          reasonEl.title = String(prof.emulator.reason);
+          inspectorBodyEl.appendChild(reasonEl);
         }
         if (isAvrBoard) {
           const limPill = document.createElement("div");
@@ -11831,6 +11863,8 @@ int main(void)
           extraKeys.push("stm32", "hal");
           if (famLow === "stm32g0") extraKeys.push("g0", "stm32g0", "cortex-m0+", "64mhz", "mb1360");
           if (famLow === "stm32g4") extraKeys.push("g4", "stm32g4", "cortex-m4", "170mhz", "mb1367", "fdcan");
+          if (famLow === "stm32h7") extraKeys.push("h7", "stm32h7", "cortex-m7", "480mhz", "mb1364", "fdcan", "16bit");
+          if (famLow === "stm32h5") extraKeys.push("h5", "stm32h5", "cortex-m33", "250mhz", "mb1404", "fdcan");
         }
         if (b.uarts && typeof b.uarts === "object" && Object.keys(b.uarts).some((k) => /^lpuart/i.test(k))) {
           extraKeys.push("lpuart");
@@ -11838,7 +11872,9 @@ int main(void)
         if (b.cans && typeof b.cans === "object" && Object.keys(b.cans).some((k) => /^fdcan/i.test(k))) {
           extraKeys.push("fdcan", "can");
         }
-        if (model === "nucleo64" || idName.includes("nucleo")) extraKeys.push("nucleo", "nucleo64");
+        if (idName.includes("nucleo")) extraKeys.push("nucleo");
+        if (model === "nucleo64") extraKeys.push("nucleo", "nucleo64");
+        if (model === "nucleo144") extraKeys.push("nucleo", "nucleo144", "nucleo-144", "zio");
         if (model === "stm32f4_discovery" || idName.includes("disc")) extraKeys.push("discovery", "disc1", "f407");
         if (idName.includes("f401")) extraKeys.push("f401", "stm32f401");
         if (idName.includes("f407")) extraKeys.push("f407", "stm32f407", "discovery", "disc1");
@@ -11849,6 +11885,8 @@ int main(void)
         if (idName.includes("g071")) extraKeys.push("g0", "g071", "stm32g0", "stm32g071");
         if (idName.includes("g431")) extraKeys.push("g4", "g431", "stm32g4", "stm32g431");
         if (idName.includes("g474")) extraKeys.push("g4", "g474", "stm32g4", "stm32g474");
+        if (idName.includes("h743")) extraKeys.push("h7", "h743", "stm32h7", "stm32h743");
+        if (idName.includes("h563")) extraKeys.push("h5", "h563", "stm32h5", "stm32h563");
         entries.push({
           kind: "board",
           badge: famLabel,
@@ -12772,6 +12810,10 @@ int main(void)
       },
       avrCheck: (nid) => getAvrCheckSnapshot(nid),
       dispatchWsMessage: (msg) => handleBoardMessage(msg),
+      refreshEngineUI: () => {
+        applyEngineUI();
+        renderStudioInspector();
+      },
     };
 
     window.__vhalBus = {

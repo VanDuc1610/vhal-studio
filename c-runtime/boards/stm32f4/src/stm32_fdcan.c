@@ -155,7 +155,8 @@ static uint32_t bitrate_of(const FDCAN_HandleTypeDef *h)
 #if defined(VHAL_STM32H7)
     /* M6 (41.9): H7 FDCANSEL = HSE (8 MHz MCO ST-LINK, mặc định reset) | PLL1Q | PLL2Q */
     uint32_t k = vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL ? vhal_stm32_pllq_hz
-               : vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL2 ? vhal_stm32_pll2q_hz : 8000000u;
+               : vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL2 ? vhal_stm32_pll2q_hz
+               : vhal_stm32_hse_on ? 8000000u : 0u;              /* HSE tắt -> [fdcan_clock_off] */
 #elif defined(VHAL_STM32H5)
     /* M6 (41.10): H5 FDCANSEL = HSE (8 MHz MCO ST-LINK, mặc định reset) | PLL1Q | PLL2Q */
     uint32_t k = vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL1Q ? vhal_stm32_pllq_hz

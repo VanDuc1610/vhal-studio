@@ -57,7 +57,7 @@ const POWER_RAIL_COLORS = {
 const CONNECTABLE_POWER_RAILS = new Set(["3V3", "5V", "GND", "VIN"]);
 const DISPLAY_POWER_LABELS = new Set([
   "3V3", "5V", "GND", "VIN", "E5V", "IOREF", "AREF", "AVDD", "AGND", "U5V", "VBAT", "VDD", "RESET",
-  "VBUS", "VSYS", "3V3_EN", "ADC_VREF", "RUN",
+  "VBUS", "VSYS", "3V3_EN", "ADC_VREF", "RUN", "NRST", "5V_EXT", "5V_STLK",
 ]);
 
 function resolvePowerRail(pinName, profile = null) {
@@ -2037,12 +2037,15 @@ class Scene3DWorkbench {
       // Subtle silkscreen board label
       const isDarkPcb = pcbColor.r + pcbColor.g + pcbColor.b < 1.2;
       const isDiscovery = layout.model === "stm32f4_discovery";
+      const isNucleo144 = layout.model === "nucleo144";
       const isPicoModel = layout.model === "pico" || layout.model === "pico2";
       const hasBottomSwd = (layout.parts || []).some(
         (p) => String(p.kind || "").toLowerCase() === "swd" && (Number(p.pos?.[1]) || 0) > H * 0.7
       );
       const silkText = isDiscovery
         ? "STM32F4DISCOVERY"
+        : isNucleo144
+        ? String(profile.name || profile.id || "NUCLEO-144").split(/\s*\(/)[0].trim()
         : layout.model === "pico2"
         ? "Pico 2"
         : layout.model === "pico"
@@ -2053,28 +2056,31 @@ class Scene3DWorkbench {
         isDarkPcb ? "#1e293b" : "#e2e8f0",
         isDarkPcb ? "#e2e8f0" : "#0f172a"
       );
-      const silkH = isDiscovery ? 5.5 : isPicoModel || hasBottomSwd ? 4.2 : 7;
+      const silkW = isNucleo144 ? Math.min(W * 0.44, 31) : Math.min(W * 0.56, 36);
+      const silkH = isDiscovery ? 5.5 : isNucleo144 ? 5.0 : isPicoModel || hasBottomSwd ? 4.2 : 7;
       const silkZ = isDiscovery
         ? 26 - H / 2
+        : isNucleo144
+        ? 90.0 - H / 2
         : isPicoModel || hasBottomSwd
         ? Math.min(H / 2 - 12.5, 38 - H / 2)
         : H / 2 - 6.5;
       const silkPlane = new THREE.Mesh(
-        new THREE.PlaneGeometry(Math.min(W * 0.56, 36), silkH),
+        new THREE.PlaneGeometry(silkW, silkH),
         new THREE.MeshBasicMaterial({ map: silkTex })
       );
       silkPlane.rotation.x = -Math.PI / 2;
       silkPlane.position.set(0, T + 0.05, silkZ);
       targetGroup.add(silkPlane);
 
-      if (isDiscovery) {
-        // Subtle white silkscreen divider between ST-LINK/V2-A and target MCU section
+      if (isDiscovery || isNucleo144) {
+        // Subtle silkscreen divider between ST-LINK and target MCU section
         const divLine = new THREE.Mesh(
-          new THREE.PlaneGeometry(W - 4, 0.5),
-          new THREE.MeshBasicMaterial({ color: 0xe2e8f0 })
+          new THREE.PlaneGeometry(W - 4, 0.55),
+          new THREE.MeshBasicMaterial({ color: isDarkPcb ? 0xe2e8f0 : 0x64748b })
         );
         divLine.rotation.x = -Math.PI / 2;
-        divLine.position.set(0, T + 0.04, 16.2 - H / 2);
+        divLine.position.set(0, T + 0.04, (isNucleo144 ? 25.5 : 16.2) - H / 2);
         targetGroup.add(divLine);
       }
     }
@@ -2543,7 +2549,7 @@ class Scene3DWorkbench {
         const usbVariant = String(bp.variant || "").toLowerCase();
         const isUsbB = usbVariant === "usbb";
         const isUsbMini = usbVariant === "mini";
-        const isUsbC = usbVariant === "usbc";
+        const isUsbC = usbVariant === "usbc" || (!usbVariant && /usb-?c/i.test(String(bp.label || "")));
         const isMicro =
           usbVariant === "micro" ||
           (!usbVariant && (nameUpper.includes("OTG") || String(bp.label || "").toLowerCase().includes("micro")));
@@ -2671,6 +2677,58 @@ class Scene3DWorkbench {
             pin.position.set(0, jackH * 0.52, sgn * (pd / 2 - 0.15));
           }
           jackGroup.add(body, hole, pin);
+          targetGroup.add(jackGroup);
+          bSolidMeshes.push(body);
+          this.boardSolidMeshes.push(body);
+        } else if (jackVariant === "rj45") {
+          // RJ45 Ethernet shielded metal receptacle (decorative on Nucleo-144, §41.9)
+          const rjH = 13.4;
+          const rjSide =
+            side === "left" || side === "right" || side === "top" || side === "bottom"
+              ? side
+              : lz >= 0
+              ? "bottom"
+              : "top";
+          const isHoriz = rjSide === "left" || rjSide === "right";
+          const sgn = rjSide === "right" || rjSide === "bottom" ? 1 : -1;
+          const jackGroup = new THREE.Group();
+          jackGroup.position.set(lx, T, lz);
+          const body = new THREE.Mesh(
+            new THREE.BoxGeometry(pw, rjH, pd),
+            new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.78, roughness: 0.28 })
+          );
+          body.position.set(0, rjH / 2, 0);
+          const spanW = isHoriz ? pd : pw;
+          const mouthMain = new THREE.Mesh(
+            new THREE.BoxGeometry(isHoriz ? 0.5 : spanW * 0.72, rjH * 0.56, isHoriz ? spanW * 0.72 : 0.5),
+            new THREE.MeshBasicMaterial({ color: 0x0f172a })
+          );
+          const mouthTab = new THREE.Mesh(
+            new THREE.BoxGeometry(isHoriz ? 0.52 : spanW * 0.3, rjH * 0.16, isHoriz ? spanW * 0.3 : 0.52),
+            new THREE.MeshBasicMaterial({ color: 0x0f172a })
+          );
+          const ledG = new THREE.Mesh(
+            new THREE.BoxGeometry(isHoriz ? 0.45 : 1.9, 1.3, isHoriz ? 1.9 : 0.45),
+            new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.35 })
+          );
+          const ledY = new THREE.Mesh(
+            new THREE.BoxGeometry(isHoriz ? 0.45 : 1.9, 1.3, isHoriz ? 1.9 : 0.45),
+            new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.35 })
+          );
+          if (isHoriz) {
+            const faceX = sgn * (pw / 2 + 0.04);
+            mouthMain.position.set(faceX, rjH * 0.44, 0);
+            mouthTab.position.set(faceX, rjH * 0.76, 0);
+            ledG.position.set(faceX, rjH * 0.84, -spanW * 0.33);
+            ledY.position.set(faceX, rjH * 0.84, spanW * 0.33);
+          } else {
+            const faceZ = sgn * (pd / 2 + 0.04);
+            mouthMain.position.set(0, rjH * 0.44, faceZ);
+            mouthTab.position.set(0, rjH * 0.76, faceZ);
+            ledG.position.set(-spanW * 0.33, rjH * 0.84, faceZ);
+            ledY.position.set(spanW * 0.33, rjH * 0.84, faceZ);
+          }
+          jackGroup.add(body, mouthMain, mouthTab, ledG, ledY);
           targetGroup.add(jackGroup);
           bSolidMeshes.push(body);
           this.boardSolidMeshes.push(body);

@@ -675,6 +675,7 @@ typedef struct { uint32_t Enable, Number, BaseAddress, Size, SubRegionDisable, T
 extern uint32_t vhal_stm32_fdcan_clksel;     /* nguồn clock nhân FDCAN (RCC_FDCANCLKSOURCE_*) */
 extern uint32_t vhal_stm32_pllq_hz;          /* pll1_q_ck (0 = PLL1 chưa chạy hoặc DIVQ tắt) */
 extern uint32_t vhal_stm32_pll2q_hz;         /* pll2_q_ck */
+extern uint32_t vhal_stm32_hse_on;           /* HSE đã bật (HAL_RCC_OscConfig) */
 #define __HAL_RCC_FDCAN_CONFIG(x)  ((void)(vhal_stm32_fdcan_clksel = (x)))
 #define __HAL_RCC_PLLCLKOUT_ENABLE(x) ((void)(x))
 #define __HAL_RCC_PLL2CLKOUT_ENABLE(x) ((void)(x))

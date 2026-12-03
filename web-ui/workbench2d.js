@@ -1371,6 +1371,57 @@
         })
       );
 
+      if (profile?.layout?.model === "nucleo144") {
+        // Subtle Nucleo-144 ST-LINK divider and onboard LED legend in center of 2D PCB (avoids pin columns)
+        g.appendChild(
+          svgEl("line", {
+            x1: -bw / 2 + 18,
+            y1: -bh / 2 + 11,
+            x2: bw / 2 - 18,
+            y2: -bh / 2 + 11,
+            stroke: "#64748b",
+            "stroke-width": 0.75,
+            "stroke-dasharray": "2,2",
+          })
+        );
+        const stLbl = svgEl("text", {
+          x: 0,
+          y: -bh / 2 + 8.5,
+          "text-anchor": "middle",
+          fill: "#94a3b8",
+          "font-size": "4.6",
+          "font-weight": "700",
+        });
+        stLbl.textContent = "ST-LINK";
+        g.appendChild(stLbl);
+
+        const onboardLeds2d = (Array.isArray(profile?.layout?.parts) ? profile.layout.parts : []).filter(
+          (p) => String(p?.kind || "").toLowerCase() === "led" && p?.pin
+        );
+        if (onboardLeds2d.length > 0) {
+          const ledRowG = svgEl("g", { class: "wb2d-nucleo144-leds", transform: `translate(0, ${bh / 2 - 14})` });
+          const span = Math.min(26, (onboardLeds2d.length - 1) * 10);
+          onboardLeds2d.forEach((lp, idx) => {
+            const lx = onboardLeds2d.length === 1 ? 0 : -span / 2 + (idx * span) / (onboardLeds2d.length - 1);
+            const dot = svgEl("circle", {
+              cx: lx,
+              cy: 0,
+              r: 2.3,
+              fill: /^#[0-9a-f]{6}$/i.test(String(lp.color || "")) ? lp.color : "#22c55e",
+              stroke: "#0f172a",
+              "stroke-width": 0.55,
+              "data-onboard-led": lp.name || `LD${idx + 1}`,
+              "data-onboard-led-pin": lp.pin,
+            });
+            const tip = svgEl("title");
+            tip.textContent = `${lp.name || `LD${idx + 1}`} (${lp.pin})`;
+            dot.appendChild(tip);
+            ledRowG.appendChild(dot);
+          });
+          g.appendChild(ledRowG);
+        }
+      }
+
       // Board title ABOVE board rectangle so it never overlaps pin rows (U1b #9.2)
       const titleOffsetY = isMulti ? -bh / 2 - 28 : -bh / 2 - 18;
       const subOffsetY = isMulti ? -bh / 2 - 18 : -bh / 2 - 8;

@@ -768,15 +768,28 @@
       }
     }
 
+    _scaleAdcDisplay(val, bits) {
+      const clamped = Math.max(0, Math.min(ADC_MAX, Math.round(Number(val) || 0)));
+      if (bits === 16) return ((clamped << 4) | (clamped >> 8)) & 0xffff;
+      if (bits === 14) return ((clamped << 2) | (clamped >> 10)) & 0x3fff;
+      if (bits === 10) return Math.max(0, Math.min(1023, Math.round((clamped * 1023) / ADC_MAX)));
+      if (bits === 8) return (clamped >> 4) & 0xff;
+      return clamped;
+    }
+
     _updateAdcVisual(ch, val, physOverride = null) {
       const meta = this.adcMeta[ch];
+      const bits = Number(this.adcBits) > 0 ? this.adcBits : 12;
+      const dispVal = this._scaleAdcDisplay(val, bits);
       if (meta?.analog) {
         const phys = physOverride !== null && Number.isFinite(Number(physOverride))
           ? Number(physOverride)
           : adcToAnalogPhysical(val, meta.analog);
         const unit = meta.analog.unit || "";
         const physStr = Math.round(phys);
-        this.adcReadouts[ch].textContent = `${physStr} ${unit} · ADC ${val}`;
+        this.adcReadouts[ch].textContent = `${physStr} ${unit} · ADC ${dispVal}`;
+        this.adcReadouts[ch].dataset.adcBits = String(bits);
+        this.adcReadouts[ch].dataset.adcVal = String(dispVal);
         const lo = Number(meta.analog.min);
         const hi = Number(meta.analog.max);
         const ratio = hi !== lo ? Math.max(0, Math.min(1, (phys - lo) / (hi - lo))) : 0;
@@ -785,14 +798,14 @@
         return;
       }
       const vref = Number(this.adcVref) > 0 ? this.adcVref : ADC_VREF;
-      const bits = Number(this.adcBits) > 0 ? this.adcBits : 12;
       const voltage = ((val * vref) / ADC_MAX).toFixed(2);
+      const padWidth = bits >= 14 ? 5 : 4;
+      this.adcReadouts[ch].textContent = `${String(dispVal).padStart(padWidth, "0")} (${voltage}V)`;
+      this.adcReadouts[ch].dataset.adcBits = String(bits);
+      this.adcReadouts[ch].dataset.adcVal = String(dispVal);
       if (bits === 10) {
-        const val10 = Math.max(0, Math.min(1023, Math.round((val * 1023) / ADC_MAX)));
-        this.adcReadouts[ch].textContent = `${String(val10).padStart(4, "0")} (${voltage}V)`;
-        this.adcReadouts[ch].dataset.adc10 = String(val10);
+        this.adcReadouts[ch].dataset.adc10 = String(dispVal);
       } else {
-        this.adcReadouts[ch].textContent = `${String(val).padStart(4, "0")} (${voltage}V)`;
         delete this.adcReadouts[ch].dataset.adc10;
       }
       this.adcReadouts[ch].dataset.adcVref = String(vref);
@@ -4062,7 +4075,10 @@
           this._setLedSlotColor(i, profile?.leds?.[i]?.color || "");
         }
         for (let i = 0; i < BTN_COUNT; i++) this.btnUnitEls[i].hidden = i >= 4;
-        for (let ch = 0; ch < ADC_COUNT; ch++) this.adcCardEls[ch].hidden = ch >= 2;
+        for (let ch = 0; ch < ADC_COUNT; ch++) {
+          this.adcCardEls[ch].hidden = ch >= 2;
+          if (this.adcReadouts[ch]) this._updateAdcVisual(ch, this.adcValues[ch] || 0);
+        }
         this.hasLcd2004Wired = false;
         this.hasDs1307Wired = false;
         this.hasDs3231Wired = false;

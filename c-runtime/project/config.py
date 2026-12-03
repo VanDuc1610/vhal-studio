@@ -404,7 +404,7 @@ def normalize_clock(board, clock):
         if bc["chip"] == "h7":                           # 41.9: reset H7 = HSI 64 MHz, VOS3
             return {"source": "hsi", "ahb": 1, "apb1": 1, "apb2": 1, "apb3": 1, "apb4": 1, "vos": 3}, []
         if bc["chip"] == "h5":                           # 41.10: reset H5 = HSI 64/2 = 32 MHz, VOS3
-            return {"source": "hsi", "ahb": 1, "apb1": 1, "apb2": 1, "apb3": 1, "vos": 3}, []
+            return {"source": "hsi", "hsidiv": 2, "ahb": 1, "apb1": 1, "apb2": 1, "apb3": 1, "vos": 3}, []
         return {"source": bc["reset_src"], "ahb": 1, "apb1": 1, "apb2": 1}, []
     if "sysclk_mhz" in clock and not clock.get("source"):
         mhz = _num(clock.get("sysclk_mhz"))

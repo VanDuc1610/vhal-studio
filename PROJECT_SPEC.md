@@ -4590,5 +4590,6 @@ UI không rẽ nhánh theo `family`: đọc `emulator.available` / `reason`.
   - Không Renode (Renode 1.17 không có platform H5): `api.engines()["nucleo_h563zi"]` chỉ native + `reason`.
   - Giới hạn: ADC2 (PF13, PF14) chưa mô phỏng; GPDMA, I3C, TrustZone chưa có; cổng GPIO A..H.
   - Kiểm: `check_boards --only nucleo_h563zi` 15/15; `check_project` (`t_m6_h5*`) 14/14; `check_labs --board nucleo_h563zi` 19/19.
+- **Sửa sau góp ý Codex (03/12/2026):** FDCAN H7 nguồn HSE (mặc định reset) nay cũng kiểm HSE đã bật như H5; chưa bật → `[fdcan_clock_off]`, không gửi. Ví dụ `nucleo_h743zi2/06_fdcan_loopback.c` bật `RCC_HSE_BYPASS`. Config reset H5 có `hsidiv: 2`.
 - **H750:** hoãn (chủ dự án đồng ý 03/12/2026).
 - **Giới hạn shim H7:** cổng GPIO A..H (không I..K); chưa DMA stream/DMAMUX; ADC3 (PF10, PF4..6) chưa mô phỏng; chưa USART6/UART7/8, I2C4.
