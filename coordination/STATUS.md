@@ -179,7 +179,8 @@
   - **NUCLEO-H563ZI** (chỉ Mô phỏng nhanh, Renode 1.17 không có H5) xong trên nhánh `m6-h5`, đã merge: shim H5, profile UM3115 Rev 3, 6 ví dụ, lab01–03 `h5.c`, clock_tree/codegen H5. Lệch hợp đồng ghi ở 41.10: clock nhân FDCAN H5 mặc định HSE (không phải PCLK1).
   - Test H563: `check_boards` 15/15, `check_project t_m6_h5*` 14/14, `check_labs` 19/19.
   - Claude sửa ngoài phần mình (lỗi nhỏ, chặn đường): `coordination/ui_check.py` lên 25 board; test cũ `M6 H743: engine renode chưa khả dụng` đổi theo HAL có/không (hồi quy 719/720 trước khi sửa).
-  - Đã giao Codex (`BRIEF_M6_CODEX.md`) và Gemini (`BRIEF_M6_GEMINI.md`), cả hai đã thêm H563. Hồi quy runtime toàn bộ đang chạy.
+  - Brief Codex (`BRIEF_M6_CODEX.md`) và Gemini (`BRIEF_M6_GEMINI.md`) đã thêm H563. **Tạm dừng 03/12/2026 theo yêu cầu chủ dự án:** Codex/Gemini bị dừng ngay sau khi giao (chưa sửa tệp nào, `git status` sạch) → lần sau giao lại nguyên prompt `.agent_tmp/prompt_m6_{codex,gemini}.md`.
+  - Hồi quy sau merge H563 bị dừng giữa chừng. `check_project` lỗi hàng loạt từ G4a native (build native lỗi, log rỗng; rồi TypeError ở `t_h2_native`). Lần chạy trước merge các mục này đều đạt và các test H563 riêng xanh → nghi môi trường (EDR khóa gcc lúc khởi Codex/agy cùng lúc), **chưa xác nhận**: chạy lại `check_project` một mình trước khi kết luận.
     - **P3 runtime (Claude) xong phần chính:**
       - mô hình `vd_ow_*` (DS18B20 mức chân: reset/presence, Search/Match/Skip/Read ROM, Alarm Search, Convert 9–12 bit, scratchpad + CRC, Copy/Recall, Read Power, không pull-up) và `vd_ws2812_*` (giải mã xung, định dạng khung);
       - native: wiring `ow=`/`ws=`, tin `ds18b20` vào, `vhal_ws2812_show` + shim `Adafruit_NeoPixel.h`, cảnh báo `ws2812_bitbang`, `gpio_cfg` không ngập khi `pinMode` đổi liên tục;
