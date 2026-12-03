@@ -2652,8 +2652,12 @@ def files_from_code(board, code, wiring=None):
     profile = board_profile(board)
     name = "firmware.ino" if profile["lang"] == "cpp" else profile["user_file"]
     files = [{"path": name, "content": code}]
+    # M6 (41.10): luôn ghi board vào vhal.json — code chỉ `#include "main.h"` thì config_report/analyze
+    # không đoán được họ chip (VD H563 bị hiểu thành F446 mặc định ở config_status khi /api/run).
+    meta = {"board": board}
     if wiring:
-        files.append({"path": "vhal.json", "content": json.dumps({"wiring": wiring}, ensure_ascii=False)})
+        meta["wiring"] = wiring
+    files.append({"path": "vhal.json", "content": json.dumps(meta, ensure_ascii=False)})
     return files
 
 

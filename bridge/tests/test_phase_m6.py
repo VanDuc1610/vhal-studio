@@ -437,6 +437,8 @@ def fdcan_project(board, port='FDCAN1', reverse=False):
         code = code.replace('RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;',
                             'RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI | RCC_OSCILLATORTYPE_HSE;\n'
                             '  RCC_OscInitStruct.HSEState = RCC_HSE_BYPASS;')
+        assert 'RCC_OSCILLATORTYPE_HSI | RCC_OSCILLATORTYPE_HSE;' in code
+        assert 'RCC_OscInitStruct.HSEState = RCC_HSE_BYPASS;' in code
     if port == 'FDCAN2':
         code = code.replace('.Instance = FDCAN1;', '.Instance = FDCAN2;')
     slots = [('PD1', 'PD0')] if port == 'FDCAN1' else [('PB13', 'PB12')]
@@ -584,7 +586,11 @@ def test_real_h2_http_save_reload_vos_overclock_codegen(board):
                    for i in report['issues']), report
         code = example(board, '05_clock_480mhz.c' if board == H7 else '05_clock_250mhz.c')
         code = code.replace('PWR_REGULATOR_VOLTAGE_SCALE0', 'PWR_REGULATOR_VOLTAGE_SCALE1')
-        report = http.post('/api/project/config', json=dict(files=source(board, code))).json()
+        vos_files = source(board, code)
+        # config_status đọc code từ dự án đã lưu, không từ payload /api/run.
+        saved = http.post('/api/project/system', json=dict(files=vos_files))
+        assert saved.status_code == 200 and saved.json()['ok'], saved.text
+        report = http.post('/api/project/config', json=dict(files=vos_files)).json()
         assert any(i['code'] == 'clock_vos' and i['from'] == 'code' and i['level'] == 'error'
                    for i in report['issues']), report
         try:
@@ -631,9 +637,10 @@ def test_real_fdcan_rejects_fd_brs_and_large_dlc(board, field, value):
 @pytest.mark.parametrize('board', BOARDS)
 def test_real_fdcan_unpowered_kernel_reports_clock_off_without_frames(board):
     code = example(board, '06_fdcan_loopback.c').replace('FDCAN_MODE_INTERNAL_LOOPBACK', 'FDCAN_MODE_NORMAL')
-    if board == H5:
-        code = code.replace(' | RCC_OSCILLATORTYPE_HSE', '')
-        code = code.replace('RCC_HSE_BYPASS_DIGITAL', 'RCC_HSE_OFF')
+    code = code.replace(' | RCC_OSCILLATORTYPE_HSE', '')
+    hse_state = 'RCC_HSE_BYPASS' if board == H7 else 'RCC_HSE_BYPASS_DIGITAL'
+    assert hse_state + ';' in code
+    code = code.replace(hse_state + ';', 'RCC_HSE_OFF;')
     files = source(board, code, can_wiring([('PD1', 'PD0')]))
     async def run():
         async with native(board, files=files, env={'VHAL_LINK_CAN': 'FDCAN1:PD1:PD0'}) as (runner, events, _):

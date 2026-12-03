@@ -42,3 +42,16 @@ Không đổi hợp đồng hay phạm vi brief. Không có thay đổi producti
 **Runtime H7 cần Claude xử lý:** `c-runtime/boards/stm32f4/src/stm32_fdcan.c`, hàm `bitrate_of()`, nhánh `VHAL_STM32H7`, trả HSE cố định `8000000u` mà không kiểm trạng thái HSE. Nhánh H5 có `vhal_stm32_hse_on ? 8000000u : 0u`. Trong `stm32f4_hal.c`, biến theo dõi HSE và cập nhật từ `HSEState` hiện nằm ở nhánh H5. Vì vậy theo đọc mã, H743 normal mode vẫn có thể gửi khi firmware chưa bật HSE, trái quy tắc nguồn chưa chạy ở 41.9/brief. Chưa xác minh bằng chạy thực tế; giữ test `test_real_fdcan_unpowered_kernel_reports_clock_off_without_frames[H7]` theo hợp đồng để Claude xác nhận (dự kiến không đạt với mã hiện tại). Không sửa runtime ngoài phạm vi được giao.
 
 Ví dụ H743 `06_fdcan_loopback.c` hiện cũng không bật HSE; nếu runtime được sửa để kiểm HSE, Claude cần bổ sung bật HSE cho ví dụ này để giữ loopback chạy đúng. Helper dựng dự án CAN trong test M6 đã bật HSE rõ ràng cho H743; không sửa ví dụ gốc.
+
+## Vòng R1
+
+Thực hiện ngày 03/12/2026 theo `.agent_tmp/prompt_m6_codex_r1.md` và `coordination/M6_FAILS_CODEX_R1.md`.
+
+- Tệp sửa: `bridge/tests/test_phase_m6.py` và `bridge/REVIEW_M6_REPORT.md`. Không sửa mã production.
+- Test FDCAN mất clock: bỏ HSE khỏi `OscillatorType` cho cả H743/H563; đổi đúng trạng thái `RCC_HSE_BYPASS` (H7) hoặc `RCC_HSE_BYPASS_DIGITAL` (H5) thành `RCC_HSE_OFF`. Kiểm tra trạng thái gốc tồn tại trước khi thay, giữ yêu cầu cảnh báo `[fdcan_clock_off]` và không phát `can_tx`.
+- Helper `fdcan_project()` vẫn bật HSE rõ ràng cho H743; thêm assert cho cả lựa chọn oscillator HSE và `HSEState = RCC_HSE_BYPASS` để việc dựng dự án CAN hai node không âm thầm thiếu clock.
+- Test H2 VOS: lưu `vos_files` chứa chính code VOS1 qua `/api/project/system`, kiểm phản hồi thành công, rồi dùng cùng bộ tệp để kiểm config trước khi `/api/run` chạy code đó. Giữ kiểm `config_status`, các trường clock mở rộng, replay WS và stderr `[clock_vos]`.
+- Xác minh: Python hệ thống chạy `ast.parse` và `compile(..., 'exec')` trong bộ nhớ **đạt**; không import/chạy test, không sinh `__pycache__`. Đã đọc lại các đoạn sửa và xác nhận hai ví dụ runtime hiện bật HSE với đúng tên trạng thái nêu trên.
+- **Chưa chạy pytest/native/Renode — cần Claude chạy**: `bridge\.venv\Scripts\python.exe -m pytest bridge/tests/test_phase_m6.py -q -rfs`. Không chạy venv, Git, emulator, Chrome hay uvicorn trong vòng này.
+- Không lệch brief/hợp đồng, không thêm phụ thuộc. Không phát hiện lỗi mới ở phần agent khác. Phát hiện runtime H7 trong phần báo cáo ban đầu phía trên đã được Claude xử lý theo báo cáo lỗi R1; nội dung đó là ghi nhận trước vòng R1.
+- Không đề xuất đổi hành vi `/api/run`: test đã đồng bộ code chạy với dự án lưu theo cơ chế `config_status` hiện có.
