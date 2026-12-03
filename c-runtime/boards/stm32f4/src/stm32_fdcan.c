@@ -50,8 +50,8 @@ static int fd_idx(const FDCAN_HandleTypeDef *h)
     i = h->Instance - vhal_stm32_fdcan;
 #if defined(STM32G474xx)
     return (i >= 0 && i < 3) ? (int)i : -1;
-#elif defined(VHAL_STM32H7)
-    return (i >= 0 && i < 2) ? (int)i : -1;     /* M6: H743 FDCAN1/2 */
+#elif defined(VHAL_STM32HX)
+    return (i >= 0 && i < 2) ? (int)i : -1;     /* M6: H743/H563 FDCAN1/2 */
 #else
     return i == 0 ? 0 : -1;
 #endif
@@ -156,6 +156,11 @@ static uint32_t bitrate_of(const FDCAN_HandleTypeDef *h)
     /* M6 (41.9): H7 FDCANSEL = HSE (8 MHz MCO ST-LINK, mặc định reset) | PLL1Q | PLL2Q */
     uint32_t k = vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL ? vhal_stm32_pllq_hz
                : vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL2 ? vhal_stm32_pll2q_hz : 8000000u;
+#elif defined(VHAL_STM32H5)
+    /* M6 (41.10): H5 FDCANSEL = HSE (8 MHz MCO ST-LINK, mặc định reset) | PLL1Q | PLL2Q */
+    uint32_t k = vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL1Q ? vhal_stm32_pllq_hz
+               : vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL2Q ? vhal_stm32_pll2q_hz
+               : vhal_stm32_hse_on ? 8000000u : 0u;              /* HSE tắt -> [fdcan_clock_off] */
 #else
     uint32_t k = vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_HSE ? 24000000u
                : vhal_stm32_fdcan_clksel == RCC_FDCANCLKSOURCE_PLL ? vhal_stm32_pllq_hz : HAL_RCC_GetPCLK1Freq();

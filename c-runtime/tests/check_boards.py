@@ -362,6 +362,13 @@ def sc_h7_07(fw):
     return "CACHE OK" in fw.uart() and len(gpio_vals(fw, 0)) >= 3, f"uart={fw.uart()[-80:]!r}"
 
 
+# ---- M6 (41.10): NUCLEO-H563ZI — HSI 32 MHz lúc reset, ADC 12 bit
+def sc_h5_01(fw):
+    fw.drain(1.3)
+    v = gpio_vals(fw, 0)
+    return len(v) >= 3 and "LED OFF" in fw.uart() and "@ 32 MHz" in fw.uart(), f"LED0={v[-4:]} uart={fw.uart()[-80:]!r}"
+
+
 HOT = [{"type": "temp", "val": 31500}]
 
 SCENARIOS = {
@@ -418,6 +425,13 @@ SCENARIOS = {
     ("nucleo_h743zi2", "05_clock_480mhz.c"): ([], sc_g_05("SYSCLK=480000000 HCLK=240000000 PCLK1=120000000 PCLK2=120000000")),
     ("nucleo_h743zi2", "06_fdcan_loopback.c"): ([], sc_g_06),
     ("nucleo_h743zi2", "07_cache_mpu.c"): ([], sc_h7_07),
+    # M6 (41.10): NUCLEO-H563ZI — LED0 = LD1 (PB0), nút 0 = B1 kích cao (EXTI13, callback cạnh lên), ADC 12 bit
+    ("nucleo_h563zi", "01_blink.c"): ([], sc_h5_01),
+    ("nucleo_h563zi", "02_button_exti.c"): ([], sc_g_02),
+    ("nucleo_h563zi", "03_adc_pwm.c"): ([{"type": "adc", "ch": 0, "val": 4095}], sc_g_03),
+    ("nucleo_h563zi", "04_uart_i2c_lm75.c"): (HOT, sc_g_04),
+    ("nucleo_h563zi", "05_clock_250mhz.c"): ([], sc_g_05("SYSCLK=250000000 HCLK=250000000 PCLK1=250000000 PCLK2=250000000")),
+    ("nucleo_h563zi", "06_fdcan_loopback.c"): ([], sc_g_06),
 }
 
 UNIT_TESTS = [  # (board, test file)
@@ -491,7 +505,8 @@ def main():
         for bid, inst, want in (("nucleo_g071rb", "FDCAN1", False), ("nucleo_g431rb", "FDCAN2", False),
                                 ("nucleo_g431rb", "FDCAN1", True), ("nucleo_g474re", "FDCAN3", True),
                                 ("nucleo_h743zi2", "FDCAN2", True), ("nucleo_h743zi2", "FDCAN3", False),
-                                ("nucleo_h743zi2", "CAN1", False)):
+                                ("nucleo_h743zi2", "CAN1", False), ("nucleo_h563zi", "FDCAN2", True),
+                                ("nucleo_h563zi", "FDCAN3", False), ("nucleo_h563zi", "CAN1", False)):
             if a.only and a.only != bid:
                 continue
             od = Path(d) / f"{bid}_{inst}"

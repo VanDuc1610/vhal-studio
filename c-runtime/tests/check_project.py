@@ -260,7 +260,7 @@ def t_wiring_c_sync():
     c_defaults = re.findall(r'#\s*define VHAL_WIRING_DEFAULT "([^"]+)"', src)
     for b in ("nucleo_f446re", "nucleo_f411re", "nucleo_l476rg", "esp32_arduino", "esp32_idf", "bluepill_f103",
               "uno_r3", "nano_v3", "mega2560_r3", "pico_sdk", "pico2_arduino",
-              "nucleo_g071rb", "nucleo_g431rb", "nucleo_g474re", "nucleo_h743zi2"):
+              "nucleo_g071rb", "nucleo_g431rb", "nucleo_g474re", "nucleo_h743zi2", "nucleo_h563zi"):
         prof = project.board_profile(b)
         w, _ = project.resolve_wiring(prof, None)
         env = project.wiring_env(prof, w)["VHAL_WIRING"]
@@ -4454,7 +4454,7 @@ def t_m5_native():
 
 
 # =========================================================================== M6 (PROJECT_SPEC 41): STM32 H7
-M6_IDS = ("nucleo_h743zi2",)
+M6_IDS = ("nucleo_h743zi2", "nucleo_h563zi")
 
 
 def t_m6():
@@ -4485,8 +4485,10 @@ def t_m6():
     report("M6 H743: VHAL_WIRING ser=3 (USART3), nút 45H, LED0 = PB0 (16)", "ser=3" in env and "btn=45H" in env
            and "led=16," in env, env)
     e = emu_api.engines().get(b) or {}
-    report("M6 H743: engine renode chưa khả dụng + reason (chờ HAL H7), không fallback",
-           e.get("emulator") == "renode" and e.get("available") is False and "HAL STM32H7" in (e.get("reason") or ""), e)
+    hal_h7 = (Path(r"C:/vhal-tools/stm32") / "stm32h7xx-hal-driver").is_dir()
+    report("M6 H743: engine renode — có HAL H7 -> available; thiếu -> available:false + reason (41.10)",
+           e.get("emulator") == "renode" and (e.get("available") is True if hal_h7 else
+                                              e.get("available") is False and "HAL STM32H7" in (e.get("reason") or "")), e)
     t0 = project.clock_tree(b)
     report("M6 H2: reset HSI 64 MHz, VOS3, chip h7, buses apb1..4, sources có csi, vos_limits, pclk3/pclk4",
            t0["sysclk"] == 64_000_000 and t0["chip"] == "h7" and t0["reset_mhz"] == 64 and t0["config"]["vos"] == 3
@@ -4587,6 +4589,109 @@ def t_m6_native():
            ([x["code"] for x in r["issues"]], logb[-800:], re.findall(r"PWR_REGULATOR\w+|ADC_CHANNEL_\d+", txt)))
 
 
+def t_m6_h5():
+    """M6 (41.10): profile H563, FDCAN1/2, H2 clock_tree H5 (HSI 64/2, VOS0..3, APB3, không APB4)."""
+    b = "nucleo_h563zi"
+    p = project.board_profile(b)
+    lay = p.get("layout") or {}
+    parts = {x["name"]: x for x in lay.get("parts", [])}
+    leds = [parts.get(n) or {} for n in ("LD1", "LD2", "LD3")]
+    report("M6 H563: family stm32h5, specs (250 MHz, 2 MB, 640 KB, ADC 12 bit), nucleo144, LED PB0/PF4/PG4, "
+           "B1 kích cao, USART3 VCP, FDCAN1/2",
+           p["family"] == "stm32h5" and p["specs"]["clock_mhz"] == 250 and p["specs"]["ram_kb"] == 640
+           and p["specs"]["adc_bits"] == 12 and lay.get("model") == "nucleo144"
+           and [x.get("pin") for x in leds] == ["PB0", "PF4", "PG4"] and p["wiring"]["leds"][:3] == ["PB0", "PF4", "PG4"]
+           and p["wiring"]["buttons"][0]["active_low"] is False and p["wiring"]["serial"] == "USART3"
+           and p["uarts"]["USART3"] == {"tx": ["PD8"], "rx": ["PD9"]} and set(p["cans"]) == {"FDCAN1", "FDCAN2"}
+           and "PD8" not in {x["name"] for x in p["pins"]} and all(x.get("kind") for x in lay.get("parts", [])),
+           (p["family"], p["specs"], leds, p["cans"]))
+    t0 = project.clock_tree(b)
+    report("M6 H5 H2: reset HSI 32 MHz, VOS3, chip h5, buses apb1..3, pclk4 None, vos_limits 250/200/150/100",
+           t0["sysclk"] == 32_000_000 and t0["chip"] == "h5" and t0["reset_mhz"] == 32 and t0["config"]["vos"] == 3
+           and t0["buses"] == ["apb1", "apb2", "apb3"] and t0["pclk4"] is None and t0["pclk3"] == 32_000_000
+           and [t0["vos_limits"][k]["sysclk"] // 1_000_000 for k in "0123"] == [250, 200, 150, 100]
+           and not t0["errors"], t0)
+    a250, a180 = project.clock_tree(b, {"sysclk_mhz": 250}), project.clock_tree(b, {"sysclk_mhz": 180})
+    report("M6 H5 H2: dạng gọn 250 MHz -> VOS0 (HCLK/PCLK 250); 180 MHz -> VOS1; không lỗi",
+           a250["sysclk"] == a250["hclk"] == a250["pclk1"] == a250["pclk3"] == 250_000_000
+           and a250["config"]["vos"] == 0 and not a250["errors"] and a180["config"]["vos"] == 1 and not a180["errors"],
+           (a250["config"], a180["config"], a180["errors"]))
+    full = {"source": "pll", "pll_src": "hsi", "hsidiv": 2, "m": 8, "n": 125, "p": 2}
+    v1, v0 = project.clock_tree(b, dict(full, vos=1)), project.clock_tree(b, dict(full, vos=0))
+    d4 = project.clock_tree(b, {"source": "hsi", "hsidiv": 4})
+    report("M6 H5 H2: 250 MHz vos:1 -> clock_vos; vos:0 -> hết; HSIDIV 4 -> 16 MHz",
+           [x["code"] for x in v1["errors"]] == ["clock_vos"] and not v0["errors"] and d4["sysclk"] == 16_000_000,
+           (v1["errors"], v0["errors"], d4["sysclk"]))
+    ch = project.pin_choices(b)["pins"]
+    report("M6 H5 H2: PD1 FDCAN1_TX, PB13 FDCAN2_TX, PA6 ADC1_INP3, PB0 TIM3_CH3",
+           ("can", "FDCAN1_TX") in [(c["func"], c["signal"]) for c in ch["PD1"] if c["ok"]]
+           and ("can", "FDCAN2_TX") in [(c["func"], c["signal"]) for c in ch["PB13"] if c["ok"]]
+           and ("adc", "ADC1_INP3") in [(c["func"], c["signal"]) for c in ch["PA6"] if c["ok"]]
+           and ("pwm", "TIM3_CH3") in [(c["func"], c["signal"]) for c in ch["PB0"] if c["ok"]], ch["PA6"])
+    ex = (project.CRUNTIME / "examples" / b / "05_clock_250mhz.c").read_text(encoding="utf-8")
+    r_ok = project.config_report({"main.c": ex, "vhal.json": json.dumps({"board": b})})
+    r_no = project.config_report({"main.c": ex.replace("PWR_REGULATOR_VOLTAGE_SCALE0", "PWR_REGULATOR_VOLTAGE_SCALE2"),
+                                  "vhal.json": json.dumps({"board": b})})
+    vc = [x for x in r_no["issues"] if x["code"] == "clock_vos"]
+    report("M6 H5 H2: code 250 MHz VOS0 -> không clock_vos, SYSCLK 250 từ code; đổi VOS2 -> clock_vos from code",
+           not [x for x in r_ok["issues"] if x["code"] == "clock_vos"]
+           and r_ok["nodes"][0]["clock"]["code"]["sysclk"] == 250_000_000
+           and len(vc) == 1 and vc[0]["from"] == "code" and vc[0].get("line"), (r_ok["issues"], vc))
+
+
+def t_m6_h5_import():
+    """M6 (41.10): .ioc STM32H563ZITx / header stm32h5xx_hal.h -> H563."""
+    h5 = '#include "stm32h5xx_hal.h"\nint main(void) { HAL_Init(); while (1) {} }\n'
+    f = lambda p, c: {"path": p, "content": c}  # noqa: E731
+    for name, files in (("header stm32h5xx_hal.h -> H563", [f("main.c", h5)]),
+                        (".ioc STM32H563ZITx -> H563", [f("main.c", h5), f("p.ioc", "Mcu.UserName=STM32H563ZITx\n")])):
+        a = project.analyze(files)
+        report(f"M6 import: {name}", a["board"] == "nucleo_h563zi" and not a["errors"],
+               (a["board"], a["board_reason"], a["errors"][:1]))
+    a = project.analyze([f("main.c", h5), f("p.ioc", "Mcu.UserName=STM32H503RBTx\n")])
+    report("M6 import: .ioc STM32H503 -> không nhận nhầm thành H563",
+           a["board"] != "nucleo_h563zi" or a["errors"], (a["board"], a["board_reason"], a["errors"][:1]))
+
+
+def t_m6_h5_native():
+    """M6 (41.10): shim native H563 — EXTI13 cạnh lên, FDCAN cần HSE, codegen HAL H5 build được."""
+    import re
+    b = "nucleo_h563zi"
+    vj = json.dumps({"board": b})
+    src = (project.CRUNTIME / "examples" / b / "02_button_exti.c").read_text(encoding="utf-8")
+    ok, u, ev, err = _p2a_run(b, {"main.c": src, "vhal.json": vj}, _M5_SCRIPT)
+    report("M6 native H563: 02_button_exti — nhấn B1 -> Rising_Callback, PRESS 1 LED=ON qua USART3",
+           ok and "PRESS 1 LED=ON" in u and "PRESS 2" not in u, (u[-200:], err[-300:]))
+    src = (project.CRUNTIME / "examples" / b / "06_fdcan_loopback.c").read_text(encoding="utf-8")
+    ok, log, ev = _h2_build(b, {"main.c": src, "vhal.json": vj}, 1.3)
+    u = "".join(e.get("text", "") for e in ev if e.get("type") == "uart_tx")
+    report("M6 native H563: FDCAN1 loopback (clock nhân HSE 8 MHz) -> RX id=0x123 len=8",
+           ok and "RX id=0x123 len=8 d0=0" in u, u[-200:])
+    nohse = src.replace("RCC_OSCILLATORTYPE_HSI | RCC_OSCILLATORTYPE_HSE", "RCC_OSCILLATORTYPE_HSI")
+    ok, log, ev = _h2_build(b, {"main.c": nohse, "vhal.json": vj}, 1.3)
+    report("M6 native H563: không bật HSE -> cảnh báo [fdcan_clock_off]", ok and "fdcan_clock_off" in log, log[-400:])
+    po = {"version": 1, "board": b, "clock": {"sysclk_mhz": 250},
+          "pins": {"PB0": {"func": "gpio_out", "label": "LED"}, "PC13": {"func": "exti", "edge": "rising", "label": "BTN"},
+                   "PA6": {"func": "adc", "signal": "ADC1_INP3", "label": "POT"},
+                   "PB4": {"func": "pwm", "signal": "TIM3_CH1", "label": "DIM"}},
+          "periph": {"USART3": {"baud": 115200}}}
+    empty = {"main.c": '#include "main.h"\nint main(void)\n{\n  HAL_Init();\n  while (1) {}\n}\n',
+             "vhal.json": vj, "pinout.json": json.dumps(po)}
+    g = project.config_codegen(empty)
+    gen = dict(empty, **{x["path"]: x["content"] for x in g["files"]})
+    txt = gen["main.c"]
+    r = project.config_report(gen)
+    okb, logb, _ = _h2_build(b, gen)
+    report("M6 H2 codegen H563: stm32h5xx_hal_msp.c, VOS0 + PLL1 HSI/2 + APB3, EXTI13_IRQn, ADC 12 bit kênh 3, "
+           "config_report không lỗi, build native không warning",
+           sorted(x["path"] for x in g["files"]) == ["main.c", "main.h", "stm32h5xx_hal_msp.c"]
+           and "PWR_REGULATOR_VOLTAGE_SCALE0" in txt and "RCC_HSI_DIV2" in txt and "APB3CLKDivider" in txt
+           and "APB4" not in txt and "EXTI13_IRQn" in txt and "ADC_RESOLUTION_12B" in txt and "ADC_CHANNEL_3" in txt
+           and "huart3" in txt and "FLASH_LATENCY_5" in txt
+           and not [x for x in r["issues"] if x["level"] == "error"] and okb and "warning:" not in logb,
+           ([x["code"] for x in r["issues"]], logb[-800:], re.findall(r"PWR_REGULATOR\w+|ADC_CHANNEL_\d+", txt)))
+
+
 if __name__ == "__main__":
     for t in (t_cubemx, t_arduino, t_pio_idf, t_wiring, t_e4, t_paths, t_wiring_c_sync, t_f1, t_f2_layout, t_f3_scene,
               t_f4_scene, t_f5, t_f6, t_f7, t_g1, t_g2, t_native_cubemx, t_native_sketch, t_g1_native,
@@ -4594,7 +4699,7 @@ if __name__ == "__main__":
               t_h2, t_h2_native, t_p1, t_p1_native, t_p2a, t_p2a_native, t_p2b, t_p2b_native, t_p2_libs_native, t_p2c, t_p2c_native, t_p2c_models,
               t_p3, t_p3_native, t_p3_models, t_m1, t_m2, t_m3, t_m3_import, t_m3_avrcheck, t_m3_native,
               t_m4, t_m4_import, t_m4_native, t_m5, t_m5_import, t_m5_native, t_m6, t_m6_import,
-              t_m6_native, t_code_compat):
+              t_m6_native, t_m6_h5, t_m6_h5_import, t_m6_h5_native, t_code_compat):
         t()
     print(f"\n{sum(results)}/{len(results)} passed")
     sys.exit(0 if all(results) else 1)
