@@ -1,6 +1,6 @@
 # Brief M6 — Gemini (`web-ui/`)
 
-M6 thêm board STM32H7 **`nucleo_h743zi2`** (`family:"stm32h7"`). Đây là mô hình bố cục mới **`layout.model:"nucleo144"`**. Hiện chỉ Mô phỏng nhanh (Renode H743 chờ HAL H7). NUCLEO-H563ZI **chưa có** trong `boards.json`; UI không cần làm riêng cho H563, nhưng các đường code phải tổng quát (đọc profile/clock_tree) để thêm H563 sau không phải sửa UI.
+M6 thêm board STM32H7 **`nucleo_h743zi2`** (`family:"stm32h7"`). Đây là mô hình bố cục mới **`layout.model:"nucleo144"`**. Có cả Mô phỏng nhanh và Firmware thật (Renode H743, 41.10). NUCLEO-H563ZI **chưa có** trong `boards.json`; UI không cần làm riêng cho H563, nhưng các đường code phải tổng quát (đọc profile/clock_tree) để thêm H563 sau không phải sửa UI.
 - Hợp đồng **đã chốt** ở **PROJECT_SPEC mục 41**; **41.9** thắng chỗ mâu thuẫn, **41.10** ghi chú triển khai.
 - Góp ý của bạn (`web-ui/REVIEW_M6_CONTRACT.md`) được nhận gần hết: `specs.adc_bits`; slider giữ 0–4095; `#cfg-clock-vos`; `vos_limits`; Zio + morpho ở 3D, `pins[]` gọn cho 2D; `emulator.reason`; sửa lỗi gắn nhầm từ khóa `nucleo64`.
 
@@ -13,7 +13,7 @@ Chỉ sửa `web-ui/`. Giữ nguyên hành vi và test cũ.
   - Chân trên header nhưng không có trong `pins[]` là chân "dự trữ" (không nối được).
   - `wiring.leds` bắt đầu bằng PB0, PE1, PB14; `wiring.serial:"USART3"`; `uart:"USART3 · ST-LINK VCP (PD8/PD9)"`.
   - `cans`: FDCAN1 (PD1/PD0, PB9/PB8), FDCAN2 (PB13/PB12, PB6/PB5).
-- **Engine:** `emulator:{emulator:"renode", available:false, reason:"Chưa có HAL STM32H7 …"}` → ẩn toggle, hiện lý do. Không rẽ nhánh theo `family`.
+- **Engine:** `emulator:{emulator:"renode", available:true, features:[…]}` → hiện toggle như board STM32 khác. Máy thiếu HAL thì `available:false` + `reason` → ẩn toggle, hiện lý do. Không rẽ nhánh theo `family`.
 - **`clock_tree` của H7:**
   - `chip:"h7"`, `reset_mhz:64`;
   - `buses:["apb1","apb2","apb3","apb4"]`, `sources:["hsi","csi","hse","pll"]`, `pll_sources:["hsi","csi","hse"]`;
@@ -41,7 +41,7 @@ Chỉ sửa `web-ui/`. Giữ nguyên hành vi và test cũ.
    - starter; B1 `data-active-low="false"`; Serial USART3;
    - ADC readout 65535 khi kéo tối đa;
    - H2: VOS1 + 480 MHz → `clock_vos`, đổi VOS0 → hết; `> 480` → `clock_over`; có `apb3`/`apb4`/`pclk3`/`pclk4`;
-   - engine ẩn toggle + lý do;
+   - engine: `available:true` hiện toggle; giả lập `available:false` + `reason` thì ẩn toggle và hiện lý do;
    - chạy `01_blink` thấy LD1 nháy; 0 lỗi JS.
 
 **Quy tắc:** chỉ `node --check` + test ngắn < 2 phút, không chạy test UI dài (Claude chạy). Không git. Giới hạn 60 phút. Báo cáo vào `web-ui/REVIEW_M6_REPORT.md`.

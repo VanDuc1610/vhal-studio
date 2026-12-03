@@ -1,6 +1,6 @@
 # Brief M6 — Codex (`bridge/`)
 
-M6 thêm board STM32H7 **`nucleo_h743zi2`** (`family:"stm32h7"`, Nucleo-144). Hiện **chỉ Mô phỏng nhanh**: Renode H743 chờ chủ dự án đồng ý tải HAL H7. NUCLEO-H563ZI **chưa có** trong `boards.json` (chờ xác nhận sơ đồ chân), nên không viết test cho H563.
+M6 thêm board STM32H7 **`nucleo_h743zi2`** (`family:"stm32h7"`, Nucleo-144). Có **cả hai engine**: Mô phỏng nhanh và Firmware thật (Renode H743, HAL H7 đã tải — 41.10). NUCLEO-H563ZI **chưa có** trong `boards.json` (chờ xác nhận sơ đồ chân), nên không viết test cho H563.
 - Hợp đồng **đã chốt** ở **PROJECT_SPEC mục 41**; **41.9** thắng chỗ mâu thuẫn, **41.10** ghi chú triển khai.
 - Góp ý của bạn (`bridge/REVIEW_M6_CONTRACT.md`) được nhận gần hết: ADC giữ WS 0–4095, bảng engine, VOS/`clock_vos`, FDCAN kế thừa 40.8.
 - **Runtime đã xong và chạy được:**
@@ -11,7 +11,7 @@ M6 thêm board STM32H7 **`nucleo_h743zi2`** (`family:"stm32h7"`, Nucleo-144). Hi
 Chỉ sửa `bridge/`. Giữ nguyên mọi hành vi cũ và test cũ.
 
 ## Hành vi runtime cần biết
-- **Engine:** `api.engines()["nucleo_h743zi2"]` = `{"emulator":"renode","available":false,"features":[…],"reason":"Chưa có HAL STM32H7 …"}`. Chọn `engine:"emulator"` phải bị từ chối **trước build**, trả nguyên `reason`, không fallback ngầm.
+- **Engine:** `api.engines()["nucleo_h743zi2"]` = `{"emulator":"renode","available":true,"features":[… "virtual_clock" …]}` khi máy có HAL H7. Thiếu HAL → `available:false` + `reason` ("Thiếu HAL STM32H7 …"): chọn `engine:"emulator"` phải bị từ chối **trước build**, trả nguyên `reason`, không fallback ngầm.
 - **Serial:** mặc định `USART3` (PD8/PD9 VCP, không ra header); `VHAL_WIRING` có `ser=3`.
 - **B1:** kích cao (`active_low:false` ở 3 chỗ). WS `btn.state=1` vẫn là "đang nhấn".
 - **ADC 16 bit (41.9):**
@@ -33,7 +33,7 @@ Chỉ sửa `bridge/`. Giữ nguyên mọi hành vi cũ và test cũ.
 
 ## Việc
 1. Kiểm `bridge/` không có chỗ nào giả định ADC 12 bit hoặc `adc.bits` cho board. Thang WS giữ 0–4095. Không mở rộng validator.
-2. Đường chọn engine: board có `emulator` nhưng `available:false` phải từ chối trước build với `reason` (H743), như Pico/AVR.
+2. Đường chọn engine: board có `emulator` nhưng `available:false` phải từ chối trước build với `reason` (kiểm bằng engines giả cho H743), như Pico/AVR. Khi `available:true`: chạy và chấm bằng Renode như các board STM32 khác.
 3. `bridge/tests/test_phase_m6.py`, theo 41.9 "Kiểm thử bổ sung" (bỏ phần H563):
    - manifest + `/api/boards` (layout `nucleo144`, `specs.adc_bits` 16); engines (từ chối emulator trước build);
    - `/api/examples` đúng 7 tên, chạy native;
@@ -45,6 +45,7 @@ Chỉ sửa `bridge/`. Giữ nguyên mọi hành vi cũ và test cũ.
    - FDCAN: H743 ↔ G474 qua transceiver, **hai clock nhân khác nhau cùng bitrate** (H743 HSE 8 MHz prescaler 1; G474 PCLK1 16 MHz prescaler 2; cùng 500 kbit/s);
    - FDCAN2 / slot đảo thứ tự; cặp chân sai bị từ chối;
    - firmware thật + dây CAN → HTTP 409.
+   - **Renode thật** (bỏ qua khi `available:false`): chạy `01_blink` engine emulator thấy LD1 nháy + USART3; ADC qua WS 0/2048/4095 → `03_adc_pwm` in 0/32776/65535 (giống native); chấm `lab01_blink` `h7.c` bằng emulator `jobs=1` đạt tối đa (như `test_real_renode_lab01_full_score_jobs_one` của M5).
 
    Tách test giao thức (fake) khỏi test native thật.
 

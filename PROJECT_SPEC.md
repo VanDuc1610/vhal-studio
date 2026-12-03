@@ -4573,8 +4573,14 @@ UI không rẽ nhánh theo `family`: đọc `emulator.available` / `reason`.
   - Nguồn FDCAN thứ ba của H7 là **PLL2Q** (`RCC_FDCANCLKSOURCE_PLL2`), không phải PLL2P.
   - Tín hiệu ADC trong profile H7 viết `ADC1_INPn` (chân ADC12 dùng ADC1); runtime nhận cả `_INPn` và `_INn`.
   - Ngưỡng `clock_vos` xét SYSCLK và HCLK theo VOS; PCLK chỉ so trần tuyệt đối 120 MHz (`clock_over`). Lý do: lúc reset (HSI 64 MHz, VOS3, APB /1) chip vẫn hợp lệ.
-- **Chưa làm, chờ chủ dự án:**
-  - `nucleo_h563zi`: chưa xác nhận được sơ đồ Zio/LED (UM3115 > 10 MB, không đọc được qua công cụ web).
-  - Renode H743: cần tải `cmsis-device-h7` + `stm32h7xx-hal-driver`.
-  - Hoãn H750.
+- **Renode H743 (firmware thật, 03/12/2026, chủ dự án đồng ý tải HAL H7):**
+  - HAL/CMSIS: `C:\vhal-tools\stm32\cmsis-device-h7`, `stm32h7xx-hal-driver`. `api.engines()["nucleo_h743zi2"]` = `{"emulator":"renode","available":true,…}` khi có HAL; thiếu HAL → `available:false` + `reason`.
+  - Build: Cortex-M7 `-mfpu=fpv5-d16 -mfloat-abi=hard`; `targets/stm32h7` (HSE 8 MHz, RAM = AXI SRAM 512 KB, console USART3 PD8/PD9).
+  - Platform `emu/renode/nucleo_h743zi2.repl` dùng `platforms/cpus/stm32h743.repl` của Renode 1.17; ADC1/ADC2 thay bằng `VhalH7ADC` (model Renode chỉ nhận mẫu RESD). Mã ADC theo `CFGR.RES`: 16 bit `(v<<4)|(v>>8)` (khớp 41.9), 14/12/10/8 bit như shim.
+  - Clock: `_clock_sync_h7` đọc RCC (HSI/HSIDIV, CSI, HSE, PLL1, D1CPRE, HPRE, D2PPRE1/2) → SysTick, timer APB, UART.
+  - Kiểm: `check_emu --only m6` 7/7 (gồm 05 480 MHz, 06 FDCAN nối vòng trong qua MCAN của Renode, 07 cache/MPU); lab01–03 `h7.c` chấm trên Renode đạt tối đa.
+  - Giới hạn: FDCAN chỉ nối vòng trong một node (dây CAN liên node + firmware thật vẫn HTTP 409 như 40.8); ADC3 chưa có; DMA ADC chưa bù.
+- **Sửa so với shim ban đầu:** FDCAN H7 dùng `DataLength = DLC` **không dịch bit** (STM32CubeH7 ≥ 1.11 đổi `FDCAN_DLC_BYTES_x` từ `n << 16` về `n`, giống G4).
+- **`nucleo_h563zi`:** chủ dự án đồng ý tải UM3115 (03/12/2026); sơ đồ chân lấy từ UM3115 Rev 3 (04/2025). Làm sau khi đóng M5.
+- **H750:** hoãn (chủ dự án đồng ý 03/12/2026).
 - **Giới hạn shim H7:** cổng GPIO A..H (không I..K); chưa DMA stream/DMAMUX; ADC3 (PF10, PF4..6) chưa mô phỏng; chưa USART6/UART7/8, I2C4.
