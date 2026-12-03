@@ -4581,6 +4581,14 @@ UI không rẽ nhánh theo `family`: đọc `emulator.available` / `reason`.
   - Kiểm: `check_emu --only m6` 7/7 (gồm 05 480 MHz, 06 FDCAN nối vòng trong qua MCAN của Renode, 07 cache/MPU); lab01–03 `h7.c` chấm trên Renode đạt tối đa.
   - Giới hạn: FDCAN chỉ nối vòng trong một node (dây CAN liên node + firmware thật vẫn HTTP 409 như 40.8); ADC3 chưa có; DMA ADC chưa bù.
 - **Sửa so với shim ban đầu:** FDCAN H7 dùng `DataLength = DLC` **không dịch bit** (STM32CubeH7 ≥ 1.11 đổi `FDCAN_DLC_BYTES_x` từ `n << 16` về `n`, giống G4).
-- **`nucleo_h563zi`:** chủ dự án đồng ý tải UM3115 (03/12/2026); sơ đồ chân lấy từ UM3115 Rev 3 (04/2025). Làm sau khi đóng M5.
+- **`nucleo_h563zi` (Mô phỏng nhanh, 03/12/2026):** chủ dự án đồng ý tải UM3115; sơ đồ chân theo UM3115 Rev 3 (04/2025) bảng 21–25. Gồm:
+  - profile: LD1 PB0, LD2 PF4, LD3 PG4; B1 PC13 kích cao; USART3 PD8/PD9 = VCP; A0..A5 = PA6, PC0, PC3, PB1, PC2, PF11; chân morpho-only trong `LAYOUT_RESERVED["stm32h5"]`; nhãn nguồn thêm `NRST`, `5V_EXT`, `5V_STLK`;
+  - shim: `STM32H563xx` → `VHAL_STM32H5` (đi nhánh L4, dùng chung phần lớn với H7 qua `VHAL_STM32HX`); EXTI mỗi đường một IRQ (`EXTI13_IRQn`), callback tách cạnh `HAL_GPIO_EXTI_Rising_Callback`/`Falling_Callback` như G0; RCC HSI 64/HSIDIV (reset /2 = 32 MHz), CSI, HSE, PLL1 (PLL1M/N/P/Q), PPRE1/2/3, VOS0..3 (250/200/150/100 MHz); `HAL_ICACHE_*` no-op; ADC1 12 bit (`ADC1_INPn`: PA0 0, PA1 1, PF11 2, PA6 3, PC4 4, PB1 5, PF12 6, PA7 7, PC5 8, PB0 9, PC0..PC3 10..13, PA2/PA3 14/15, PA4/PA5 18/19);
+  - 6 ví dụ (`05_clock_250mhz`: HSI 32 / M8 × N125 / P2, VOS0); lab01–03 `h5.c`; H2 `clock_tree` H5 + codegen `stm32h5xx_hal_msp.c` (`__HAL_RCC_SBS_CLK_ENABLE`, `__HAL_RCC_ADC_CLK_ENABLE`, không có `PWR_CLK`/`SYSCFG`); import `.ioc STM32H563ZITx` / header `stm32h5xx_hal.h`.
+  - **Chỉnh so với 41.3/41.9 — clock nhân FDCAN H5:** theo RM0481 `FDCANSEL` lúc reset = **HSE** (không phải PCLK1); nguồn chọn được HSE | PLL1Q | PLL2Q. Board không bật HSE thì chip thật không có clock FDCAN → shim không gửi/nhận và cảnh báo `[fdcan_clock_off]`. Ví dụ 06 bật `RCC_HSE_BYPASS_DIGITAL` (8 MHz MCO của ST-LINK). FDCAN H5 dùng Init kiểu G4 (không cấu hình message RAM), DLC không dịch bit.
+  - Bảng AF H5 lấy như H7 (cùng họ AF của ST, chưa đối chiếu DS14258 từng chân); khác biệt nếu có ghi ở REVIEW.
+  - Không Renode (Renode 1.17 không có platform H5): `api.engines()["nucleo_h563zi"]` chỉ native + `reason`.
+  - Giới hạn: ADC2 (PF13, PF14) chưa mô phỏng; GPDMA, I3C, TrustZone chưa có; cổng GPIO A..H.
+  - Kiểm: `check_boards --only nucleo_h563zi` 15/15; `check_project` (`t_m6_h5*`) 14/14; `check_labs --board nucleo_h563zi` 19/19.
 - **H750:** hoãn (chủ dự án đồng ý 03/12/2026).
 - **Giới hạn shim H7:** cổng GPIO A..H (không I..K); chưa DMA stream/DMAMUX; ADC3 (PF10, PF4..6) chưa mô phỏng; chưa USART6/UART7/8, I2C4.

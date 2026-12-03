@@ -314,9 +314,15 @@ LAYOUT_RESERVED = {"stm32": {"PA2", "PA3", "PA13", "PA14", "PC14", "PC15", "PH0"
                    "stm32h7": {"PD8", "PD9", "PA13", "PA14", "PC14", "PC15", "PH0", "PH1", "PA1", "PA2", "PA7",
                                "PA8", "PA9", "PA10", "PA11", "PA12", "PB13", "PC1", "PC4", "PC5", "PD10", "PD11",
                                "PD12", "PD13", "PF11", "PF12", "PF13", "PF14", "PF15", "PG4", "PG5", "PG6", "PG7",
-                               "PG8", "PG9", "PG10", "PG11", "PG13", "PG15"}}
+                               "PG8", "PG9", "PG10", "PG11", "PG13", "PG15"},
+                   # M6 (41.10): Nucleo-144 H563ZI (UM3115) — VCP PD8/PD9, SWD, thạch anh; chân morpho dùng cho
+                   # Ethernet/USB/UCPD... vẽ trên 3D nhưng không nối được
+                   "stm32h5": {"PA1", "PA2", "PA4", "PA7", "PA8", "PA9", "PA10", "PA11", "PA12", "PA13", "PA14",
+                               "PB14", "PC1", "PC4", "PC5", "PC14", "PC15", "PD8", "PD9", "PD10", "PF5", "PF6",
+                               "PF10", "PF15", "PG5", "PG7", "PG8", "PG11", "PG13", "PG15", "PH0", "PH1"}}
 LAYOUT_POWER = {"3V3", "5V", "GND", "VIN", "E5V", "IOREF", "AVDD", "AGND", "U5V", "VBAT", "VDD", "VREFP",
-                "VBUS", "VSYS", "3V3_EN", "ADC_VREF", "RUN"}   # M4: chân nguồn/điều khiển header Pico
+                "VBUS", "VSYS", "3V3_EN", "ADC_VREF", "RUN",   # M4: chân nguồn/điều khiển header Pico
+                "NRST", "5V_EXT", "5V_STLK"}                  # M6 (41.10): morpho Nucleo-H563ZI
 
 # G2 (PROJECT_SPEC 24.3): UART và chân TX/RX dùng được (bảng AF của chip, gói 64 chân), chân đầu là mặc định.
 # ESP32 gán lại chân bằng Serial2.begin(baud, cfg, rx, tx) / uart_set_pin: đây chỉ là chân mặc định.

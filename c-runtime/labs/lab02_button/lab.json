@@ -25,7 +25,8 @@
     "nucleo_g071rb": "solutions/g0.c",
     "nucleo_g431rb": "solutions/g4.c",
     "nucleo_g474re": "solutions/g4.c",
-    "nucleo_h743zi2": "solutions/h7.c"
+    "nucleo_h743zi2": "solutions/h7.c",
+    "nucleo_h563zi": "solutions/h5.c"
   },
   "starters": {
     "generic": "starter/generic.c",
@@ -49,7 +50,8 @@
     "nucleo_g071rb": "starter/g0.c",
     "nucleo_g431rb": "starter/g4.c",
     "nucleo_g474re": "starter/g4.c",
-    "nucleo_h743zi2": "starter/h7.c"
+    "nucleo_h743zi2": "starter/h7.c",
+    "nucleo_h563zi": "starter/h5.c"
   },
   "mutants": [
     {"file": "wrong/no_debounce.c", "board": "generic", "must_fail": ["Chống dội phím"]},

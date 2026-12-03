@@ -48,7 +48,7 @@ EXT_KEYS = {"MCP": ("leds", "buttons"), "PCA": ("leds", "servo")}
 EXT_BASE = {"MCP": 1000, "PCA": 1100}
 _EXT_RE = re.compile(r"(MCP|PCA)(\d+):(?:GP)?([AB]?)(\d{1,2})")
 # Serial Monitor nối UART nào (15.3): tên -> số ô UART của shim (1 = USART1 ... 6 = USART6 / LPUART1)
-STM32_FAMILIES = ("stm32f4", "stm32l4", "stm32f1", "stm32g0", "stm32g4", "stm32h7")
+STM32_FAMILIES = ("stm32f4", "stm32l4", "stm32f1", "stm32g0", "stm32g4", "stm32h7", "stm32h5")
 SERIAL_UARTS = {"stm32f1": {"USART1": 1, "USART2": 2, "USART3": 3},
                 "stm32f4": {"USART1": 1, "USART2": 2, "USART3": 3, "UART4": 4, "UART5": 5, "USART6": 6},
                 "stm32l4": {"USART1": 1, "USART2": 2, "USART3": 3, "UART4": 4, "UART5": 5, "LPUART1": 6},
@@ -56,7 +56,9 @@ SERIAL_UARTS = {"stm32f1": {"USART1": 1, "USART2": 2, "USART3": 3},
                 "stm32g0": {"USART1": 1, "USART2": 2, "USART3": 3, "USART4": 4, "LPUART1": 6},
                 "stm32g4": {"USART1": 1, "USART2": 2, "USART3": 3, "UART4": 4, "UART5": 5, "LPUART1": 6},
                 # M6 (41.2): H743 Serial = USART3 (ô 3, ghi ser=3); LPUART1 ô 6 như L4/G4
-                "stm32h7": {"USART1": 1, "USART2": 2, "USART3": 3, "UART4": 4, "UART5": 5, "LPUART1": 6}}
+                "stm32h7": {"USART1": 1, "USART2": 2, "USART3": 3, "UART4": 4, "UART5": 5, "LPUART1": 6},
+                # M6 (41.10): H563 như H743 (Serial = USART3)
+                "stm32h5": {"USART1": 1, "USART2": 2, "USART3": 3, "UART4": 4, "UART5": 5, "LPUART1": 6}}
 _UART_INIT = re.compile(r"\bInstance\s*=\s*(USART[1-6]|UART[45]|LPUART1)\b")
 LIMITS = {"leds": 8, "buttons": 8, "adc": 4, "servo": 18, "servo_mcu": 2, "hx711": 2,   # P2c: servo 2 MCU + 16 PCA
           "motors": 2, "steppers": 2, "sr595": 2, "encoders": 2, "can": 2,
@@ -296,11 +298,12 @@ def _detect_ioc(kept):
         if mcu.upper().startswith("STM32F103"):
             return "bluepill_f103", f"Mcu {mcu} trong {p}"
         for pre, bid in (("STM32G071", "nucleo_g071rb"), ("STM32G431", "nucleo_g431rb"),
-                         ("STM32G474", "nucleo_g474re"), ("STM32H743", "nucleo_h743zi2")):   # M5 (40.3), M6
+                         ("STM32G474", "nucleo_g474re"), ("STM32H743", "nucleo_h743zi2"),
+                         ("STM32H563", "nucleo_h563zi")):   # M5 (40.3), M6
             if mcu.upper().startswith(pre):
                 return bid, f"Mcu {mcu} trong {p}"
         return None, (f"{p}: MCU {mcu} chưa hỗ trợ (chỉ STM32F446 / STM32F411 / STM32L476 / STM32F103 / "
-                      "STM32G071 / STM32G431 / STM32G474 / STM32H743)")
+                      "STM32G071 / STM32G431 / STM32G474 / STM32H743 / STM32H563)")
     return False, ""
 
 
@@ -340,6 +343,8 @@ def _content_guess(texts):
         return "nucleo_g431rb", "code dùng HAL STM32G4 (stm32g4xx_hal.h); G431 hay G474 không phân biệt được"
     if "stm32h7xx" in joined:                                         # M6 (41.9): họ H7 chỉ có một board
         return "nucleo_h743zi2", "code dùng HAL STM32H7 (stm32h7xx_hal.h): suy theo họ — chip H7 khác H743 chưa hỗ trợ"
+    if "stm32h5xx" in joined:                                         # M6 (41.10): họ H5 chỉ có một board
+        return "nucleo_h563zi", "code dùng HAL STM32H5 (stm32h5xx_hal.h): suy theo họ — chip H5 khác H563 chưa hỗ trợ"
     if "stm32f1xx" in joined or re.search(r"\bRCC_PLL_MUL\d+\b", joined):
         return "bluepill_f103", "code dùng HAL STM32F1 (stm32f1xx_hal.h / RCC_PLL_MULx)"
     if re.search(r"\bHAL_Init\s*\(", joined) or "stm32f4xx" in joined:
