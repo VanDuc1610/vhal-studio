@@ -64,7 +64,7 @@ int main(void)
     {
       shown = rx_count;
       printf("RX id=0x%03lX len=%lu d0=%u\r\n", (unsigned long)rx_hdr.Identifier,
-             (unsigned long)(rx_hdr.DataLength >> 16), rx_data[0]);
+             (unsigned long)rx_hdr.DataLength, rx_data[0]);
     }
   }
 }

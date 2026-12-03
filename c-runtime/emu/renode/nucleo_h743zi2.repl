@@ -1,0 +1,26 @@
+// nucleo_h743zi2: STM32H743ZI (Cortex-M7, 2 MB flash, AXI SRAM 512 KB), giai đoạn M6 (PROJECT_SPEC 41).
+// Dùng platform STM32H743 có sẵn của Renode 1.17 (RCC/EXTI/ADC/FDCAN kiểu H7, GPIO @0x58020000).
+// Tần số SysTick/timer/UART do vhal_renode.py đặt lại theo RCC (_clock_sync_h7).
+using "platforms/cpus/stm32h743.repl"
+
+nvic:
+    systickFrequency: 64000000
+
+// ADC1/ADC2: model riêng (vhal_i2c.cs VhalH7ADC) - STM32H7_ADC của Renode chỉ nhận mẫu RESD, không đặt giá trị
+// trực tiếp được. Gỡ adcM1S2 của platform gốc khỏi bus, đặt adc1 vào cùng cửa sổ 0x40022000.
+adcM1S2: @ none
+
+adc1: Sensors.VhalH7ADC @ sysbus <0x40022000, +0x400>
+    IRQ -> nvic@18
+
+// Thiết bị I2C1 (PB8/PB9 = D15/D14) giống board ảo: c-runtime/emu/renode/vhal_i2c.cs
+lm75: Sensors.VhalLM75 @ i2c1 0x48
+
+oled: Sensors.VhalSSD1306 @ i2c1 0x3C
+
+lcd: Sensors.VhalLCD1602 @ i2c1 0x27
+
+// Cân HX711, keypad, 1-Wire: mô hình mức chân, ô địa chỉ dành riêng (vhal_i2c.cs, gắn chân bằng vhal_wire_dev)
+hx711: Sensors.VhalHX711 @ sysbus <0x5FF00000, +0x4>
+keypad: Sensors.VhalKeypad @ sysbus <0x5FF00010, +0x4>
+onewire: Sensors.VhalOneWire @ sysbus <0x5FF00020, +0x4>

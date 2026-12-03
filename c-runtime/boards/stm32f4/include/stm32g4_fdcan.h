@@ -18,11 +18,9 @@ extern FDCAN_GlobalTypeDef vhal_stm32_fdcan[3];
 #elif defined(VHAL_STM32H7)
 #define FDCAN2 (&vhal_stm32_fdcan[1])        /* M6: H743 FDCAN1/2 (message RAM chung, shim bỏ qua cấu hình RAM) */
 #endif
-#if defined(VHAL_STM32H7)
-#define VHAL_FDCAN_DLC_SHIFT 16U             /* H7 HAL: DataLength = DLC << 16 */
-#else
+/* DataLength = DLC (không dịch bit) cho G4 và H7: STM32CubeH7 >= 1.11 đổi FDCAN_DLC_BYTES_x từ (n << 16) về n,
+   giống G4 (đối chiếu stm32h7xx_hal_fdcan.h trong C:/vhal-tools/stm32). */
 #define VHAL_FDCAN_DLC_SHIFT 0U
-#endif
 
 typedef struct {
     uint32_t ClockDivider, FrameFormat, Mode;

@@ -1897,4 +1897,98 @@ namespace Antmicro.Renode.Peripherals.Sensors
         private uint[] regs;
         private int[] values;
     }
+
+    // M6 (PROJECT_SPEC 41): ADC1/ADC2 + thanh ghi chung của STM32H743 (RM0433 25.6). Model STM32H7_ADC của Renode chỉ
+    // nhận điện áp từ nguồn mẫu RESD (không đặt trực tiếp được) -> model riêng, đặt giá trị bằng SetChannel(ch, 0..4095).
+    // Cửa sổ 0x40022000..0x400223FF: ADC1 @0x000, ADC2 @0x100, chung @0x300 (CCR 0x308).
+    // ISR 0x00 (ghi 1 để xóa: ADRDY, EOC, EOS, LDORDY luôn 1), IER 0x04, CR 0x08 (ADEN -> ADRDY, ADCAL tự xóa,
+    // ADSTART -> chuyển đổi kênh SQ1 của SQR1; CFGR.CONT giữ ADSTART), CFGR 0x0C (RES bit 2..4), SQR1 0x30, DR 0x40.
+    // Mã đọc theo độ phân giải (PROJECT_SPEC 41.9): 16 bit = (v<<4)|(v>>8), 14 bit = (v<<2)|(v>>10), 12/10/8 bit cắt bớt.
+    // RES: rev Y 0 = 16, 1 = 14, 2 = 12, 3 = 10, 4 = 8; rev V 5 = 14, 6 = 12, 7 = 8 (HAL chọn theo DBGMCU REV_ID).
+    public class VhalH7ADC : IDoubleWordPeripheral
+    {
+        public VhalH7ADC(IMachine machine) { IRQ = new GPIO(); Reset(); }
+
+        public GPIO IRQ { get; private set; }
+
+        public void Reset() { regs = new uint[0x100]; values = new int[20]; IRQ.Unset(); }
+
+        public void SetChannel(int channel, int value)
+        {
+            if (channel >= 0 && channel < values.Length) values[channel] = Math.Max(0, Math.Min(4095, value));
+        }
+
+        public uint ReadDoubleWord(long offset)
+        {
+            int i = (int)(offset >> 2) & 0xFF;
+            int b = Base(offset);
+            if (b >= 0 && (offset & 0xFF) == 0x00) return regs[i] | 0x1000u;          // ISR: LDORDY luôn sẵn sàng
+            if (b >= 0 && (offset & 0xFF) == 0x40)
+            {
+                regs[b] &= ~0x4u;                                                     // đọc DR xóa EOC
+                Irq();
+                return regs[i];
+            }
+            return regs[i];
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            int i = (int)(offset >> 2) & 0xFF;
+            int b = Base(offset);
+            if (b < 0) { regs[i] = value; return; }
+            long o = offset & 0xFF;
+            if (o == 0x00) { regs[b] &= ~value; Irq(); return; }                       // ISR: ghi 1 để xóa
+            if (o == 0x08)
+            {
+                uint cr = value;
+                if ((cr & 0x80000000u) != 0) cr &= ~0x80000000u;                       // ADCAL xong ngay
+                if ((cr & 0x2u) != 0) { cr &= ~0x3u; regs[b] &= ~0x1u; }               // ADDIS
+                else if ((cr & 0x1u) != 0 && (regs[b + 2] & 0x1u) == 0) regs[b] |= 0x1u;   // ADEN -> ADRDY
+                if ((cr & 0x10u) != 0) cr &= ~0x14u;                                   // ADSTP
+                regs[b + 2] = cr;
+                if ((cr & 0x4u) != 0)
+                {
+                    Convert(b);
+                    if ((regs[b + 3] & 0x2000u) == 0) regs[b + 2] &= ~0x4u;            // không CONT: một lần
+                }
+                Irq();
+                return;
+            }
+            regs[i] = value;
+        }
+
+        private static int Base(long offset)
+        {
+            long blk = offset & 0x300;
+            return blk == 0x300 ? -1 : (int)(blk >> 2);       // chỉ số thanh ghi ISR của ADC1 (0) / ADC2 (0x40)
+        }
+
+        private void Convert(int b)
+        {
+            int ch = (int)((regs[b + 0x0C] >> 6) & 0x1F);                               // SQR1.SQ1
+            int v = ch < values.Length ? values[ch] : 0;
+            int res = (int)((regs[b + 3] >> 2) & 7);
+            int code;
+            switch (res)
+            {
+                case 0: code = (v << 4) | (v >> 8); break;
+                case 1: case 5: code = (v << 2) | (v >> 10); break;
+                case 3: code = v >> 2; break;
+                case 4: case 7: code = v >> 4; break;
+                default: code = v; break;
+            }
+            regs[b + 0x10] = (uint)code;
+            regs[b] |= 0xCu;                                                            // EOC + EOS
+        }
+
+        private void Irq()
+        {
+            bool on = ((regs[0] & regs[1]) & 0xCu) != 0 || ((regs[0x40] & regs[0x41]) & 0xCu) != 0;
+            IRQ.Set(on);
+        }
+
+        private uint[] regs;
+        private int[] values;
+    }
 }
