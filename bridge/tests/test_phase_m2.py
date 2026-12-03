@@ -54,7 +54,7 @@ def test_boards_api_preserves_chip_framework_and_runtime_engines():
             if "virtual_clock" in info["features"]:
                 assert backend.validate(board, "emulator", grading=True) == info
             else:
-                with pytest.raises(EngineError, match="Chấm bài"):
+                with pytest.raises(EngineError, match="(?i)chấm bài"):
                     backend.validate(board, "emulator", grading=True)
 
 
@@ -78,7 +78,7 @@ def test_per_chip_availability_and_virtual_clock_are_not_promoted(missing_chip):
             assert backend.validate(board, "emulator", grading=True) == engines[board]
         else:
             assert backend.validate(board, "emulator") == engines[board]
-            with pytest.raises(EngineError, match="Chấm bài"):
+            with pytest.raises(EngineError, match="(?i)chấm bài"):
                 backend.validate(board, "emulator", grading=True)
 
 
@@ -102,7 +102,7 @@ def test_manifest_added_board_with_unrelated_name_uses_profile(tmp_path, monkeyp
             {"board": profile["id"], "name": "probe.c", "code": "void app_main(void) {}"}]
     assert backend.validate(profile["id"], "emulator") == info
     assert backend.validate(profile["id"], "native") is None
-    with pytest.raises(EngineError, match="Chấm bài"):
+    with pytest.raises(EngineError, match="(?i)chấm bài"):
         backend.validate(profile["id"], "emulator", grading=True)
 
     # Runtime project policy owns its own manifest. Inject only the bridge's

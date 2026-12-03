@@ -115,7 +115,14 @@ class BusRouter:
                 ws=[w for w in self.wires if w['id'] in wire_keys and set(wire_keys[w['id']])<=members]
                 if not ws: continue
                 identity=(kind,tuple(sorted(members)))
-                bid=self.ids.setdefault(identity,f'{kind}-{1+sum(i[0]==kind for i in self.ids)}')
+                if identity not in self.ids:
+                    # Bus lớn thêm khi node cấu hình sau (thứ tự khởi động không cố định): giữ id của nhóm con cũ
+                    # để UI không thấy bus đổi tên giữa chừng (can-1 -> can-2).
+                    taken={g['id'] for g in self.groups}
+                    old=next((self.ids[i] for i in self.ids if i[0]==kind and set(i[1])<=members
+                              and self.ids[i] not in taken), None)
+                    self.ids[identity]=old or f'{kind}-{1+len({v for i,v in self.ids.items() if i[0]==kind})}'
+                bid=self.ids[identity]
                 stat=self.stats.setdefault(bid,dict(xfers=0,nacks=0,frames=0,master=None,state='ok',message='',tec={}))
                 missing=next((r for r in roles if connected(min(members),edges[r])!=members),None)
                 state,message=stat['state'],stat['message']

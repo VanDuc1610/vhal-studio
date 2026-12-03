@@ -77,7 +77,7 @@ def test_lab_requires_and_qemu_clock_checked_first():
     }))
     with pytest.raises(ScenarioError, match="dht"):
         grade_code("unused", board="nucleo_f446re", lab="lab06_lcd_dht", engine="emulator", emulator_backend=backend)
-    with pytest.raises(ValueError, match="QEMU"):
+    with pytest.raises(ValueError, match="(?i)chấm bài|đồng hồ ảo"):
         grade_code("unused", board="esp32_arduino", lab="lab06_lcd_dht", engine="emulator", emulator_backend=backend)
 
 

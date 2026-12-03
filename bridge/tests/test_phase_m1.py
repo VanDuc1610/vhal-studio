@@ -93,7 +93,7 @@ def test_unknown_board_name_is_driven_by_manifest_and_runtime_api(tmp_path, monk
     finally:
         program.cleanup()
     info["features"] = []
-    with pytest.raises(EngineError, match="Chấm bài"):
+    with pytest.raises(EngineError, match="(?i)chấm bài"):
         backend.validate(profile["id"], "emulator", grading=True)
     info["available"] = False
     with pytest.raises(EngineError, match="không sẵn sàng"):

@@ -165,6 +165,16 @@
 - **M5 mở 2026-12-02** (STM32 G0/G4: NUCLEO-G071RB, G431RB, G474RE; PROJECT_SPEC 40 chốt sau `bridge/REVIEW_M5_CONTRACT.md`, `web-ui/REVIEW_M5_CONTRACT.md`).
   - Chủ dự án đồng ý tải CubeG0/G4 (4 repo ST) vào `C:\vhal-tools\stm32`.
   - Runtime làm trên nhánh `m5-runtime` (worktree) trong lúc hồi quy M4 chạy, gộp sau khi đóng M4.
+  - **Hồi quy đóng M5 (2026-12-03):**
+    - runtime: check_emu 83/83 (gồm m5); pytest bridge xanh sau khi sửa (dưới);
+    - UI: mọi test đạt, trừ F4 fps SwiftShader (chập chờn đã biết);
+    - nghiệm thu f1…u1b, m1…m5: đạt hết, trừ f4_accept mục FPS (cùng nguyên nhân).
+  - **Claude sửa nhỏ ở `bridge/`, `web-ui/` (chặn đường, ghi theo AGENTS 1):**
+    - `bridge/tests/test_phase_m1.py`, `test_phase_m2.py`, `test_libraries_e13.py`: regex thông báo cũ (`Chấm bài` hoa/thường, "đồng hồ ảo");
+    - `bridge/buses.py` `rebuild()`: bus lớn thêm (node cấu hình sau) giữ id của nhóm con cũ → sửa G3-4b (id `can-1` nhảy thành `can-2`); pytest g1/g2/g3/m5 128 đạt, `test_g3_bus` 27/27;
+    - `web-ui/tests/test_u1b_newbie.py`: chờ tour bật (≤ 8 s) thay vì ngủ 0,5 s (23 board nạp lâu hơn) → 10/10.
+  - **M5 ĐÓNG 2026-12-03.** Tag git `phase-m5`.
+- **M6 mở 2026-12-03** (STM32 H7: NUCLEO-H743ZI2; PROJECT_SPEC 41). Runtime H743 xong cả hai engine (Renode H7, HAL H7 đã tải) trên nhánh `m6-runtime`; H750 hoãn; H563 làm sau (UM3115 Rev 3 đã tải).
     - **P3 runtime (Claude) xong phần chính:**
       - mô hình `vd_ow_*` (DS18B20 mức chân: reset/presence, Search/Match/Skip/Read ROM, Alarm Search, Convert 9–12 bit, scratchpad + CRC, Copy/Recall, Read Power, không pull-up) và `vd_ws2812_*` (giải mã xung, định dạng khung);
       - native: wiring `ow=`/`ws=`, tin `ds18b20` vào, `vhal_ws2812_show` + shim `Adafruit_NeoPixel.h`, cảnh báo `ws2812_bitbang`, `gpio_cfg` không ngập khi `pinMode` đổi liên tục;

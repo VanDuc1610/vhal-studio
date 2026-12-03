@@ -211,7 +211,11 @@ async def run_suite():
             )
             await p.cmd("Page.navigate", {"url": URL})
             await p.wait_for("document.querySelectorAll('#part-library .palette-group').length >= 6", timeout=15.0)
-            await asyncio.sleep(0.5)
+            # Tour bật 350 ms sau khi nạp xong board + ví dụ (M5: 23 board -> ~0,9 s sau palette); chờ thay vì ngủ cố định.
+            try:
+                await p.wait_for("!document.getElementById('tour-popover').hidden", timeout=8.0)
+            except TimeoutError:
+                pass
 
             # ------------------------------------------------------------------
             # 1. Onboarding tour appears on first visit & skips cleanly + replayable
