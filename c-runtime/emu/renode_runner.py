@@ -36,7 +36,8 @@ DEBUG = bool(os.environ.get("VHAL_RENODE_DEBUG"))
 
 FAMILY = {"nucleo_f446re": "f4", "nucleo_f411re": "f4", "nucleo_l476rg": "l4", "bluepill_f103": "f1",
           "nucleo_f401re": "f4", "stm32f407g_disc1": "f4",   # M1 (36.3)
-          "nucleo_g071rb": "g0", "nucleo_g431rb": "g4", "nucleo_g474re": "g4"}   # M5 (40.4)
+          "nucleo_g071rb": "g0", "nucleo_g431rb": "g4", "nucleo_g474re": "g4",   # M5 (40.4)
+          "nucleo_h743zi2": "h7"}                                                # M6 (41)
 
 
 def board_info(board, wiring_path=None):
@@ -64,11 +65,15 @@ TIMERS = {
     # M5: STM32G431/G474 (RM0440): địa chỉ timer như L476
     "g4": {"TIM1": (0x40012C00, 1), "TIM2": (0x40000000, 0), "TIM3": (0x40000400, 0), "TIM4": (0x40000800, 0),
            "TIM8": (0x40013400, 1), "TIM15": (0x40014000, 1), "TIM16": (0x40014400, 1), "TIM17": (0x40014800, 1)},
+    # M6: STM32H743 (RM0433): địa chỉ timer như F4, thêm TIM15/16/17 trên APB2 - khớp platforms/cpus/stm32h7.repl
+    "h7": {"TIM1": (0x40010000, 1), "TIM2": (0x40000000, 0), "TIM3": (0x40000400, 0), "TIM4": (0x40000800, 0),
+           "TIM5": (0x40000C00, 0), "TIM8": (0x40010400, 1), "TIM12": (0x40001800, 0), "TIM13": (0x40001C00, 0),
+           "TIM14": (0x40002000, 0), "TIM15": (0x40014000, 1), "TIM16": (0x40014400, 1), "TIM17": (0x40014800, 1)},
     "g0": {"TIM1": (0x40012C00, 0), "TIM2": (0x40000000, 0), "TIM3": (0x40000400, 0), "TIM14": (0x40002000, 0),
            "TIM15": (0x40014000, 0), "TIM16": (0x40014400, 0), "TIM17": (0x40014800, 0)},
 }
-ADC_MAP = {"l4": wiring.L476_ADC, "f1": wiring.F103_ADC, "g0": wiring.G0_ADC, "g4": wiring.G4_ADC}
-DEFAULT_UART = {"f1": "usart1", "g4": "lpuart1"}
+ADC_MAP = {"l4": wiring.L476_ADC, "f1": wiring.F103_ADC, "g0": wiring.G0_ADC, "g4": wiring.G4_ADC, "h7": wiring.H7_ADC}
+DEFAULT_UART = {"f1": "usart1", "g4": "lpuart1", "h7": "usart3"}
 I2C_DEFAULT = {"oled": 60, "lm75": 72, "lcd1602": 39}
 
 
@@ -93,6 +98,13 @@ def afmap_g4():
     return {(p[1], int(p[2:]), af): (f"TIM{t}", c) for (p, t, c, af) in gen_pins.G4_TIM}
 
 
+def afmap_h7():
+    """{(cổng, chân, AF): (timer, kênh)} của STM32H743 từ boards/gen_pins.py (H7_TIM)."""
+    sys.path.insert(0, str(tools.CRUNTIME / "boards"))
+    import gen_pins
+    return {(p[1], int(p[2:]), af): (f"TIM{t}", c) for (p, t, c, af) in gen_pins.H7_TIM}
+
+
 def afmap_f1():
     """{(cổng, chân, 0): (timer, kênh)} của STM32F103 (F1 không có số AF trên chân; gồm cả chân remap)."""
     sys.path.insert(0, str(tools.CRUNTIME / "boards"))
@@ -105,12 +117,13 @@ def exti_rerouted(board):
     exti@N nên OnGPIO trên cổng KHÔNG tới EXTI (platforms/cpus/stm32f4.repl của Renode 1.17: PA0/PA1/PA5..PA11,
     PB0/PB1/PB3..PB11...; nút D2 PA10 của Nucleo cũng dính). Các chân này phải đẩy thẳng vào sysbus.exti."""
     texts = [(HERE / "renode" / f"{board}.repl").read_text(encoding="utf-8")]
-    m = re.search(r'^using\s+"([^"]+)"', texts[0], flags=re.M)
     exe = tools.renode()
-    if m and exe:
-        f = Path(exe).parent / m.group(1)
-        if f.exists():
-            texts.append(f.read_text(encoding="utf-8"))
+    while exe and len(texts) < 4:      # M6: H743 lồng hai tầng (stm32h743.repl -> stm32h7.repl)
+        m = re.search(r'^using\s+"([^"]+)"', texts[-1], flags=re.M)
+        f = Path(exe).parent / m.group(1) if m else None
+        if not f or not f.exists():
+            break
+        texts.append(f.read_text(encoding="utf-8"))
     out = set()
     for text in texts:
         port = None
@@ -211,7 +224,7 @@ def platform_text(board, w):
                        if b and wiring.ext_bit(b["pin"]) is not None and b.get("active_low") is False)
             if drv0:
                 text += f"    DriveDefault: {drv0}\n"
-            rer = exti_rerouted(board) if FAMILY.get(board) == "f4" else set()
+            rer = exti_rerouted(board) if FAMILY.get(board) in ("f4", "h7") else set()
             for role in ("inta", "intb"):
                 p = (i.get("mcp_int") or {}).get(role)
                 if p:
@@ -350,8 +363,8 @@ def prepare(m, board, work):
     fam = FAMILY[board]
     timers = ", ".join(f"'{k}': ({b:#x}, {hi})" for k, (b, hi) in TIMERS[fam].items())
     afmap = "None"
-    if fam in ("l4", "f1", "g0", "g4"):
-        am = {"l4": afmap_l4, "f1": afmap_f1, "g0": afmap_g0, "g4": afmap_g4}[fam]()
+    if fam in ("l4", "f1", "g0", "g4", "h7"):
+        am = {"l4": afmap_l4, "f1": afmap_f1, "g0": afmap_g0, "g4": afmap_g4, "h7": afmap_h7}[fam]()
         afmap = "{" + ", ".join(f"('{p}', {n}, {af}): ('{t}', {c})" for (p, n, af), (t, c) in am.items()) + "}"
     uart0 = DEFAULT_UART.get(fam, "usart2")      # Serial mặc định: Blue Pill USART1, Nucleo USART2 / G4 LPUART1 (VCP)
     out = m.cmd(f"python \"vhal_setup('{uart0}', {{{timers}}}, '{fam}', {afmap})\"")
@@ -400,7 +413,7 @@ class Runner:
         self.proc = None
         self.now_ms = 0.0
         self.dht = (25000, 60000)
-        self.exti_direct = exti_rerouted(board) if FAMILY[board] == "f4" else set()
+        self.exti_direct = exti_rerouted(board) if FAMILY[board] in ("f4", "h7") else set()
         # F6: encoder = cạnh xếp hàng (ms ảo, cổng, chân, mức), đẩy bằng OnGPIO giữa các lần RunFor
         self.encs = [(wiring.stm32(e["clk"]), wiring.stm32(e["dt"]), wiring.stm32(e["sw"]) if e.get("sw") else None)
                      for e in (self.wiring.get("encoders") or []) if e]
@@ -472,7 +485,7 @@ class Runner:
         m = self.mon
         if FAMILY[self.board] in ("l4", "g4"):  # STM32L5_ADC của Renode: điện áp µV, Vref ảo 4,095 V
             m.cmd(f"sysbus.adc1 SetVoltage {v * 1000} {channel}")    # 1 mV = 1 LSB (xem .repl)
-        elif FAMILY[self.board] in ("f1", "g0"):    # F5: VhalF1ADC; M5: VhalG0ADC (vhal_i2c.cs)
+        elif FAMILY[self.board] in ("f1", "g0", "h7"):    # F5: VhalF1ADC; M5: VhalG0ADC; M6: VhalH7ADC (vhal_i2c.cs)
             m.cmd(f"sysbus.adc1 SetChannel {channel} {v}")
         else:
             m.cmd(f"sysbus.adc1 FeedSample {v} {channel} -1")

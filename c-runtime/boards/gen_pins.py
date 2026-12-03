@@ -70,6 +70,21 @@ G4_TIM = [
     ("PC6", 3, 1, 2), ("PC6", 8, 1, 4), ("PC7", 3, 2, 2), ("PC7", 8, 2, 4), ("PC8", 3, 3, 2), ("PC8", 8, 3, 4),
     ("PC9", 3, 4, 2), ("PC9", 8, 4, 6),
 ]
+# M6 (41): STM32H743 (DS12110 bảng AF) - (chân, timer, kênh, AF); khớp k_pwm_map H7 trong stm32f4_hal.c
+H7_TIM = [
+    ("PA0", 2, 1, 1), ("PA0", 5, 1, 2), ("PA1", 2, 2, 1), ("PA1", 5, 2, 2), ("PA2", 2, 3, 1), ("PA2", 5, 3, 2),
+    ("PA2", 15, 1, 4), ("PA3", 2, 4, 1), ("PA3", 5, 4, 2), ("PA3", 15, 2, 4), ("PA5", 2, 1, 1),
+    ("PA6", 3, 1, 2), ("PA6", 13, 1, 9), ("PA7", 3, 2, 2), ("PA7", 14, 1, 9),
+    ("PA8", 1, 1, 1), ("PA9", 1, 2, 1), ("PA10", 1, 3, 1), ("PA11", 1, 4, 1), ("PA15", 2, 1, 1),
+    ("PB0", 3, 3, 2), ("PB1", 3, 4, 2), ("PB3", 2, 2, 1), ("PB4", 3, 1, 2), ("PB5", 3, 2, 2),
+    ("PB6", 4, 1, 2), ("PB6", 16, 1, 1), ("PB7", 4, 2, 2), ("PB7", 17, 1, 1), ("PB8", 4, 3, 2), ("PB8", 16, 1, 1),
+    ("PB9", 4, 4, 2), ("PB9", 17, 1, 1), ("PB10", 2, 3, 1), ("PB11", 2, 4, 1), ("PB14", 12, 1, 2), ("PB15", 12, 2, 2),
+    ("PC6", 3, 1, 2), ("PC7", 3, 2, 2), ("PC8", 3, 3, 2), ("PC9", 3, 4, 2),
+    ("PC6", 8, 1, 3), ("PC7", 8, 2, 3), ("PC8", 8, 3, 3), ("PC9", 8, 4, 3),
+    ("PD12", 4, 1, 2), ("PD13", 4, 2, 2), ("PD14", 4, 3, 2), ("PD15", 4, 4, 2),
+    ("PE5", 15, 1, 4), ("PE6", 15, 2, 4), ("PE9", 1, 1, 1), ("PE11", 1, 2, 1), ("PE13", 1, 3, 1), ("PE14", 1, 4, 1),
+    ("PF6", 16, 1, 1), ("PF7", 17, 1, 1), ("PF8", 13, 1, 9), ("PF9", 14, 1, 9),
+]
 L476_ADC = {"PC0": 1, "PC1": 2, "PC2": 3, "PC3": 4, "PA0": 5, "PA1": 6, "PA4": 9, "PA5": 10, "PA6": 11,
             "PA7": 12, "PC4": 13, "PC5": 14, "PB0": 15, "PB1": 16}
 STM32_ADC = {"PA0": 0, "PA1": 1, "PA4": 4, "PA5": 5, "PA6": 6, "PA7": 7, "PB0": 8, "PB1": 9,
@@ -293,8 +308,14 @@ LAYOUT_RESERVED = {"stm32": {"PA2", "PA3", "PA13", "PA14", "PC14", "PC15", "PH0"
                    "rp2": set(),
                    # M5 (40.2): Nucleo-G0/G4 dùng PF0/PF1 cho thạch anh / OSC thay PH0/PH1
                    "stm32g0": {"PA2", "PA3", "PA13", "PA14", "PC14", "PC15", "PF0", "PF1"},
-                   "stm32g4": {"PA2", "PA3", "PA13", "PA14", "PC14", "PC15", "PF0", "PF1"}}
-LAYOUT_POWER = {"3V3", "5V", "GND", "VIN", "E5V", "IOREF", "AVDD", "AGND", "U5V", "VBAT", "VDD",
+                   "stm32g4": {"PA2", "PA3", "PA13", "PA14", "PC14", "PC15", "PF0", "PF1"},
+                   # M6 (41.9): Nucleo-144 H743ZI2 — VCP PD8/PD9, SWD, thạch anh; chân chỉ có ở morpho
+                   # (Ethernet RMII, USB, SDMMC...) vẽ trên 3D nhưng không nối được
+                   "stm32h7": {"PD8", "PD9", "PA13", "PA14", "PC14", "PC15", "PH0", "PH1", "PA1", "PA2", "PA7",
+                               "PA8", "PA9", "PA10", "PA11", "PA12", "PB13", "PC1", "PC4", "PC5", "PD10", "PD11",
+                               "PD12", "PD13", "PF11", "PF12", "PF13", "PF14", "PF15", "PG4", "PG5", "PG6", "PG7",
+                               "PG8", "PG9", "PG10", "PG11", "PG13", "PG15"}}
+LAYOUT_POWER = {"3V3", "5V", "GND", "VIN", "E5V", "IOREF", "AVDD", "AGND", "U5V", "VBAT", "VDD", "VREFP",
                 "VBUS", "VSYS", "3V3_EN", "ADC_VREF", "RUN"}   # M4: chân nguồn/điều khiển header Pico
 
 # G2 (PROJECT_SPEC 24.3): UART và chân TX/RX dùng được (bảng AF của chip, gói 64 chân), chân đầu là mặc định.
@@ -331,7 +352,7 @@ def dump_inline(v):
 def block(board_id):
     if board_id in ("generic", "stm32f407g_disc1"):   # M1 (36.2): khối F407 Discovery viết tay, không sinh lại
         return None
-    if board_id.startswith("nucleo_g"):                # M5 (40.2): khối G0/G4 sinh một lần (gen_m5_boards), không sinh lại
+    if board_id.startswith(("nucleo_g", "nucleo_h")):  # M5/M6: khối G0/G4/H7 sinh một lần (gen_m5/m6_boards), không sinh lại
         return None
     if board_id == "bluepill_f103":
         pins, buses, wiring, layout = f103_pins(), F103_I2C, F103_WIRING, BLUEPILL_LAYOUT

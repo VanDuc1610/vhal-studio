@@ -12,7 +12,8 @@ from System.Collections.Concurrent import ConcurrentQueue
 _q = ConcurrentQueue[str]()
 _m = monitor.Machine
 _sb = _m.SystemBus
-_PORT_BASE = {"f4": 0x40020000, "l4": 0x48000000, "f1": 0x40010800, "g0": 0x50000000, "g4": 0x48000000}
+_PORT_BASE = {"f4": 0x40020000, "l4": 0x48000000, "f1": 0x40010800, "g0": 0x50000000, "g4": 0x48000000,
+              "h7": 0x58020000}            # M6: H7 GPIO trên AHB4
 # E4.2: L4 trên AHB2; F5: F1 trên APB2; M5: G0 trên IOPORT 0x50000000, G4 trên AHB2 như L4
 _IDR = {"f1": 0x08}                                  # F1: CRL, CRH, IDR, ODR (F4/L4: IDR 0x10, ODR 0x14)
 _ODR = {"f1": 0x0C}
@@ -485,7 +486,61 @@ def _clock_sync_g4():
         _set_freq("timer%d" % t, _clk["apb2t"])
 
 
+# M6 (41): STM32H743 (RM0433 8.7). RCC @0x58024400. SWS (CFGR bit 3..5) = HSI | CSI | HSE | PLL1;
+# HSI = 64 MHz >> HSIDIV (CR bit 3..4); PLL1 = nguồn (PLLCKSELR PLLSRC) / DIVM1 × (DIVN1+1) / (DIVP1+1).
+# CPU = SYSCLK / D1CPRE (D1CFGR 8..11), HCLK = CPU / HPRE (0..3); PCLK1 = HCLK / D2PPRE1 (D2CFGR 4..6),
+# PCLK2 = HCLK / D2PPRE2 (8..10); timer APB = PCLK × 2 khi bộ chia > 1 (TIMPRE = 0).
+_H7_APB1_TIMERS = (2, 3, 4, 5, 6, 7, 12, 13, 14)
+_H7_APB2_TIMERS = (1, 8, 15, 16, 17)
+_H7_APB_DIV = {4: 2, 5: 4, 6: 8, 7: 16}
+
+
+def _clock_sync_h7():
+    base = 0x58024400
+    cr = _sb.ReadDoubleWord(base + 0x00)
+    cfgr = _sb.ReadDoubleWord(base + 0x10)
+    d1 = _sb.ReadDoubleWord(base + 0x18)
+    d2 = _sb.ReadDoubleWord(base + 0x1C)
+    sel = _sb.ReadDoubleWord(base + 0x28)
+    div = _sb.ReadDoubleWord(base + 0x30)
+    key = (cr & 0x18, cfgr & 0x3F, d1 & 0xF7F, d2 & 0x770, sel & 0x3F3, div)
+    if key == _clk["key"]:
+        return
+    _clk["key"] = key
+    hsi = 64000000 >> ((cr >> 3) & 3)
+    sws = (cfgr >> 3) & 7
+    if sws == 3:
+        src = (hsi, 4000000, 8000000, 0)[sel & 3]
+        m_ = (sel >> 4) & 0x3F or 1
+        n_ = (div & 0x1FF) + 1
+        p_ = ((div >> 9) & 0x7F) + 1
+        sysclk = src // m_ * n_ // p_
+    elif sws == 2:
+        sysclk = 8000000                  # HSE = MCO 8 MHz của ST-LINK
+    elif sws == 1:
+        sysclk = 4000000                  # CSI
+    else:
+        sysclk = hsi
+    core = sysclk // _AHB_DIV.get((d1 >> 8) & 0xF, 1)
+    hclk = core // _AHB_DIV.get(d1 & 0xF, 1)
+    p1 = _H7_APB_DIV.get((d2 >> 4) & 7, 1)
+    p2 = _H7_APB_DIV.get((d2 >> 8) & 7, 1)
+    _clk["apb1t"] = hclk // p1 * (1 if p1 == 1 else 2)
+    _clk["apb2t"] = hclk // p2 * (1 if p2 == 1 else 2)
+    _set_freq("nvic", core)
+    for t in _H7_APB1_TIMERS:
+        _set_freq("timer%d" % t, _clk["apb1t"])
+    for t in _H7_APB2_TIMERS:
+        _set_freq("timer%d" % t, _clk["apb2t"])
+    for name in ("usart2", "usart3", "uart4", "uart5", "uart7", "uart8"):
+        _set_freq(name, hclk // p1)
+    for name in ("usart1", "usart6"):
+        _set_freq(name, hclk // p2)
+
+
 def _clock_sync():
+    if _cfg.get("fam") == "h7":
+        return _clock_sync_h7()
     if _cfg.get("fam") == "g4":
         return _clock_sync_g4()
     if _cfg.get("fam") == "l4":

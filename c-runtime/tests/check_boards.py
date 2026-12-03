@@ -344,6 +344,24 @@ def sc_g_06(fw):
     return "RX id=0x123 len=8 d0=0" in u and "RX id=0x123 len=8 d0=1" in u, f"uart={u[-160:]!r}"
 
 
+# ---- M6 (41.4): NUCLEO-H743ZI2
+def sc_h7_01(fw):
+    fw.drain(1.3)
+    v = gpio_vals(fw, 0)
+    return len(v) >= 3 and "LED OFF" in fw.uart() and "@ 64 MHz" in fw.uart(), f"LED0={v[-4:]} uart={fw.uart()[-80:]!r}"
+
+
+def sc_h7_03(fw):
+    fw.drain(0.8)
+    pw = [e.get("duty") for e in fw.events if e.get("type") == "pwm" and e.get("pin") == 0]
+    return "ADC=65535 DUTY=999" in fw.uart() and pw and pw[-1] >= 250, f"pwm={pw[-3:]} uart={fw.uart()[-80:]!r}"
+
+
+def sc_h7_07(fw):
+    fw.drain(1.3)
+    return "CACHE OK" in fw.uart() and len(gpio_vals(fw, 0)) >= 3, f"uart={fw.uart()[-80:]!r}"
+
+
 HOT = [{"type": "temp", "val": 31500}]
 
 SCENARIOS = {
@@ -392,6 +410,14 @@ SCENARIOS = {
     ("nucleo_g474re", "04_uart_i2c_lm75.c"): (HOT, sc_g_04),
     ("nucleo_g474re", "05_clock_170mhz.c"): ([], sc_g_05("SYSCLK=170000000 HCLK=170000000 PCLK1=170000000 PCLK2=170000000")),
     ("nucleo_g474re", "06_fdcan_loopback.c"): ([], sc_g_06),
+    # M6 (41.4): NUCLEO-H743ZI2 — LED0 = LD1 (PB0), nút 0 = B1 kích cao, Serial USART3, ADC 16 bit
+    ("nucleo_h743zi2", "01_blink.c"): ([], sc_h7_01),
+    ("nucleo_h743zi2", "02_button_exti.c"): ([], sc_g_02),
+    ("nucleo_h743zi2", "03_adc_pwm.c"): ([{"type": "adc", "ch": 0, "val": 4095}], sc_h7_03),
+    ("nucleo_h743zi2", "04_uart_i2c_lm75.c"): (HOT, sc_g_04),
+    ("nucleo_h743zi2", "05_clock_480mhz.c"): ([], sc_g_05("SYSCLK=480000000 HCLK=240000000 PCLK1=120000000 PCLK2=120000000")),
+    ("nucleo_h743zi2", "06_fdcan_loopback.c"): ([], sc_g_06),
+    ("nucleo_h743zi2", "07_cache_mpu.c"): ([], sc_h7_07),
 }
 
 UNIT_TESTS = [  # (board, test file)
@@ -463,7 +489,9 @@ def main():
         fd.write_text('#include "main.h"\nFDCAN_HandleTypeDef h;\nint main(void)\n{\n  HAL_Init();\n'
                       '  h.Instance = FDCAN_INST;\n  HAL_FDCAN_Init(&h);\n  while (1) {}\n}\n', encoding="utf-8")
         for bid, inst, want in (("nucleo_g071rb", "FDCAN1", False), ("nucleo_g431rb", "FDCAN2", False),
-                                ("nucleo_g431rb", "FDCAN1", True), ("nucleo_g474re", "FDCAN3", True)):
+                                ("nucleo_g431rb", "FDCAN1", True), ("nucleo_g474re", "FDCAN3", True),
+                                ("nucleo_h743zi2", "FDCAN2", True), ("nucleo_h743zi2", "FDCAN3", False),
+                                ("nucleo_h743zi2", "CAN1", False)):
             if a.only and a.only != bid:
                 continue
             od = Path(d) / f"{bid}_{inst}"

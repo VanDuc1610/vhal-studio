@@ -28,6 +28,9 @@ BOARDS = {
                       "cpu": ["-mcpu=cortex-m0plus", "-mthumb", "-mfloat-abi=soft"]},
     "nucleo_g431rb": {"define": "STM32G431xx", "startup": "startup_stm32g431xx.s", "fam": "g4", "ld": "nucleo_g431.ld"},
     "nucleo_g474re": {"define": "STM32G474xx", "startup": "startup_stm32g474xx.s", "fam": "g4", "ld": "nucleo_g474.ld"},
+    # M6 (PROJECT_SPEC 41): H743 = Cortex-M7, FPU double precision; RAM = AXI SRAM (nucleo_h7.ld)
+    "nucleo_h743zi2": {"define": "STM32H743xx", "startup": "startup_stm32h743xx.s", "fam": "h7",
+                       "cpu": ["-mcpu=cortex-m7", "-mthumb", "-mfpu=fpv5-d16", "-mfloat-abi=hard"]},
 }
 CPU = ["-mcpu=cortex-m4", "-mthumb", "-mfpu=fpv4-sp-d16", "-mfloat-abi=hard"]
 

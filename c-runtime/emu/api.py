@@ -17,7 +17,8 @@ import wiring  # noqa: E402
 from build_stm32 import BuildError  # noqa: E402,F401  (bridge bắt lỗi này)
 
 STM32 = ("nucleo_f446re", "nucleo_f411re", "nucleo_l476rg", "bluepill_f103", "nucleo_f401re", "stm32f407g_disc1",   # M1
-         "nucleo_g071rb", "nucleo_g431rb", "nucleo_g474re")                                                     # M5
+         "nucleo_g071rb", "nucleo_g431rb", "nucleo_g474re",                                                     # M5
+         "nucleo_h743zi2")                                                                                     # M6
 ESP32 = ("esp32_arduino", "esp32_idf", "esp32s3_arduino", "esp32s3_idf", "esp32c3_arduino", "esp32c3_idf")   # M2
 
 # Ngoại vi đi qua emulator, để UI làm mờ phần không có (PROJECT_SPEC 12.4)
@@ -65,6 +66,13 @@ def engines():
         elif prof.get("family") == "rp2":      # M4 (39.1): Renode 1.17 chưa có RP2040/RP2350
             out[b] = {"emulator": None, "available": False, "features": [],
                       "reason": "Pico chỉ hỗ trợ Mô phỏng nhanh trong M4; Firmware thật thuộc M4b"}
+        elif prof.get("family") == "stm32h7" and b in out and not out[b]["available"]:
+            # M6 (41.9): Renode có STM32H743; firmware thật cần HAL/CMSIS H7 trong C:/vhal-tools/stm32
+            out[b]["reason"] = ("Thiếu HAL STM32H7 (cmsis-device-h7, stm32h7xx-hal-driver) trong C:/vhal-tools/stm32"
+                                " — tạm chỉ Mô phỏng nhanh.")
+        elif prof.get("family") == "stm32h5":  # M6 (41.9): Renode 1.17 không có platform H5
+            out[b] = {"emulator": None, "available": False, "features": [],
+                      "reason": "Renode 1.17 chưa hỗ trợ STM32H5 — chỉ Mô phỏng nhanh ở M6."}
     return out
 
 

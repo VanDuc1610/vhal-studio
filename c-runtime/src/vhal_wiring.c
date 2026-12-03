@@ -12,6 +12,8 @@
 #  define VHAL_WIRING_DEFAULT "v=1;led=5,6,7,16,39,9,8,30;btn=45L,10,19,21;adc=0,1;buz=20;seg=4,17;i2c=1:24,25;oled=60;lm75=72;lcd=39;dht=42:22;servo=11;sr04=29,31;rgb=40,41,15:0"
 #elif defined(VHAL_BOARD_NUCLEO_G431RB) || defined(VHAL_BOARD_NUCLEO_G474RE)   /* B1 kích cao, Serial = LPUART1 */
 #  define VHAL_WIRING_DEFAULT "v=1;led=5,6,7,22,39,9,8,26;btn=45H,10,19,21;adc=0,1;buz=20;seg=4,16;i2c=1:24,25;oled=60;lm75=72;lcd=39;dht=42:22;servo=11;sr04=28,29;rgb=40,41,15:0;ser=6"
+#elif defined(VHAL_BOARD_NUCLEO_H743ZI2)    /* M6 (41.2): Zio NUCLEO-H743ZI2, LD1..3 PB0/PE1/PB14, B1 kích cao, Serial = USART3 */
+#  define VHAL_WIRING_DEFAULT "v=1;led=16,65,30,73,75,77,63,62;btn=45H,110,78,108;adc=3,32;buz=5;seg=35,17;i2c=1:24,25;oled=60;lm75=72;lcd=39;dht=42:22;servo=6;sr04=98,99;rgb=40,41,15:0;ser=3"
 #elif defined(VHAL_BOARD_NUCLEO_F446RE) || defined(VHAL_BOARD_NUCLEO_F411RE) || defined(VHAL_BOARD_NUCLEO_L476RG) || defined(VHAL_BOARD_NUCLEO_F401RE)
 #  define VHAL_WIRING_DEFAULT "v=1;led=5,6,7,22,39,9,8,26;btn=45L,10,19,21;adc=0,1;buz=20;seg=4,16;i2c=1:24,25;oled=60;lm75=72;lcd=39;dht=42:22;servo=11;sr04=28,29;rgb=40,41,15:0"
 #elif defined(VHAL_BOARD_STM32F407G_DISC1)  /* M1 (36.2): 4 LED PD12..15, nút PA0 kích cao */

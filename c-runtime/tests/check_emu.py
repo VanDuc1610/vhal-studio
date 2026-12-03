@@ -741,6 +741,44 @@ def run_m5(work, env):
                                                   f"{b} 05 (PLL + HAL_Delay đúng nhịp): {lines(fw)[-3:]}"), work, env)
 
 
+def run_m6(work, env):
+    """M6 (PROJECT_SPEC 41): NUCLEO-H743ZI2 trên Renode (firmware thật, HAL H7 của ST, ADC 16 bit qua VhalH7ADC)."""
+    def lines(fw):
+        return [ln.strip() for ln in fw.uart().splitlines() if ln.strip()]
+
+    def gp(fw, pin):
+        return [e["val"] for e in fw.events if e["type"] == "gpio" and e.get("pin") == pin]
+
+    b = "nucleo_h743zi2"
+    press = [{"type": "run", "until": 600}, {"type": "btn", "id": 0, "state": 1}, {"type": "run", "until": 800},
+             {"type": "btn", "id": 0, "state": 0}, {"type": "run", "until": 1100}, {"type": "btn", "id": 0, "state": 1},
+             {"type": "run", "until": 1300}, {"type": "btn", "id": 0, "state": 0}, {"type": "run", "until": 1600}]
+    stm32_case(b, "01_blink.c", [{"type": "run", "until": 1600}],
+               lambda fw: (len(gp(fw, 0)) >= 3 and "LED OFF" in lines(fw) and "@ 64 MHz" in fw.uart(),
+                           f"01: LED0 {gp(fw, 0)[:6]}"), work, env)
+    stm32_case(b, "02_button_exti.c", press,
+               lambda fw: ("PRESS 1 LED=ON" in lines(fw) and "PRESS 2 LED=OFF" in lines(fw),
+                           f"02 (B1 kích cao + EXTI): {lines(fw)[-3:]}"), work, env)
+    adc = [{"type": "adc", "ch": 0, "val": 4095}, {"type": "run", "until": 500},
+           {"type": "adc", "ch": 0, "val": 2048}, {"type": "run", "until": 900}]
+    stm32_case(b, "03_adc_pwm.c", adc,
+               lambda fw: ("ADC=65535 DUTY=999" in lines(fw) and "ADC=32776 DUTY=500" in lines(fw),
+                           f"03 (ADC 16 bit -> TIM3 PWM): {lines(fw)[-2:]}"), work, env)
+    stm32_case(b, "04_uart_i2c_lm75.c", [{"type": "temp", "val": 31500}, {"type": "run", "until": 1200}],
+               lambda fw: ("T=31.5" in lines(fw) and gp(fw, 0)[-1:] == [1], f"04 (LM75 I2C1): {lines(fw)[-2:]}"),
+               work, env)
+    sysline = "SYSCLK=480000000 HCLK=240000000 PCLK1=120000000 PCLK2=120000000"
+    stm32_case(b, "05_clock_480mhz.c", [{"type": "run", "until": 1300}],
+               lambda fw: (sysline in lines(fw) and "TICK 2" in lines(fw) and "TICK 3" not in lines(fw),
+                           f"05 (PLL1 480 MHz VOS0 + HAL_Delay đúng nhịp): {lines(fw)[-3:]}"), work, env)
+    stm32_case(b, "06_fdcan_loopback.c", [{"type": "run", "until": 1300}],
+               lambda fw: ("RX id=0x123 len=8 d0=0" in lines(fw) and "RX id=0x123 len=8 d0=1" in lines(fw),
+                           f"06 (FDCAN1 nối vòng trong, MCAN của Renode): {lines(fw)[-2:]}"), work, env)
+    stm32_case(b, "07_cache_mpu.c", [{"type": "run", "until": 1300}],
+               lambda fw: ("CACHE OK" in lines(fw) and len(gp(fw, 0)) >= 3, f"07 (I/D-cache + MPU): {lines(fw)[-2:]}"),
+               work, env)
+
+
 def run_m1(work, env):
     """M1 (PROJECT_SPEC 36): NUCLEO-F401RE và STM32F4DISCOVERY trên Renode (firmware thật)."""
     def lines(fw):
@@ -832,7 +870,7 @@ def run_m2(work, env, boards=("esp32s3_arduino", "esp32s3_idf", "esp32c3_arduino
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=["stm32", "esp32", "project", "l4", "f5", "f6", "p1", "p2a", "p2b", "p2c", "p3",
-                                       "p3q", "m1", "m2", "m5"])
+                                       "p3q", "m1", "m2", "m5", "m6"])
     ap.add_argument("--pool", action="store_true", help="dùng renode_pool.py (đo thời gian ready khi có pool)")
     a = ap.parse_args()
     print("emulator:", json.dumps({k: v["available"] for k, v in api.engines().items()}), flush=True)
@@ -870,6 +908,8 @@ def main():
             run_m1(work, env)
         if a.only in (None, "m5"):
             run_m5(work, env)
+        if a.only in (None, "m6"):
+            run_m6(work, env)
         if a.only == "m2":
             run_m2(work, env)
         if a.only == "p3q":
