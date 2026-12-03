@@ -174,7 +174,12 @@
     - `bridge/buses.py` `rebuild()`: bus lớn thêm (node cấu hình sau) giữ id của nhóm con cũ → sửa G3-4b (id `can-1` nhảy thành `can-2`); pytest g1/g2/g3/m5 128 đạt, `test_g3_bus` 27/27;
     - `web-ui/tests/test_u1b_newbie.py`: chờ tour bật (≤ 8 s) thay vì ngủ 0,5 s (23 board nạp lâu hơn) → 10/10.
   - **M5 ĐÓNG 2026-12-03.** Tag git `phase-m5`.
-- **M6 mở 2026-12-03** (STM32 H7: NUCLEO-H743ZI2; PROJECT_SPEC 41). Runtime H743 xong cả hai engine (Renode H7, HAL H7 đã tải) trên nhánh `m6-runtime`; H750 hoãn; H563 làm sau (UM3115 Rev 3 đã tải).
+- **M6 mở 2026-12-03** (STM32 H7/H5; PROJECT_SPEC 41). H750 hoãn (chủ dự án đồng ý).
+  - Runtime H743 xong cả hai engine (Renode H7, HAL H7 đã tải); đã merge `m6-runtime` vào `main`.
+  - **NUCLEO-H563ZI** (chỉ Mô phỏng nhanh, Renode 1.17 không có H5) xong trên nhánh `m6-h5`, đã merge: shim H5, profile UM3115 Rev 3, 6 ví dụ, lab01–03 `h5.c`, clock_tree/codegen H5. Lệch hợp đồng ghi ở 41.10: clock nhân FDCAN H5 mặc định HSE (không phải PCLK1).
+  - Test H563: `check_boards` 15/15, `check_project t_m6_h5*` 14/14, `check_labs` 19/19.
+  - Claude sửa ngoài phần mình (lỗi nhỏ, chặn đường): `coordination/ui_check.py` lên 25 board; test cũ `M6 H743: engine renode chưa khả dụng` đổi theo HAL có/không (hồi quy 719/720 trước khi sửa).
+  - Đã giao Codex (`BRIEF_M6_CODEX.md`) và Gemini (`BRIEF_M6_GEMINI.md`), cả hai đã thêm H563. Hồi quy runtime toàn bộ đang chạy.
     - **P3 runtime (Claude) xong phần chính:**
       - mô hình `vd_ow_*` (DS18B20 mức chân: reset/presence, Search/Match/Skip/Read ROM, Alarm Search, Convert 9–12 bit, scratchpad + CRC, Copy/Recall, Read Power, không pull-up) và `vd_ws2812_*` (giải mã xung, định dạng khung);
       - native: wiring `ow=`/`ws=`, tin `ds18b20` vào, `vhal_ws2812_show` + shim `Adafruit_NeoPixel.h`, cảnh báo `ws2812_bitbang`, `gpio_cfg` không ngập khi `pinMode` đổi liên tục;
