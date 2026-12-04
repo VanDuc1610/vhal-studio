@@ -708,6 +708,24 @@ def run_p3(work, env, boards=("nucleo_f446re", "esp32_arduino", "esp32_idf")):
         stm32_case(board, os.environ.get("P3EX", "18_p3_onewire_neopixel"), steps, lambda fw, b=board: ok(fw, b), work, env)
 
 
+def run_p4_0(work, env, boards=("esp32_arduino", "esp32_idf")):
+    """P4.0 (PROJECT_SPEC 42): 17_p4_spi_matrix_adc — MCP3008 đọc CH0/CH1 qua SPI, vẽ thanh lên MAX7219,
+    log spi_log (QEMU ESP32 Arduino + IDF)."""
+    steps = [{"type": "run", "until": 600}, {"type": "mcp3008", "ch0": 1650, "ch1": 3300},
+             {"type": "run", "until": 1500}]
+
+    def ok(fw):
+        lines = [ln.strip() for ln in fw.uart().splitlines() if ln.strip()]
+        rows = [e["mods"][0]["rows"] for e in fw.events if e["type"] == "max7219"]
+        items = [i for e in fw.events if e["type"] == "spi_log" for i in e["items"]]
+        devs = {i.get("dev") for i in items}
+        good = ("CH0=512 (1.65V)" in lines and rows[-1:] == ["f0f0f0f0f0f0f0f0"]
+                and {"max7219", "mcp3008"} <= devs and all(i.get("mode") == 0 for i in items))
+        return good, f"P4.0 SPI: dòng {lines[-3:]}, max7219 {rows[-2:]}, spi_log {len(items)} mục dev {sorted(map(str, devs))}"
+    for board in boards:
+        stm32_case(board, "17_p4_spi_matrix_adc", steps, ok, work, env)
+
+
 def run_m5(work, env):
     """M5 (PROJECT_SPEC 40.4): NUCLEO-G071RB / G431RB / G474RE trên Renode (firmware thật, HAL G0/G4 của ST)."""
     def lines(fw):
@@ -870,7 +888,7 @@ def run_m2(work, env, boards=("esp32s3_arduino", "esp32s3_idf", "esp32c3_arduino
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=["stm32", "esp32", "project", "l4", "f5", "f6", "p1", "p2a", "p2b", "p2c", "p3",
-                                       "p3q", "m1", "m2", "m5", "m6"])
+                                       "p3q", "p4_0", "m1", "m2", "m5", "m6"])
     ap.add_argument("--pool", action="store_true", help="dùng renode_pool.py (đo thời gian ready khi có pool)")
     a = ap.parse_args()
     print("emulator:", json.dumps({k: v["available"] for k, v in api.engines().items()}), flush=True)
@@ -912,6 +930,8 @@ def main():
             run_m6(work, env)
         if a.only == "m2":
             run_m2(work, env)
+        if a.only == "p4_0":
+            run_p4_0(work, env)
         if a.only == "p3q":
             run_p3(work, env, ("esp32_arduino", "esp32_idf"))
     finally:

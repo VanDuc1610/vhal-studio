@@ -59,6 +59,15 @@ WRAPS = ["gpio_set_level", "gpio_get_level", "gpio_set_intr_type", "gpio_config"
          "i2c_master_receive", "i2c_master_transmit_receive", "i2c_master_probe",
          "esp_rom_delay_us",  # P3 (35.4): giờ ảo trong giao dịch 1-Wire
          "adc_hal_self_calibration",
+         # P4.0 (42.4): SPI Arduino (esp32-hal-spi) + IDF spi_master -> mô hình MAX7219 / MCP3008 trong agent
+         "spiStartBus", "spiTransaction", "spiSimpleTransaction", "spiEndTransaction", "spiSetClockDiv",
+         "spiSetDataMode", "spiSetBitOrder", "spiAttachSS", "spiTransferByte", "spiTransferByteNL", "spiTransferWord",
+         "spiTransferShortNL", "spiTransferLong", "spiTransferLongNL", "spiWriteByte", "spiWriteByteNL", "spiWriteWord",
+         "spiWriteShortNL", "spiWriteLong", "spiWriteLongNL", "spiTransferBytes", "spiTransferBytesNL", "spiWriteNL",
+         "spiWritePixelsNL", "spiWrite", "spiTransfer", "spiTransferBits", "spiTransferBitsNL",
+         "spi_bus_initialize", "spi_bus_free", "spi_bus_add_device", "spi_bus_remove_device", "spi_device_transmit",
+         "spi_device_polling_transmit", "spi_device_polling_start", "spi_device_polling_end", "spi_device_queue_trans",
+         "spi_device_get_trans_result", "spi_device_acquire_bus", "spi_device_release_bus", "spi_device_get_actual_freq",
          "rgbLedWrite"]  # M2: LED RGB trên board (core dùng RMT, QEMU S3/C3 không có) -> mailbox ws2812  # M2 (37.3): QEMU S3/C3 không có SAR ADC -> hiệu chỉnh lúc khởi động treo
 SHIMS = tools.CRUNTIME / "targets" / "esp32" / "shims"   # P3: Adafruit_NeoPixel.h (API VHAL) khi chưa có thư viện
 DEVICES = tools.CRUNTIME / "src" / "vhal_devices.c"
@@ -72,6 +81,7 @@ def wiring_defines(w):
     arr = lambda xs: "{" + ",".join(str(x) for x in xs) + "}"  # noqa: E731
     pad = lambda els, n: [e or {} for e in (els or [])][:n] + [{}] * (n - len([e for e in (els or [])][:n]))  # noqa: E731
     mcu_servo = [g(p) for p in (w.get("servo") or []) if p and g(p) >= 0]
+    sp = w.get("spi") or {}
     d = {
         "VHAL_W_I2C_SDA": g(i2c.get("sda")), "VHAL_W_I2C_SCL": g(i2c.get("scl")),
         "VHAL_W_OLED": i2c.get("oled") if i2c.get("oled") is not None else -1,
@@ -107,6 +117,12 @@ def wiring_defines(w):
         "VHAL_W_OW_PU": 0 if (w.get("onewire") or {}).get("pullup") is False else 1,
         "VHAL_W_WS": g((w.get("ws2812") or {}).get("pin")),
         "VHAL_W_WS_N": (w.get("ws2812") or {}).get("count") or 0,
+        # P4.0 (42.4): bus SPI (FSPI 1, HSPI 2, VSPI 3), CS + số module MAX7219, CS + Vref MCP3008
+        "VHAL_W_SPI_BUS": {"FSPI": 1, "HSPI": 2, "VSPI": 3}.get(sp.get("bus"), -1),
+        "VHAL_W_M72_CS": g((sp.get("max7219") or {}).get("cs")),
+        "VHAL_W_M72_N": (sp.get("max7219") or {}).get("count") or 1,
+        "VHAL_W_M38_CS": g((sp.get("mcp3008") or {}).get("cs")),
+        "VHAL_W_M38_VREF": (sp.get("mcp3008") or {}).get("vref_mv") or 3300,
     }
     return [f"-D{k}={v}" if str(v).startswith("{") else f"-D{k}=({v})" for k, v in d.items()]   # mảng: không bọc ()
 PRIME_SKETCH = """#include <Arduino.h>

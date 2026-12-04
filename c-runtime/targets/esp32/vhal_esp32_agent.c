@@ -23,6 +23,7 @@
 #include "esp_attr.h"
 #include "driver/i2c.h"          /* API I2C legacy (IDF) — chỉ để lấy kiểu, mọi hàm đều bị wrap */
 #include "driver/i2c_master.h"   /* API I2C mới (IDF >= 5.2) */
+#include "driver/spi_master.h"   /* P4.0: API SPI master (IDF) — mọi hàm dùng tới đều bị wrap */
 #include "vhal_devices.h"        /* mô hình thiết bị dùng chung với native (c-runtime/src/vhal_devices.c) */
 #include "hal/wdt_hal.h"         /* tắt IWDT ở chế độ thời gian thực (xem iwdt_off) */
 #include "soc/timer_group_struct.h"
@@ -145,6 +146,22 @@ enum { VHAL_EV_GPIO = 1, VHAL_EV_PWM = 2, VHAL_EV_PULSE = 3, VHAL_EV_SEG7 = 4,
 #ifndef VHAL_W_WS_N
 #define VHAL_W_WS_N 0
 #endif
+#ifndef VHAL_W_SPI_BUS     /* P4.0 (42.4): bus SPI có thiết bị (FSPI 1, HSPI 2, VSPI 3), -1 = không lắp */
+#define VHAL_W_SPI_BUS (-1)
+#endif
+#ifndef VHAL_W_M72_CS      /* MAX7219: chân CS, số module nối chuỗi */
+#define VHAL_W_M72_CS (-1)
+#endif
+#ifndef VHAL_W_M72_N
+#define VHAL_W_M72_N 1
+#endif
+#ifndef VHAL_W_M38_CS      /* MCP3008: chân CS, Vref (mV) */
+#define VHAL_W_M38_CS (-1)
+#endif
+#ifndef VHAL_W_M38_VREF
+#define VHAL_W_M38_VREF 3300
+#endif
+#define VHAL_SPL_N 32u     /* vòng log SPI trong mailbox (mỗi mục = một lần gọi API) */
 
 #ifndef VHAL_BTN_MASK      /* chân nút: host điều khiển mức đọc vào (mặc định: nhả) */
 #define VHAL_BTN_MASK  0ull
@@ -198,10 +215,23 @@ typedef struct {
   volatile int32_t ds_t[4];
   volatile uint32_t ws_seq, ws_n;
   volatile uint8_t ws_grb[192];
+  /* ---- v10 (P4.0, 42.4): host ghi mV MCP3008 ch0..7 rồi tăng in_seq; agent ghi ảnh MAX7219 (tăng m72_seq),
+   *      bit cảnh báo SPI (host in một lần) và vòng log SPI (host nhớ đuôi, mục quá cũ bị đè -> spl_dropped) ---- */
+  volatile int32_t m38_mv[8];
+  volatile uint32_t m72_seq, m72_n;
+  volatile uint8_t m72_rows[32], m72_int[4];
+  volatile uint32_t spi_warn;
+  volatile uint32_t spl_head, spl_dropped;
+  volatile struct {
+    uint32_t t_us, hz;
+    uint8_t dev, mode, lsb, bus;       /* dev: bit0 MAX7219, bit1 MCP3008 (0 = không thiết bị nào được chọn) */
+    uint16_t len, nlog;                /* len = tổng byte của lần gọi, nlog = số byte ghi lại (≤ 64) */
+    uint8_t tx[64], rx[64];
+  } spl[VHAL_SPL_N];
 } vhal_mb_t;
 
 vhal_mb_t vhal_mb __attribute__((used)) = {
-  .magic = VHAL_MB_MAGIC, .version = 9,
+  .magic = VHAL_MB_MAGIC, .version = 10,
   .in_mask_lo = (uint32_t)VHAL_BTN_MASK, .in_mask_hi = (uint32_t)(VHAL_BTN_MASK >> 32),
   .in_level_lo = (uint32_t)VHAL_BTN_LEVEL, .in_level_hi = (uint32_t)(VHAL_BTN_LEVEL >> 32),
   .adc = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
@@ -659,11 +689,376 @@ void __wrap_rgbLedWrite(uint8_t pin, uint8_t red, uint8_t green, uint8_t blue)
   __real_rgbLedWrite(pin, red, green, blue);
 }
 
+/* ======================================================================= */
+/* P4.0 (42.4): SPI -> MAX7219 / MCP3008 (mô hình chung vhal_devices.c).   */
+/* CS do firmware lái bằng GPIO (digitalWrite / gpio_set_level) hoặc do     */
+/* driver IDF (spics_io_num). Arduino: wrap esp32-hal-spi (spiTransfer*,    */
+/* spiWrite*, spiTransaction); IDF: wrap spi_bus_* / spi_device_*.          */
+/* QEMU không cần mô phỏng thanh ghi GP-SPI: không hàm gốc nào chạy byte.   */
+/* ======================================================================= */
+enum { SPW_BUS = 1, SPW_MODE72 = 2, SPW_MODE38 = 4, SPW_LSB72 = 8, SPW_LSB38 = 16, SPW_SPEED72 = 32,
+       SPW_SPEED38 = 64, SPW_CONFLICT = 128, SPW_HWCS = 256 };
+static vd_max7219_t s_m72;
+static vd_mcp3008_t s_m38;
+static uint8_t s_spi_cs_low[2], s_spi_init;
+static uint8_t s_m72_last[32], s_m72_int_last[4], s_m72_pub;
+
+static void spi_dev_init(void)
+{
+  if (!s_spi_init) {
+    vd_max7219_init(&s_m72, VHAL_W_M72_N >= 1 && VHAL_W_M72_N <= 4 ? VHAL_W_M72_N : 1);
+    s_spi_init = 1;
+  }
+}
+
+static uint32_t spi_mcp_max_hz(int32_t vdd_mv)    /* 3,6 MHz @5 V, 1,35 MHz @2,7 V (giống vhal_periph.c) */
+{
+  if (vdd_mv >= 5000) return 3600000u;
+  if (vdd_mv <= 2700) return 1350000u;
+  return (uint32_t)(1350000 + (int64_t)(vdd_mv - 2700) * 2250000 / 2300);
+}
+
+/* gọi trong s_dev: ảnh MAX7219 đổi -> mailbox (host đọc m72_seq, như ws_seq) */
+static void spi_m72_publish(void)
+{
+  uint8_t rows[32];
+  int k, n = s_m72.count, changed = !s_m72_pub;
+  for (k = 0; k < n; k++) {
+    vd_max7219_rows(&s_m72, k, rows + 8 * k);
+    if (s_m72.m[k].intensity != s_m72_int_last[k]) changed = 1;
+  }
+  if (memcmp(rows, s_m72_last, (size_t)n * 8)) changed = 1;
+  if (!changed) return;
+  memcpy(s_m72_last, rows, (size_t)n * 8);
+  for (k = 0; k < n * 8; k++) vhal_mb.m72_rows[k] = rows[k];
+  for (k = 0; k < n; k++) vhal_mb.m72_int[k] = s_m72_int_last[k] = s_m72.m[k].intensity;
+  vhal_mb.m72_n = (uint32_t)n;
+  s_m72_pub = 1;
+  __sync_synchronize();
+  vhal_mb.m72_seq++;
+}
+
+/* chân CS của thiết bị SPI đổi mức (thấp = chọn). Trả 1 nếu chân là CS. */
+static int spi_cs_pin(int pin, int level)
+{
+  int d = pin == VHAL_W_M72_CS ? 0 : pin == VHAL_W_M38_CS ? 1 : -1, low = !level;
+  if (d < 0 || pin < 0) return 0;
+  portENTER_CRITICAL_SAFE(&s_dev);
+  spi_dev_init();
+  if (low != s_spi_cs_low[d]) {
+    s_spi_cs_low[d] = (uint8_t)low;
+    if (d == 1 && low) vd_mcp3008_select(&s_m38);
+    if (d == 0 && !low) { vd_max7219_latch(&s_m72); spi_m72_publish(); }   /* chốt ở cạnh lên CS */
+  }
+  portEXIT_CRITICAL_SAFE(&s_dev);
+  return 1;
+}
+
+/* một lần gọi API SPI: n byte trên `bus` (FSPI 1 / HSPI 2 / VSPI 3) */
+static void spi_xfer(int bus, const uint8_t *tx, uint8_t *rx, uint32_t n, int mode, int lsb, uint32_t hz)
+{
+  int32_t mv[8];
+  int sel[2], lst = 0, d;
+  uint32_t i, w = 0, h;
+  if (n == 0) return;
+  if (hz == 0) hz = 1000000u;
+  for (d = 0; d < 8; d++) mv[d] = vhal_mb.m38_mv[d];
+  portENTER_CRITICAL_SAFE(&s_dev);
+  spi_dev_init();
+  for (d = 0; d < 2; d++) {
+    sel[d] = (d == 0 ? VHAL_W_M72_CS : VHAL_W_M38_CS) >= 0 && s_spi_cs_low[d];
+    if (sel[d] && bus != VHAL_W_SPI_BUS) { sel[d] = 0; w |= SPW_BUS; }
+    if (!sel[d]) continue;
+    lst |= 1 << d;                                     /* log: thiết bị CS đang chọn */
+    if (mode == 1 || mode == 2) { sel[d] = 0; w |= d ? SPW_MODE38 : SPW_MODE72; continue; }
+    if (lsb) { sel[d] = 0; w |= d ? SPW_LSB38 : SPW_LSB72; continue; }
+    if (hz > (d == 0 ? 10000000u : spi_mcp_max_hz(VHAL_W_M38_VREF))) w |= d ? SPW_SPEED38 : SPW_SPEED72;
+  }
+  if (lst == 3) w |= SPW_CONFLICT;
+  h = vhal_mb.spl_head;                               /* vòng: mục host chưa đọc bị đè, host đếm qua spl_head */
+  {
+    uint32_t k = h % VHAL_SPL_N;
+    vhal_mb.spl[k].t_us = (uint32_t)__real_esp_timer_get_time();
+    vhal_mb.spl[k].hz = hz;
+    vhal_mb.spl[k].dev = (uint8_t)lst;
+    vhal_mb.spl[k].mode = (uint8_t)mode;
+    vhal_mb.spl[k].lsb = (uint8_t)(lsb ? 1 : 0);
+    vhal_mb.spl[k].bus = (uint8_t)bus;
+    vhal_mb.spl[k].len = (uint16_t)(n > 0xFFFFu ? 0xFFFFu : n);
+    vhal_mb.spl[k].nlog = (uint16_t)(n > 64 ? 64 : n);
+    for (i = 0; i < n; i++) {
+      uint8_t b = tx ? tx[i] : 0xFFu, r = 0xFFu;
+      if (sel[0]) vd_max7219_byte(&s_m72, b);          /* DOUT của MAX7219 không nối MISO */
+      if (sel[1]) r &= vd_mcp3008_byte(&s_m38, b, mv, VHAL_W_M38_VREF);
+      if (rx) rx[i] = r;
+      if (i < 64) { vhal_mb.spl[k].tx[i] = b; vhal_mb.spl[k].rx[i] = r; }
+    }
+    __sync_synchronize();
+    vhal_mb.spl_head = h + 1;
+  }
+  if (w) vhal_mb.spi_warn |= w;
+  portEXIT_CRITICAL_SAFE(&s_dev);
+}
+
+/* ---- Arduino esp32-hal-spi (core 3.x/4.x): spi_t* -> số bus + mode/thứ tự bit/tần số ---- */
+struct spi_struct_t;
+typedef struct spi_struct_t spi_t;
+typedef struct { spi_t *p; uint8_t bus, mode, msb; uint32_t div; } spi_ard_t;
+static spi_ard_t s_spa[4];
+uint32_t spiClockDivToFrequency(spi_t *spi, uint32_t clockDiv);
+
+static spi_ard_t *spa(spi_t *p)
+{
+  for (int i = 0; i < 4; i++) if (s_spa[i].p == p) return &s_spa[i];
+  return NULL;
+}
+
+static void spa_xfer(spi_t *p, const uint8_t *tx, uint8_t *rx, uint32_t n)
+{
+  spi_ard_t *s = spa(p);
+  if (!s) return;
+  spi_xfer(s->bus, tx, rx, n, s->mode & 3, !s->msb, spiClockDivToFrequency(p, s->div));
+}
+
+/* giá trị 16/32 bit: MSB first gửi byte cao trước (như spiTransferShortNL của core) */
+static uint32_t spa_word(spi_t *p, uint32_t v, int nb)
+{
+  spi_ard_t *s = spa(p);
+  uint8_t t[4], r[4] = { 0xFF, 0xFF, 0xFF, 0xFF };
+  uint32_t out = 0;
+  int i, msb = s ? s->msb : 1;
+  for (i = 0; i < nb; i++) t[i] = (uint8_t)(msb ? v >> (8 * (nb - 1 - i)) : v >> (8 * i));
+  spa_xfer(p, t, r, (uint32_t)nb);
+  for (i = 0; i < nb; i++) out |= (uint32_t)r[i] << (msb ? 8 * (nb - 1 - i) : 8 * i);
+  return out;
+}
+
+spi_t *__real_spiStartBus(uint8_t spi_num, uint32_t clockDiv, uint8_t dataMode, uint8_t bitOrder);
+spi_t *__wrap_spiStartBus(uint8_t spi_num, uint32_t clockDiv, uint8_t dataMode, uint8_t bitOrder)
+{
+  spi_t *p = __real_spiStartBus(spi_num, clockDiv, dataMode, bitOrder);
+  spi_ard_t *s;
+  if (!p) return p;
+  s = spa(p);
+  for (int i = 0; !s && i < 4; i++) if (!s_spa[i].p) s = &s_spa[i];
+  if (s) {
+    s->p = p;
+#if defined(CONFIG_IDF_TARGET_ESP32)
+    s->bus = spi_num;                       /* ESP32: FSPI 1, HSPI 2, VSPI 3 = số wiring */
+#else
+    s->bus = (uint8_t)(spi_num + 1);        /* S3/C3: FSPI 0 -> 1, HSPI 1 -> 2 */
+#endif
+    s->div = clockDiv;
+    s->mode = dataMode;
+    s->msb = bitOrder != 0;                 /* SPI_MSBFIRST = 1 */
+  }
+  return p;
+}
+void __wrap_spiTransaction(spi_t *p, uint32_t clockDiv, uint8_t dataMode, uint8_t bitOrder)
+{
+  spi_ard_t *s = spa(p);
+  if (s) { s->div = clockDiv; s->mode = dataMode; s->msb = bitOrder != 0; }
+}
+void __wrap_spiSimpleTransaction(spi_t *p) { (void)p; }
+void __wrap_spiEndTransaction(spi_t *p) { (void)p; }
+void __real_spiSetClockDiv(spi_t *p, uint32_t clockDiv);
+void __wrap_spiSetClockDiv(spi_t *p, uint32_t clockDiv)
+{
+  spi_ard_t *s = spa(p);
+  if (s) s->div = clockDiv;
+  __real_spiSetClockDiv(p, clockDiv);
+}
+void __real_spiSetDataMode(spi_t *p, uint8_t dataMode);
+void __wrap_spiSetDataMode(spi_t *p, uint8_t dataMode)
+{
+  spi_ard_t *s = spa(p);
+  if (s) s->mode = dataMode;
+  __real_spiSetDataMode(p, dataMode);
+}
+void __real_spiSetBitOrder(spi_t *p, uint8_t bitOrder);
+void __wrap_spiSetBitOrder(spi_t *p, uint8_t bitOrder)
+{
+  spi_ard_t *s = spa(p);
+  if (s) s->msb = bitOrder != 0;
+  __real_spiSetBitOrder(p, bitOrder);
+}
+bool __wrap_spiAttachSS(spi_t *p, uint8_t ss_num, int8_t ss)
+{
+  (void)p; (void)ss_num; (void)ss;
+  vhal_mb.spi_warn |= SPW_HWCS;             /* setHwCs: CS phần cứng chưa mô phỏng */
+  return true;
+}
+uint8_t __wrap_spiTransferByte(spi_t *p, uint8_t d) { return (uint8_t)spa_word(p, d, 1); }
+uint8_t __wrap_spiTransferByteNL(spi_t *p, uint8_t d) { return (uint8_t)spa_word(p, d, 1); }
+uint16_t __wrap_spiTransferWord(spi_t *p, uint16_t d) { return (uint16_t)spa_word(p, d, 2); }
+uint16_t __wrap_spiTransferShortNL(spi_t *p, uint16_t d) { return (uint16_t)spa_word(p, d, 2); }
+uint32_t __wrap_spiTransferLong(spi_t *p, uint32_t d) { return spa_word(p, d, 4); }
+uint32_t __wrap_spiTransferLongNL(spi_t *p, uint32_t d) { return spa_word(p, d, 4); }
+void __wrap_spiWriteByte(spi_t *p, uint8_t d) { (void)spa_word(p, d, 1); }
+void __wrap_spiWriteByteNL(spi_t *p, uint8_t d) { (void)spa_word(p, d, 1); }
+void __wrap_spiWriteWord(spi_t *p, uint16_t d) { (void)spa_word(p, d, 2); }
+void __wrap_spiWriteShortNL(spi_t *p, uint16_t d) { (void)spa_word(p, d, 2); }
+void __wrap_spiWriteLong(spi_t *p, uint32_t d) { (void)spa_word(p, d, 4); }
+void __wrap_spiWriteLongNL(spi_t *p, uint32_t d) { (void)spa_word(p, d, 4); }
+void __wrap_spiTransferBytes(spi_t *p, const uint8_t *in, uint8_t *out, uint32_t n) { spa_xfer(p, in, out, n); }
+void __wrap_spiTransferBytesNL(spi_t *p, const void *in, uint8_t *out, uint32_t n) { spa_xfer(p, in, out, n); }
+void __wrap_spiWriteNL(spi_t *p, const void *in, uint32_t n) { spa_xfer(p, in, NULL, n); }
+void __wrap_spiWritePixelsNL(spi_t *p, const void *in, uint32_t n) { spa_xfer(p, in, NULL, n); }
+void __wrap_spiWrite(spi_t *p, const uint32_t *in, uint8_t len) { spa_xfer(p, (const uint8_t *)in, NULL, 4u * len); }
+void __wrap_spiTransfer(spi_t *p, uint32_t *io, uint8_t len) { spa_xfer(p, (const uint8_t *)io, (uint8_t *)io, 4u * len); }
+static void spa_bits(spi_t *p, uint32_t d, uint32_t *out, uint8_t bits)
+{
+  uint32_t v = spa_word(p, d, bits > 24 ? 4 : bits > 16 ? 3 : bits > 8 ? 2 : 1);
+  if (out) *out = v;
+}
+void __wrap_spiTransferBits(spi_t *p, uint32_t d, uint32_t *out, uint8_t bits) { spa_bits(p, d, out, bits); }
+void __wrap_spiTransferBitsNL(spi_t *p, uint32_t d, uint32_t *out, uint8_t bits) { spa_bits(p, d, out, bits); }
+
+/* ---- IDF spi_master: thiết bị ảo trên host SPI2/SPI3, driver tự kéo spics_io_num như IDF thật ---- */
+struct spi_device_t {
+  int used, bus, cs, mode, hz;
+  uint32_t flags;
+  uint8_t cmd_bits, addr_bits, dummy_bits;
+  transaction_cb_t pre_cb, post_cb;
+  spi_transaction_t *q[8];
+  int qh, qt;
+};
+static struct spi_device_t s_spd[6];
+
+static int spi_host_bus(spi_host_device_t host)
+{
+#if defined(CONFIG_IDF_TARGET_ESP32)
+  return host == SPI2_HOST ? 2 : host == SPI3_HOST ? 3 : -1;    /* HSPI 2, VSPI 3 */
+#else
+  return host == SPI2_HOST ? 1 : (int)host == 2 ? 2 : -1;       /* FSPI 1, HSPI 2 */
+#endif
+}
+
+esp_err_t __wrap_spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *cfg, spi_dma_chan_t dma)
+{
+  (void)cfg; (void)dma;
+  return spi_host_bus(host) < 0 ? ESP_ERR_INVALID_ARG : ESP_OK;
+}
+esp_err_t __wrap_spi_bus_free(spi_host_device_t host) { (void)host; return ESP_OK; }
+esp_err_t __wrap_spi_bus_add_device(spi_host_device_t host, const spi_device_interface_config_t *c, spi_device_handle_t *out)
+{
+  int i;
+  if (!c || !out || spi_host_bus(host) < 0) return ESP_ERR_INVALID_ARG;
+  for (i = 0; i < 6 && s_spd[i].used; i++) {}
+  if (i == 6) return ESP_ERR_NOT_FOUND;
+  memset(&s_spd[i], 0, sizeof s_spd[i]);
+  s_spd[i].used = 1;
+  s_spd[i].bus = spi_host_bus(host);
+  s_spd[i].cs = c->spics_io_num;
+  s_spd[i].mode = c->mode;
+  s_spd[i].flags = c->flags;
+  {   /* tần số thật: 80 MHz / số chia nguyên, không vượt tần số yêu cầu */
+    int want = c->clock_speed_hz > 0 ? c->clock_speed_hz : 1000000, div = (80000000 + want - 1) / want;
+    s_spd[i].hz = 80000000 / (div < 1 ? 1 : div);
+  }
+  s_spd[i].cmd_bits = c->command_bits;
+  s_spd[i].addr_bits = c->address_bits;
+  s_spd[i].dummy_bits = c->dummy_bits;
+  s_spd[i].pre_cb = c->pre_cb;
+  s_spd[i].post_cb = c->post_cb;
+  if (c->spics_io_num >= 0) spi_cs_pin(c->spics_io_num, 1);     /* CS nghỉ ở mức cao */
+  *out = &s_spd[i];
+  return ESP_OK;
+}
+esp_err_t __wrap_spi_bus_remove_device(spi_device_handle_t h)
+{
+  if (h) h->used = 0;
+  return ESP_OK;
+}
+
+static void spd_bits(struct spi_device_t *d, uint64_t v, unsigned bits)
+{
+  uint8_t b[8];
+  unsigned n = bits / 8, i;
+  if (!bits) return;
+  for (i = 0; i < n && i < 8; i++) b[i] = (uint8_t)(v >> (8 * (n - 1 - i)));
+  spi_xfer(d->bus, b, NULL, n, d->mode, (d->flags & SPI_DEVICE_BIT_LSBFIRST) != 0, (uint32_t)d->hz);
+}
+
+static esp_err_t spd_run(spi_device_handle_t d, spi_transaction_t *t)
+{
+  unsigned cb, ab, db;
+  size_t nb, rb;
+  uint8_t txb[64], rxb[64];
+  const uint8_t *tx;
+  uint8_t *rx;
+  if (!d || !d->used || !t) return ESP_ERR_INVALID_ARG;
+  cb = d->cmd_bits; ab = d->addr_bits; db = d->dummy_bits;
+  if (t->flags & (SPI_TRANS_VARIABLE_CMD | SPI_TRANS_VARIABLE_ADDR | SPI_TRANS_VARIABLE_DUMMY)) {
+    spi_transaction_ext_t *e = (spi_transaction_ext_t *)t;
+    if (t->flags & SPI_TRANS_VARIABLE_CMD) cb = e->command_bits;
+    if (t->flags & SPI_TRANS_VARIABLE_ADDR) ab = e->address_bits;
+    if (t->flags & SPI_TRANS_VARIABLE_DUMMY) db = e->dummy_bits;
+  }
+  if (d->pre_cb) d->pre_cb(t);
+  if (d->cs >= 0) spi_cs_pin(d->cs, 0);
+  spd_bits(d, t->cmd, cb);
+  spd_bits(d, t->addr, ab);
+  if (db >= 8) { uint8_t z[8] = { 0 }; spi_xfer(d->bus, z, NULL, db / 8 > 8 ? 8 : db / 8, d->mode, 0, (uint32_t)d->hz); }
+  nb = (t->length + 7) / 8;
+  rb = ((t->rxlength ? t->rxlength : t->length) + 7) / 8;
+  if (nb < rb) nb = rb;
+  tx = (t->flags & SPI_TRANS_USE_TXDATA) ? t->tx_data : (const uint8_t *)t->tx_buffer;
+  rx = (t->flags & SPI_TRANS_USE_RXDATA) ? t->rx_data : (uint8_t *)t->rx_buffer;
+  if ((t->flags & SPI_TRANS_USE_TXDATA) && nb > 4) nb = 4;
+  if (nb <= sizeof txb) {
+    memset(txb, 0, sizeof txb);
+    if (tx) memcpy(txb, tx, t->length ? (t->length + 7) / 8 : 0);
+    spi_xfer(d->bus, txb, rxb, (uint32_t)nb, d->mode, (d->flags & SPI_DEVICE_BIT_LSBFIRST) != 0, (uint32_t)d->hz);
+    if (rx) memcpy(rx, rxb, rb > nb ? nb : rb);
+  } else {                                     /* khung lớn: gửi thẳng từ bộ đệm của firmware */
+    spi_xfer(d->bus, tx, rx, (uint32_t)nb, d->mode, (d->flags & SPI_DEVICE_BIT_LSBFIRST) != 0, (uint32_t)d->hz);
+  }
+  if (d->cs >= 0 && !(t->flags & SPI_TRANS_CS_KEEP_ACTIVE)) spi_cs_pin(d->cs, 1);
+  if (d->post_cb) d->post_cb(t);
+  return ESP_OK;
+}
+esp_err_t __wrap_spi_device_transmit(spi_device_handle_t h, spi_transaction_t *t) { return spd_run(h, t); }
+esp_err_t __wrap_spi_device_polling_transmit(spi_device_handle_t h, spi_transaction_t *t) { return spd_run(h, t); }
+esp_err_t __wrap_spi_device_polling_start(spi_device_handle_t h, spi_transaction_t *t, TickType_t w)
+{
+  (void)w;
+  return spd_run(h, t);
+}
+esp_err_t __wrap_spi_device_polling_end(spi_device_handle_t h, TickType_t w) { (void)h; (void)w; return ESP_OK; }
+esp_err_t __wrap_spi_device_queue_trans(spi_device_handle_t h, spi_transaction_t *t, TickType_t w)
+{
+  esp_err_t r;
+  (void)w;
+  if (!h || ((h->qh + 1) & 7) == h->qt) return ESP_ERR_TIMEOUT;
+  r = spd_run(h, t);
+  if (r == ESP_OK) { h->q[h->qh] = t; h->qh = (h->qh + 1) & 7; }
+  return r;
+}
+esp_err_t __wrap_spi_device_get_trans_result(spi_device_handle_t h, spi_transaction_t **t, TickType_t w)
+{
+  (void)w;
+  if (!h || h->qt == h->qh) return ESP_ERR_TIMEOUT;
+  if (t) *t = h->q[h->qt];
+  h->qt = (h->qt + 1) & 7;
+  return ESP_OK;
+}
+esp_err_t __wrap_spi_device_acquire_bus(spi_device_handle_t h, TickType_t w) { (void)h; (void)w; return ESP_OK; }
+void __wrap_spi_device_release_bus(spi_device_handle_t h) { (void)h; }
+esp_err_t __wrap_spi_device_get_actual_freq(spi_device_handle_t h, int *khz)
+{
+  if (!h || !khz) return ESP_ERR_INVALID_ARG;
+  *khz = h->hz / 1000;
+  return ESP_OK;
+}
+
 /* ---------------- GPIO ---------------- */
 esp_err_t __real_gpio_set_level(gpio_num_t gpio_num, uint32_t level);
 esp_err_t __wrap_gpio_set_level(gpio_num_t gpio_num, uint32_t level)
 {
   esp_err_t r = __real_gpio_set_level(gpio_num, level);
+  /* P4.0: CS của MAX7219 / MCP3008 -> mô hình SPI (đổi mức mỗi khung: không đẩy sự kiện GPIO) */
+  if (r == ESP_OK && spi_cs_pin((int)gpio_num, level ? 1 : 0)) return r;
   /* P3: dây 1-Wire / WS2812 đổi mức hàng nghìn lần mỗi giây: không đẩy sự kiện GPIO (không phải LED) */
   if (r == ESP_OK && (int)gpio_num != VHAL_W_OW && (int)gpio_num != VHAL_W_WS)
     push(VHAL_EV_GPIO, (uint32_t)gpio_num, level ? 1u : 0u);
