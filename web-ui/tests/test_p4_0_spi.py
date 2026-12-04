@@ -643,6 +643,47 @@ async def run_suite():
                 })()""")
                 assert i2c_st["hdrCols"] == 6 and i2c_st["devFilterHidden"], f"Non-SPI bus must restore 6 cols & hide #bus-filter-device: {i2c_st}"
 
+                # Pause Tab Bus with a pending scheduled render + incoming bus_log frames: rows stay strictly frozen
+                await p.js("""window.__vhalStudio.dispatchWsMessage({
+                    type: 'bus_log',
+                    bus: 'i2c-1',
+                    items: [{ t: 55, from: 'main', to: 'n2', addr: 66, hex: 'ac', ack: true }],
+                    dropped: 0
+                })""")
+                await p.click_sel("#btn-bus-pause")
+                cnt_paused = await p.js("document.querySelectorAll('#bus-log-list .bus-log-row').length")
+                assert await p.js("window.__vhalBus.isPaused()") is True, "Tab Bus must enter paused state"
+                await p.js("""window.__vhalStudio.dispatchWsMessage({
+                    type: 'bus_log',
+                    bus: 'i2c-1',
+                    items: [
+                        { t: 60, from: 'main', to: 'n2', addr: 66, hex: 'ad', ack: true },
+                        { t: 65, from: 'main', to: 'n2', addr: 66, hex: 'ae', ack: true },
+                        { t: 70, from: 'main', to: 'n2', addr: 66, hex: 'af', ack: true }
+                    ],
+                    dropped: 0
+                })""")
+                await asyncio.sleep(0.25)
+                cnt_later = await p.js("document.querySelectorAll('#bus-log-list .bus-log-row').length")
+                assert cnt_later == cnt_paused, f"Tab Bus re-rendered while paused: {cnt_paused} -> {cnt_later}"
+                # User filter edit while paused only filters frozen snapshot (never pulls in newly arrived items)
+                await p.js("""(() => {
+                    const inp = document.getElementById('bus-filter-addr');
+                    inp.value = '0x42';
+                    inp.dispatchEvent(new Event('input', { bubbles: true }));
+                    inp.value = '';
+                    inp.dispatchEvent(new Event('input', { bubbles: true }));
+                })()""")
+                await asyncio.sleep(0.1)
+                cnt_after_filter = await p.js("document.querySelectorAll('#bus-log-list .bus-log-row').length")
+                assert cnt_after_filter == cnt_paused, f"Filter edit while paused leaked new rows: {cnt_paused} -> {cnt_after_filter}"
+                # Resume -> catches up to all 5 buffered i2c-1 items
+                await p.click_sel("#btn-bus-pause")
+                await asyncio.sleep(0.15)
+                assert await p.js("window.__vhalBus.isPaused()") is False, "Tab Bus must resume"
+                cnt_resumed = await p.js("document.querySelectorAll('#bus-log-list .bus-log-row').length")
+                assert cnt_resumed == 5, f"Tab Bus resume expected 5 rows, got {cnt_resumed}"
+
                 record("P4-4: Tab Bus 7-column SPI mode, (không CS), … (N B), dropped badge & #bus-filter-device", True)
             except Exception as exc:
                 record("P4-4: Tab Bus 7-column SPI mode, (không CS), … (N B), dropped badge & #bus-filter-device", False, f"{exc} | {await fail_diag(p)}")
@@ -728,6 +769,7 @@ async def run_suite():
                     await p.js("window.__vhalStudio.dispatchWsMessage({ type: 'input_state', mcp3008: { ch1: 0 } })")
                 await asyncio.sleep(0.12)
                 p.clear_ws_sent()
+                t_hold = time.monotonic()
 
                 for step_idx in range(60):
                     await p.press_key("ArrowRight", code="ArrowRight", key_code=39)
@@ -747,6 +789,7 @@ async def run_suite():
                         }})()""")
                     await asyncio.sleep(0.033)
 
+                hold_ms = (time.monotonic() - t_hold) * 1000.0
                 t_js = time.monotonic()
                 await p.js("1")
                 js_lag = time.monotonic() - t_js
@@ -766,7 +809,8 @@ async def run_suite():
                 ch1_msgs = [(ts, d) for ts, d in p.ws_sent if d.get("type") == "mcp3008" and "ch1" in d]
                 assert len(ch1_msgs) >= 1, f"No mcp3008 WS messages sent during ArrowRight hold: {p.ws_sent[-8:]}"
                 assert ch1_msgs[-1][1]["ch1"] == 600, f"Final mcp3008 WS message must be ch1=600, got: {ch1_msgs[-1]}"
-                assert len(ch1_msgs) <= 30, f"ArrowRight hold sent too many unthrottled WS msgs ({len(ch1_msgs)})"
+                # Trần theo thời gian giữ phím thật (mỗi lần bấm là một lượt CDP, vòng lặp dài hơn 60 × 33 ms)
+                assert len(ch1_msgs) <= hold_ms / 100.0 + 3, f"ArrowRight hold sent too many unthrottled WS msgs ({len(ch1_msgs)} in {hold_ms:.0f} ms)"
                 if len(ch1_msgs) >= 2:
                     gaps = [ch1_msgs[k][0] - ch1_msgs[k - 1][0] for k in range(1, len(ch1_msgs))]
                     assert all(g >= 70.0 for g in gaps), f"ArrowRight hold exceeded 1/100ms throttle: gaps={[round(g, 1) for g in gaps]}"

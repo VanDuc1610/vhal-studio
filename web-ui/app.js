@@ -1772,8 +1772,10 @@ int main(void)
     const MAX_BUS_ITEMS = 2000;
     const MAX_BUS_RENDER_ROWS = 250;
     const busLogsByBus = new Map(); // busId -> { items: Array<object>, serverDropped: number, localDropped: number, nodeIds: Set<string> }
+    const busLastRenderedByBus = new Map(); // busId -> { items: Array<object>, serverDropped: number, localDropped: number }
     let selectedBusId = "";
     let busPaused = false;
+    let busPausedSnapshot = null;
     let busFilterNode = "__all__";
     let busFilterDevice = "__all__";
     let busFilterAddr = "";
@@ -2096,6 +2098,27 @@ int main(void)
       }
     }
 
+    function captureBusPausedSnapshot() {
+      const snap = new Map();
+      for (const [bid, rec] of busLogsByBus.entries()) {
+        const last = busLastRenderedByBus.get(bid);
+        if (last) {
+          snap.set(bid, {
+            items: last.items.slice(),
+            serverDropped: last.serverDropped,
+            localDropped: last.localDropped,
+          });
+        } else {
+          snap.set(bid, {
+            items: rec.items.slice(),
+            serverDropped: rec.serverDropped,
+            localDropped: rec.localDropped,
+          });
+        }
+      }
+      busPausedSnapshot = snap;
+    }
+
     function cancelScheduledBusLogRender() {
       if (busRenderTimerId !== null) {
         clearTimeout(busRenderTimerId);
@@ -2126,9 +2149,10 @@ int main(void)
       const elapsed = now - busRenderLastMs;
       const runRaf = () => {
         busRenderTimerId = null;
+        if (busPaused || !busRenderDirty) return;
         busRenderRafId = requestAnimationFrame(() => {
           busRenderRafId = null;
-          if (!busRenderDirty) return;
+          if (busPaused || !busRenderDirty) return;
           busRenderDirty = false;
           renderBusLog();
         });
@@ -2142,15 +2166,32 @@ int main(void)
 
     function renderBusLog({ force = false } = {}) {
       if (!busLogList) return;
+      if (busPaused && !force) {
+        return;
+      }
       if (force) cancelScheduledBusLogRender();
       busRenderLastMs = performance.now();
       busRenderDirty = false;
       const isSpi = isSpiBusId(selectedBusId);
       updateBusHeaderMode(isSpi);
       if (busFilterDeviceSelect) busFilterDeviceSelect.hidden = !isSpi;
-      const rec = selectedBusId ? busLogsByBus.get(selectedBusId) : null;
+      const rec =
+        busPaused && busPausedSnapshot
+          ? selectedBusId
+            ? busPausedSnapshot.get(selectedBusId) || null
+            : null
+          : selectedBusId
+          ? busLogsByBus.get(selectedBusId)
+          : null;
       const allItems = rec ? rec.items : [];
       const totalDropped = rec ? rec.serverDropped + rec.localDropped : 0;
+      if (!busPaused && selectedBusId && rec) {
+        busLastRenderedByBus.set(selectedBusId, {
+          items: allItems.slice(),
+          serverDropped: rec.serverDropped,
+          localDropped: rec.localDropped,
+        });
+      }
 
       if (busDroppedBadge) {
         if (totalDropped > 0) {
@@ -2160,10 +2201,6 @@ int main(void)
           busDroppedBadge.hidden = true;
           busDroppedBadge.textContent = "Bỏ qua: 0";
         }
-      }
-
-      if (busPaused && !force) {
-        return;
       }
 
       const filtered = allItems.filter((it) => matchesBusFilters(it, isSpi));
@@ -2366,6 +2403,7 @@ int main(void)
         workbench2d?.flashEspnowPacket?.(latest);
       }
       if (!selectedBusId) selectedBusId = busId;
+      if (busPaused) return;
       syncBusControlsOptions();
       if (busId === selectedBusId) {
         scheduleBusLogRender();
@@ -2382,6 +2420,10 @@ int main(void)
         rec.localDropped = 0;
         rec.nodeIds?.clear();
       }
+      if (busPausedSnapshot) {
+        busPausedSnapshot.set(key, { items: [], serverDropped: 0, localDropped: 0 });
+      }
+      busLastRenderedByBus.delete(key);
       cancelScheduledBusLogRender();
       renderBusLog({ force: true });
     }
@@ -2389,8 +2431,10 @@ int main(void)
     function resetBusLogs() {
       cancelScheduledBusLogRender();
       busLogsByBus.clear();
+      busLastRenderedByBus.clear();
       selectedBusId = "";
       busPaused = false;
+      busPausedSnapshot = null;
       busFilterNode = "__all__";
       busFilterDevice = "__all__";
       busFilterAddr = "";
@@ -2451,7 +2495,14 @@ int main(void)
         btnBusPause.setAttribute("aria-pressed", String(busPaused));
         btnBusPause.classList.toggle("is-paused", busPaused);
         btnBusPause.textContent = busPaused ? "▶ Tiếp tục" : "⏸ Tạm dừng";
-        if (!busPaused) renderBusLog({ force: true });
+        if (busPaused) {
+          cancelScheduledBusLogRender();
+          captureBusPausedSnapshot();
+        } else {
+          busPausedSnapshot = null;
+          syncBusControlsOptions();
+          renderBusLog({ force: true });
+        }
       });
     }
     if (btnBusClear) {

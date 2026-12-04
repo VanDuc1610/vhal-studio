@@ -103,3 +103,52 @@
 ### Điểm lệch / lỗi ở phần agent khác
 - Không có điểm lệch so với brief hay hợp đồng `PROJECT_SPEC.md` §42.
 - Không phát hiện lỗi mới ở phần runtime/bridge.
+
+
+---
+
+## Vòng R2
+
+- **Đối chiếu:** `coordination/P4_0_FAILS_GEMINI_R2.md`
+  1. **Lỗi 1 — `P4-7` (`web-ui/tests/test_p4_0_spi.py`):** CH1 dừng ở `560` thay vì `600` sau 60× `ArrowRight` xen kẽ `input_state` cũ.
+  2. **Lỗi 2 — `G3-2` (`web-ui/tests/test_g3_bus.py`):** Tab Bus Pause flaky (`1/2` lần fail: `paused=154/163, afterClear=9`).
+
+### Nguyên nhân gốc đã xác định
+1. **Lỗi 1 (`P4-7`, CH1 dừng ở `560` thay vì `600`):**
+   - Khi nhấn 60× `ArrowRight` cách nhau 33 ms, tại mỗi bước thứ 4 (`step_idx % 4 == 0`, ~132 ms ≥ ngưỡng 100 ms), `_flushMcp3008Send()` gửi ngay giá trị hiện tại `V` (`hasUnsent` về `false`), `keyup` xóa `_mcp3008KeyNavCh = null`, và bridge thật lập tức echo `input_state` với `ch1: V` (~1–2 ms sau).
+   - Ở `setMcp3008Input`, nhánh `if (ackAlive && clamped === ack.val)` đã mở khóa `_mcp3008PendingAck[ch]` và `_mcp3008ActiveDragCh` **mà không kiểm tra thao tác phím có thực sự kết thúc chưa**. Chỉ vài ms sau, gói `input_state` cũ lùi `40 mV` (`V - 40`, ở bước cuối `600 -> 560`) đi qua toàn bộ điều kiện bảo vệ và kéo lùi thanh trượt.
+   - Ngoài ra, `_flushMcp3008Send()` trước đây còn xóa sớm `_mcp3008PendingAck[ch]` khi `!changed`, có nguy cơ làm mất cờ chờ echo trước khi bridge phản hồi.
+2. **Lỗi 2 (`G3-2`, Tab Bus Pause flaky):**
+   - Nút `#btn-bus-pause` khi chuyển sang trạng thái Pause chưa hủy timer/rAF dựng bảng đã xếp lịch sẵn (`cancelScheduledBusLogRender()`), và callback trong `scheduleBusLogRender()` (`runRaf` / `requestAnimationFrame`) chưa kiểm tra lại `if (busPaused) return;`, nên một lượt vẽ đã lên lịch *trước* khi bấm Pause vẫn chạy *sau* khi Pause và thêm dòng mới vào DOM.
+   - `renderBusLog()` cập nhật `busRenderLastMs`/`busRenderDirty`/header/`#bus-dropped-badge` trước khi kiểm tra `if (busPaused && !force) return;`.
+   - `ingestBusLog()` vẫn gọi `syncBusControlsOptions()` khi đang Pause, và bất kỳ thao tác bộ lọc/chọn bus nào khi Pause lại gọi `renderBusLog({ force: true })` đọc trực tiếp từ `busLogsByBus` đang tăng dần thay vì ảnh chụp tại thời điểm bấm Pause.
+   - `.bus-toolbar` thiếu `flex-shrink: 0` và `.bus-toolbar-right` còn cho phép xuống dòng (`flex-wrap`), dễ gây xô lệch vị trí nút `#btn-bus-pause` khi badge số mục đổi độ rộng trong lúc `bus_log` đổ về dày.
+
+### Tệp đã sửa
+1. **`web-ui/board.js`**
+   - Chuyển `_mcp3008LastKeyAt` thành mảng theo từng kênh (`new Array(8).fill(0)`).
+   - Bổ sung `_isMcp3008ChannelInteracting(ch, now)` (kiểm tra kéo chuột, phím điều hướng đang giữ `_mcp3008KeyNavCh === ch`, hoặc thanh trượt đang focus trong cửa sổ 220 ms sau phím điều hướng gần nhất) và `_hasMcp3008PendingSend(ch)` (kiểm tra lệch `mcp3008State`/`mcp3008SendState`, `tr.timerId !== null`, hoặc lệch giá trị DOM thanh trượt).
+   - Sửa `_flushMcp3008Send()`: khi `!changed` chỉ `return;`, không xóa sớm `_mcp3008PendingAck[ch]`.
+   - Sửa `_initMcp3008()`: cập nhật `_mcp3008LastKeyAt[ch]` trên `keydown`/`keyup` phím điều hướng, xóa khi bấm nút nhanh / `pointerdown` / `blur`, chỉ đặt `_mcp3008PendingAck[ch]` ở nút nhanh khi giá trị thực sự đổi, và giữ khóa kênh qua `blur`/`change` khi còn tin chưa gửi hoặc chưa được echo.
+   - Sửa `setMcp3008Input(rec, { force, sparse })`: khi `force: true` hủy `tr.timerId` và xóa sạch toàn bộ khóa/`_mcp3008LastKeyAt`; khi `interacting || hasPendingSend` bỏ qua hoàn toàn mọi `input_state` của kênh đó (`continue;`, không xóa khóa); khi có `ackAlive` chỉ mở khóa khi đã dừng thao tác, không còn tin chờ gửi, **và** giá trị echo khớp đồng thời giá trị thanh trượt hiện tại, `mcp3008State` và `ack.val`.
+   - Đồng bộ `_isMcp3008ChannelControlActive(ch)` và `isSliderDragging()` theo các điều kiện trên.
+2. **`web-ui/app.js`**
+   - Thêm `busLastRenderedByBus`, `busPausedSnapshot`, và `captureBusPausedSnapshot()`.
+   - Khóa `if (busPaused) return;` ở đầu `scheduleBusLogRender()`, trong `runRaf`, và trong callback `requestAnimationFrame`.
+   - Đưa `if (busPaused && !force) return;` lên ngay đầu `renderBusLog()`; khi đang Pause và có `busPausedSnapshot`, mọi lượt vẽ cưỡng bức do người dùng đổi bộ lọc/bus chỉ đọc từ `busPausedSnapshot` (được chụp đúng từ dữ liệu lần vẽ cuối `busLastRenderedByBus`, không kéo thêm mục mới đến sau khi Pause).
+   - Trong `ingestBusLog()`: vẫn lưu đệm vào `busLogsByBus`, nhưng `return` ngay khi `busPaused` (không gọi `syncBusControlsOptions()` hay `scheduleBusLogRender()`).
+   - Trong handler `#btn-bus-pause`: khi bật Pause gọi `cancelScheduledBusLogRender()` và `captureBusPausedSnapshot()`; khi Resume xóa `busPausedSnapshot = null`, gọi `syncBusControlsOptions()` và `renderBusLog({ force: true })`.
+   - Dọn `busPausedSnapshot` và `busLastRenderedByBus` trong `clearBusLog()` và `resetBusLogs()`.
+3. **`web-ui/styles.css`**
+   - Thêm `flex-shrink: 0` cho `.bus-toolbar`, `flex-wrap: nowrap; flex-shrink: 0` cho `.bus-toolbar-right`, `font-variant-numeric: tabular-nums; white-space: nowrap` cho `#bus-stats-badge`, và `flex-shrink: 0; white-space: nowrap` cho `#btn-bus-pause, #btn-bus-clear`.
+4. **`web-ui/tests/test_p4_0_spi.py`**
+   - Giữ nguyên hoàn toàn ca `P4-7` (không nới tiêu chí).
+   - Bổ sung kiểm tra đóng băng Tab Bus khi Pause trong `P4-4`: gửi `bus_log` ngay trước khi bấm `#btn-bus-pause` (tạo rAF/timer đang chờ), gửi thêm 3 gói `bus_log` khi đang Pause, đợi 0,25 s kiểm tra số dòng DOM giữ nguyên tuyệt đối, sửa `#bus-filter-addr` khi đang Pause chỉ lọc trên ảnh chụp đã đóng băng (không lộ dòng mới), và bấm Resume kiểm tra hiển thị đủ cả 5 dòng.
+
+### Kiểm tra đã chạy và kết quả
+- **`node --check`:** `web-ui/board.js`, `web-ui/app.js` → **ĐẠT** (`NODE_CHECK_OK`, 0 lỗi cú pháp).
+- **Test UI / CDP (`web-ui/tests/test_p4_0_spi.py`, `web-ui/tests/test_g3_bus.py`, `coordination/p4_0_accept_final.py`):** **Chưa chạy — cần Claude chạy** (theo đúng chỉ dẫn vòng R2 và `AGENTS.md` mục 5).
+
+### Điểm lệch / lỗi ở phần agent khác
+- Không có điểm lệch so với brief hay hợp đồng `PROJECT_SPEC.md` §42.
+- Không phát hiện lỗi ở phần runtime/bridge.

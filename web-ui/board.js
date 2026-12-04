@@ -459,7 +459,7 @@
       this._mcp3008ActiveDragCh = null;
       this._mcp3008PointerDragCh = null;
       this._mcp3008KeyNavCh = null;
-      this._mcp3008LastKeyAt = 0;
+      this._mcp3008LastKeyAt = new Array(8).fill(0);
       this._mcp3008PendingAck = new Array(8).fill(null);
       this._mcp3008VisualRafId = null;
       this._mcp3008VisualDirty = false;
@@ -3891,12 +3891,37 @@
       this._scheduleMax7219Render({ immediate: true });
     }
 
-    _isMcp3008ChannelControlActive(ch) {
-      if (this._mcp3008PointerDragCh === ch || this._mcp3008ActiveDragCh === ch) return true;
+    _isMcp3008ChannelInteracting(ch, now = performance.now()) {
+      if (this._mcp3008PointerDragCh === ch || this._mcp3008KeyNavCh === ch) return true;
       const key = `ch${ch}`;
-      if (this.mcp3008State[key] !== this.mcp3008SendState[key]) return true;
+      const sl = this.mcp3008Sliders[key];
+      const lastKeyAt = this._mcp3008LastKeyAt[ch] || 0;
+      if (sl && document.activeElement === sl && lastKeyAt > 0 && now - lastKeyAt < 220) {
+        return true;
+      }
+      return false;
+    }
+
+    _hasMcp3008PendingSend(ch) {
+      const key = `ch${ch}`;
+      const tr = this.mcp3008SendState;
+      if (this.mcp3008State[key] !== tr[key]) return true;
+      if (tr.timerId !== null) return true;
+      const sl = this.mcp3008Sliders[key];
+      if (sl) {
+        const sliderVal = Math.max(0, Math.min(this.mcp3008VrefMv, Math.round(Number(sl.value) || 0)));
+        if (sliderVal !== this.mcp3008State[key]) return true;
+      }
+      return false;
+    }
+
+    _isMcp3008ChannelControlActive(ch) {
+      const now = performance.now();
+      if (this._isMcp3008ChannelInteracting(ch, now)) return true;
+      if (this._mcp3008ActiveDragCh === ch) return true;
+      if (this._hasMcp3008PendingSend(ch)) return true;
       const ack = this._mcp3008PendingAck[ch];
-      return Boolean(ack && performance.now() - ack.ts < 2500);
+      return Boolean(ack && now - ack.ts < 2500);
     }
 
     _scheduleMcp3008Visual({ immediate = false } = {}) {
@@ -3967,16 +3992,6 @@
         }
       }
       if (!changed) {
-        for (let ch = 0; ch < 8; ch++) {
-          const key = `ch${ch}`;
-          const ack = this._mcp3008PendingAck[ch];
-          if (ack && ack.val === tr[key]) {
-            this._mcp3008PendingAck[ch] = null;
-            if (this._mcp3008ActiveDragCh === ch && this._mcp3008PointerDragCh !== ch) {
-              this._mcp3008ActiveDragCh = null;
-            }
-          }
-        }
         return;
       }
       const now = performance.now();
@@ -4039,8 +4054,7 @@
         const prev = this._mcp3008PointerDragCh;
         this._mcp3008PointerDragCh = null;
         if (prev !== null && this._mcp3008ActiveDragCh === prev) {
-          const key = `ch${prev}`;
-          if (this.mcp3008State[key] === this.mcp3008SendState[key] && !this._mcp3008PendingAck[prev]) {
+          if (!this._hasMcp3008PendingSend(prev) && !this._mcp3008PendingAck[prev]) {
             this._mcp3008ActiveDragCh = null;
           }
         }
@@ -4048,10 +4062,10 @@
       const clearWindowBlur = () => {
         this._mcp3008PointerDragCh = null;
         this._mcp3008KeyNavCh = null;
+        this._mcp3008LastKeyAt.fill(0);
         const ch = this._mcp3008ActiveDragCh;
         if (ch !== null) {
-          const key = `ch${ch}`;
-          if (this.mcp3008State[key] === this.mcp3008SendState[key]) {
+          if (!this._hasMcp3008PendingSend(ch) && !this._mcp3008PendingAck[ch]) {
             this._mcp3008ActiveDragCh = null;
           }
         }
@@ -4096,8 +4110,11 @@
             if (this._mcp3008PointerDragCh === ch) this._mcp3008PointerDragCh = null;
             if (this._mcp3008KeyNavCh === ch) this._mcp3008KeyNavCh = null;
             if (this._mcp3008ActiveDragCh === ch) this._mcp3008ActiveDragCh = null;
+            this._mcp3008LastKeyAt[ch] = 0;
             this.mcp3008State[key] = nextVal;
-            this._mcp3008PendingAck[ch] = { val: nextVal, ts: performance.now() };
+            if (nextVal !== this.mcp3008SendState[key]) {
+              this._mcp3008PendingAck[ch] = { val: nextVal, ts: performance.now() };
+            }
             this._renderMcp3008Channel(ch, { updateSlider: true, forceSlider: true });
             this._scheduleMcp3008Visual({ immediate: true });
             this._scheduleMcp3008Send({ immediate: true });
@@ -4129,7 +4146,7 @@
           if (
             this._mcp3008ActiveDragCh === ch &&
             this._mcp3008KeyNavCh !== ch &&
-            this.mcp3008State[key] === this.mcp3008SendState[key] &&
+            !this._hasMcp3008PendingSend(ch) &&
             !this._mcp3008PendingAck[ch]
           ) {
             this._mcp3008ActiveDragCh = null;
@@ -4139,6 +4156,7 @@
           this._mcp3008PointerDragCh = ch;
           this._mcp3008ActiveDragCh = ch;
           this._mcp3008KeyNavCh = null;
+          this._mcp3008LastKeyAt[ch] = 0;
         });
         sl.addEventListener("pointerup", endPointer);
         sl.addEventListener("pointercancel", endPointer);
@@ -4146,15 +4164,16 @@
           if (!navKeys.has(e.key)) return;
           this._mcp3008KeyNavCh = ch;
           this._mcp3008ActiveDragCh = ch;
-          this._mcp3008LastKeyAt = performance.now();
+          this._mcp3008LastKeyAt[ch] = performance.now();
         });
         sl.addEventListener("keyup", (e) => {
           if (!navKeys.has(e.key)) return;
           if (this._mcp3008KeyNavCh === ch) this._mcp3008KeyNavCh = null;
+          this._mcp3008LastKeyAt[ch] = performance.now();
           if (
             this._mcp3008ActiveDragCh === ch &&
             this._mcp3008PointerDragCh !== ch &&
-            this.mcp3008State[key] === this.mcp3008SendState[key] &&
+            !this._hasMcp3008PendingSend(ch) &&
             !this._mcp3008PendingAck[ch]
           ) {
             this._mcp3008ActiveDragCh = null;
@@ -4162,10 +4181,12 @@
         });
         sl.addEventListener("blur", () => {
           if (this._mcp3008KeyNavCh === ch) this._mcp3008KeyNavCh = null;
+          this._mcp3008LastKeyAt[ch] = 0;
           if (
             this._mcp3008ActiveDragCh === ch &&
             this._mcp3008PointerDragCh !== ch &&
-            this.mcp3008State[key] === this.mcp3008SendState[key]
+            !this._hasMcp3008PendingSend(ch) &&
+            !this._mcp3008PendingAck[ch]
           ) {
             this._mcp3008ActiveDragCh = null;
           }
@@ -4181,12 +4202,16 @@
           this._scheduleMcp3008Send({ immediate: false });
         });
         sl.addEventListener("change", () => {
-          const isKeyNav = this._mcp3008KeyNavCh === ch && document.activeElement === sl;
+          const now = performance.now();
+          const isKeyNav =
+            document.activeElement === sl &&
+            (this._mcp3008KeyNavCh === ch ||
+              (this._mcp3008LastKeyAt[ch] > 0 && now - this._mcp3008LastKeyAt[ch] < 220));
           const val = Math.max(0, Math.min(this.mcp3008VrefMv, Math.round(Number(sl.value) || 0)));
           const changed = this.mcp3008State[key] !== val;
           if (changed) {
             this.mcp3008State[key] = val;
-            this._mcp3008PendingAck[ch] = { val, ts: performance.now() };
+            this._mcp3008PendingAck[ch] = { val, ts: now };
             this._renderMcp3008Channel(ch, { updateSlider: false });
           }
           if (isKeyNav) {
@@ -4203,7 +4228,7 @@
           if (
             this._mcp3008ActiveDragCh === ch &&
             !this._mcp3008PendingAck[ch] &&
-            this.mcp3008State[key] === this.mcp3008SendState[key]
+            !this._hasMcp3008PendingSend(ch)
           ) {
             this._mcp3008ActiveDragCh = null;
           }
@@ -4245,39 +4270,49 @@
       const now = performance.now();
       const isEmptyReset = sparse && Object.keys(rec).length === 0;
       if (force) {
+        if (tr.timerId !== null) {
+          clearTimeout(tr.timerId);
+          tr.timerId = null;
+        }
         this._mcp3008ActiveDragCh = null;
         this._mcp3008PointerDragCh = null;
         this._mcp3008KeyNavCh = null;
+        this._mcp3008LastKeyAt.fill(0);
         this._mcp3008PendingAck.fill(null);
       }
       let updated = false;
       const changedChs = [];
       for (let ch = 0; ch < 8; ch++) {
         const key = `ch${ch}`;
+        const sl = this.mcp3008Sliders[key];
+        const currentSliderVal = sl
+          ? Math.max(0, Math.min(this.mcp3008VrefMv, Math.round(Number(sl.value) || 0)))
+          : this.mcp3008State[key];
         const hasVal = rec[key] !== undefined && rec[key] !== null && Number.isFinite(Number(rec[key]));
-        const hasUnsent = this.mcp3008State[key] !== tr[key];
-        const pointerActive = this._mcp3008PointerDragCh === ch;
-        const keyHoldActive =
-          (this._mcp3008KeyNavCh === ch || now - this._mcp3008LastKeyAt < 180) &&
-          document.activeElement === this.mcp3008Sliders[key];
+        const interacting = this._isMcp3008ChannelInteracting(ch, now);
+        const hasPendingSend = this._hasMcp3008PendingSend(ch);
         const ack = this._mcp3008PendingAck[ch];
         const ackAlive = Boolean(ack && now - ack.ts < 2500);
 
         if (hasVal) {
           const clamped = Math.max(0, Math.min(this.mcp3008VrefMv, Math.round(Number(rec[key]))));
           if (!force) {
-            if (pointerActive || hasUnsent) {
+            // While user is still operating this channel or a throttled send is pending,
+            // ignore every input_state for this channel and keep its lock intact.
+            if (interacting || hasPendingSend) {
               continue;
             }
             if (ackAlive) {
-              if (clamped === ack.val) {
+              // Unlock ONLY after interaction & pending sends finish AND echo matches current slider value.
+              if (clamped === currentSliderVal && clamped === this.mcp3008State[key] && clamped === ack.val) {
                 this._mcp3008PendingAck[ch] = null;
                 if (this._mcp3008ActiveDragCh === ch) this._mcp3008ActiveDragCh = null;
               } else {
                 continue;
               }
-            } else if (this._mcp3008ActiveDragCh === ch && keyHoldActive) {
-              continue;
+            } else {
+              this._mcp3008PendingAck[ch] = null;
+              if (this._mcp3008ActiveDragCh === ch) this._mcp3008ActiveDragCh = null;
             }
           }
           if (this.mcp3008State[key] !== clamped) {
@@ -4286,15 +4321,18 @@
           }
           this.mcp3008State[key] = clamped;
           tr[key] = clamped;
-          if (!ackAlive) this._mcp3008PendingAck[ch] = null;
         } else if (sparse) {
           if (!force) {
-            if (pointerActive || hasUnsent || keyHoldActive) continue;
+            if (interacting || hasPendingSend) continue;
             if (ackAlive && !isEmptyReset) continue;
             if (isEmptyReset) {
               this._mcp3008PendingAck[ch] = null;
               if (this._mcp3008ActiveDragCh === ch) this._mcp3008ActiveDragCh = null;
               if (this._mcp3008KeyNavCh === ch) this._mcp3008KeyNavCh = null;
+              this._mcp3008LastKeyAt[ch] = 0;
+            } else if (!ackAlive) {
+              this._mcp3008PendingAck[ch] = null;
+              if (this._mcp3008ActiveDragCh === ch) this._mcp3008ActiveDragCh = null;
             }
           }
           if (this.mcp3008State[key] !== 0) {
@@ -4321,13 +4359,19 @@
      * the instance is in draft state (before pin is wired), so Inspector changes take effect immediately.
      */
     isSliderDragging() {
+      const now = performance.now();
+      const mcpBusy =
+        this._mcp3008ActiveDragCh !== null ||
+        this._mcp3008PointerDragCh !== null ||
+        this._mcp3008KeyNavCh !== null ||
+        this._mcp3008LastKeyAt.some((ts) => ts > 0 && now - ts < 220);
       return Boolean(
         this._ds18b20ActiveDragId !== null ||
           this._bme280ActiveDragField !== null ||
           this._bh1750Dragging ||
           this._ads1115ActiveDragField !== null ||
           this._ina219ActiveDragField !== null ||
-          this._mcp3008ActiveDragCh !== null
+          mcpBusy
       );
     }
 

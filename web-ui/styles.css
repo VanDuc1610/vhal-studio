@@ -5593,13 +5593,29 @@ body.studio-mode .studio-board-pill {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
 }
-.bus-toolbar-left,
-.bus-toolbar-right {
+.bus-toolbar-left {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.bus-toolbar-right {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+#bus-stats-badge {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#btn-bus-pause,
+#btn-bus-clear {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .bus-filter-input {
   width: 170px;
