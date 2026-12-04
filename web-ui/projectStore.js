@@ -105,14 +105,16 @@
     pca9685: "module",
     ds18b20: "sensor",
     ws2812: "display",
+    max7219: "display",
+    mcp3008: "sensor",
   };
 
   /**
-   * Fallback catalog matching PROJECT_SPEC §16.2, §20.2, §21.2, §22.2, §31.2, §32.2, §33.2, §34.3 & §35.6 ONLY when GET /api/parts is 404 (old bridge).
+   * Fallback catalog matching PROJECT_SPEC §16.2, §20.2, §21.2, §22.2, §31.2, §32.2, §33.2, §34.3, §35.6 & §42.3 ONLY when GET /api/parts is 404 (old bridge).
    * Once GET /api/parts succeeds, the store uses the server catalog exclusively.
    */
   const FALLBACK_PARTS_CATALOG = {
-    version: 8,
+    version: 9,
     categories: { ...FALLBACK_CATEGORIES },
     parts: [
       {
@@ -1030,6 +1032,88 @@
           note: "WS2812B: tới 60 mA/LED khi trắng sáng tối đa; DIN cần mức cao ≥ 0,7 × VDD",
         },
       },
+      // ---- Phase P4.0 (§42.3): Nền SPI — MAX7219 (ma trận LED) & MCP3008 (ADC 10 bit) ----
+      {
+        type: "max7219",
+        title: "Ma trận LED 8×8 — MAX7219 (FC-16, nối chuỗi 1–4 module)",
+        name: "Ma trận LED 8×8 — MAX7219",
+        category: "display",
+        group: "display",
+        popular: false,
+        key: "spi",
+        shape: "spi",
+        max: 1,
+        feature: "max7219",
+        tags: [
+          "ma tran led", "ma trận led", "led matrix", "8x8", "max7219",
+          "fc-16", "spi", "hien thi", "hiển thị", "display",
+        ],
+        pins: [
+          { role: "vcc", label: "VCC (5V)", power: true },
+          { role: "gnd", label: "GND", power: true },
+          { role: "din", label: "DIN", field: "mosi", need: "out", bus: true },
+          { role: "cs", label: "CS", field: "cs", need: "out" },
+          { role: "clk", label: "CLK", field: "sck", need: "out", bus: true },
+          { role: "dout", label: "DOUT", visual_only: true },
+        ],
+        props: [
+          { field: "count", label: "Số module nối chuỗi", type: "enum", values: [1, 2, 3, 4], default: 1 },
+        ],
+        elec: {
+          vcc: [4.0, 5.5],
+          ma: { idle: 8, on: 100, peak: 330 },
+          on: "always",
+          out: {},
+          pullup: [],
+          vih: { din: 0.7, clk: 0.7, cs: 0.7 },
+          pin_ma: {},
+          note: "MAX7219 (ISET 10 kΩ): tới ~330 mA/module khi sáng hết, độ sáng tối đa; DIN/CLK/CS cần mức cao ≥ 0,7 × VCC (3,5 V ở 5 V)",
+        },
+      },
+      {
+        type: "mcp3008",
+        title: "Bộ chuyển đổi ADC 10 bit SPI — MCP3008",
+        name: "Bộ chuyển đổi ADC 10 bit SPI — MCP3008",
+        category: "sensor",
+        group: "sense",
+        popular: false,
+        key: "spi",
+        shape: "spi",
+        max: 1,
+        feature: "mcp3008",
+        tags: [
+          "adc", "adc 10 bit", "chuyen doi", "chuyển đổi", "do dien ap",
+          "đo điện áp", "mcp3008", "analog", "spi",
+        ],
+        pins: [
+          { role: "vcc", label: "VDD", power: true },
+          { role: "vref", label: "VREF", power: true, rails: ["3V3", "5V"] },
+          { role: "gnd", label: "GND", power: true },
+          { role: "clk", label: "CLK", field: "sck", need: "out", bus: true },
+          { role: "dout", label: "DOUT", field: "miso", need: "in", bus: true },
+          { role: "din", label: "DIN", field: "mosi", need: "out", bus: true },
+          { role: "cs", label: "CS", field: "cs", need: "out" },
+          { role: "ch0", label: "CH0", probe: true },
+          { role: "ch1", label: "CH1", probe: true },
+          { role: "ch2", label: "CH2", probe: true },
+          { role: "ch3", label: "CH3", probe: true },
+          { role: "ch4", label: "CH4", probe: true },
+          { role: "ch5", label: "CH5", probe: true },
+          { role: "ch6", label: "CH6", probe: true },
+          { role: "ch7", label: "CH7", probe: true },
+        ],
+        props: [],
+        elec: {
+          vcc: [2.7, 5.5],
+          ma: { idle: 0.5, on: 0.5, peak: 0.5 },
+          on: "always",
+          out: { dout: "vcc" },
+          pullup: [],
+          vih: {},
+          pin_ma: {},
+          note: "MCP3008: DOUT ra mức VDD; VREF ≤ VDD; tần số SCK tối đa 3,6 MHz @5 V, 1,35 MHz @2,7 V",
+        },
+      },
     ],
   };
 
@@ -1229,6 +1313,9 @@
     if (slot.startsWith("i2c.")) {
       return { shape: "i2c", key: "i2c", type: slot.slice(4), index: null };
     }
+    if (slot.startsWith("spi.")) {
+      return { shape: "spi", key: "spi", type: slot.slice(4), index: null };
+    }
     const dot = slot.indexOf(".");
     if (dot >= 0) {
       const idx = Number(slot.slice(dot + 1));
@@ -1252,6 +1339,19 @@
 
   function isExtPin(pinDef) {
     return Boolean(pinDef && typeof pinDef === "object" && pinDef.ext_pin === true);
+  }
+
+  function isVisualOnlyPin(pinDef) {
+    return Boolean(pinDef && typeof pinDef === "object" && pinDef.visual_only === true);
+  }
+
+  const SPI_DEVICE_TYPES = ["max7219", "mcp3008"];
+  const SPI_DEV_ROLES = {
+    max7219: { clk: "sck", din: "mosi" },
+    mcp3008: { clk: "sck", dout: "miso", din: "mosi" },
+  };
+  function spiBusRoleForDevPin(devType, pinRole) {
+    return SPI_DEV_ROLES[devType]?.[pinRole] || pinRole;
   }
 
   /**
@@ -1325,6 +1425,17 @@
     if ("onewire_roms" in wiring) {
       delete wiring.onewire_roms;
     }
+    if (wiring.spi === null || wiring.spi === false) {
+      delete wiring.spi;
+    } else if (wiring.spi && typeof wiring.spi === "object") {
+      const sp = wiring.spi;
+      for (const k of ["bus", "sck", "miso", "mosi", "max7219", "mcp3008"]) {
+        if (sp[k] === null || sp[k] === false) delete sp[k];
+      }
+      if (!sp.max7219 && !sp.mcp3008) {
+        delete wiring.spi;
+      }
+    }
     return wiring;
   }
 
@@ -1354,17 +1465,17 @@
   }
 
   function isPlainPinPart(part) {
-    const sigPins = (part.pins || []).filter((p) => !p.power && !isExternalBusPin(p) && !isProbePin(p) && !isExtPin(p));
+    const sigPins = (part.pins || []).filter((p) => !p.power && !isExternalBusPin(p) && !isProbePin(p) && !isExtPin(p) && !isVisualOnlyPin(p));
     return sigPins.length === 1 && sigPins[0].field === ".";
   }
 
   function getSignalPins(part) {
-    return (part?.pins || []).filter((p) => !p.power && !isExternalBusPin(p) && !isProbePin(p) && !isExtPin(p));
+    return (part?.pins || []).filter((p) => !p.power && !isExternalBusPin(p) && !isProbePin(p) && !isExtPin(p) && !isVisualOnlyPin(p));
   }
 
-  // Phase F6 (§21.2), Phase P1 (§31.2) & Phase P3 (§35.1): omit empty new keys so legacy vhal.json stays byte-for-byte identical;
+  // Phase F6 (§21.2), Phase P1 (§31.2), Phase P3 (§35.1) & P4.0 (§42.1): omit empty new keys so legacy vhal.json stays byte-for-byte identical;
   // Phase G3 (§25.2): UI writes "can": [] when no transceiver is attached (like leds/buttons/adc/servo)
-  const F6_OMIT_WHEN_EMPTY_KEYS = new Set(["motors", "steppers", "sr595", "encoders", "keypad", "joysticks", "onewire", "ws2812"]);
+  const F6_OMIT_WHEN_EMPTY_KEYS = new Set(["motors", "steppers", "sr595", "encoders", "keypad", "joysticks", "onewire", "ws2812", "spi"]);
 
   function isOptionalSignalPin(part, pinDef) {
     if (!pinDef) return false;
@@ -1737,7 +1848,7 @@
     getPartDefForSlot(slot) {
       const parsed = parseSlot(slot);
       if (!parsed) return null;
-      if (parsed.shape === "i2c") {
+      if (parsed.shape === "i2c" || parsed.shape === "spi") {
         return this.getPartDef(parsed.type) || null;
       }
       // Match by type or key
@@ -2307,6 +2418,30 @@
       const i2cRoles = [];
       const uartRoles = [];
       const canRoles = [];
+      const spiRoles = [];
+      const csRoles = [];
+
+      // 0. Active SPI CS role from wiring.spi (42.8: PB6 · CS · max7219)
+      const wSpi = ns ? ns.vhal?.wiring?.spi : this.vhal?.wiring?.spi;
+      if (wSpi && typeof wSpi === "object") {
+        for (const devType of SPI_DEVICE_TYPES) {
+          const csPin = normPin(wSpi[devType]?.cs);
+          if (csPin && csPin.toUpperCase() === lookupUp) {
+            csRoles.push(`CS · ${devType}`);
+          }
+        }
+      }
+
+      // 0b. SPI roles from GET /api/boards -> spis (42.2 & 42.8)
+      const spis = prof?.spis;
+      if (spis && typeof spis === "object") {
+        for (const [busName, cfg] of Object.entries(spis)) {
+          if (!cfg || typeof cfg !== "object") continue;
+          if (checkPinList(cfg.sck, lookupUp)) spiRoles.push(`${busName} SCK`);
+          if (checkPinList(cfg.mosi, lookupUp)) spiRoles.push(`${busName} MOSI`);
+          if (checkPinList(cfg.miso, lookupUp)) spiRoles.push(`${busName} MISO`);
+        }
+      }
 
       // 1. I2C roles from GET /api/boards -> i2cs (§25.3 & §25.5), or wiring.i2c / i2c_buses fallback
       const i2cs = prof?.i2cs;
@@ -2372,11 +2507,13 @@
       }
 
       const orderedRoles =
-        preferredKind === "i2c"
-          ? [...i2cRoles, ...uartRoles, ...canRoles]
+        preferredKind === "spi"
+          ? (csRoles.length > 0 ? csRoles : spiRoles.length > 0 ? spiRoles : [...uartRoles, ...i2cRoles, ...canRoles])
+          : preferredKind === "i2c"
+          ? [...i2cRoles, ...uartRoles, ...spiRoles, ...canRoles, ...csRoles]
           : preferredKind === "can"
-          ? [...canRoles, ...i2cRoles, ...uartRoles]
-          : [...uartRoles, ...i2cRoles, ...canRoles];
+          ? [...canRoles, ...i2cRoles, ...uartRoles, ...spiRoles, ...csRoles]
+          : [...csRoles, ...uartRoles, ...i2cRoles, ...spiRoles, ...canRoles];
       if (orderedRoles.length > 0) {
         return `${pin} · ${orderedRoles.join(" / ")}`;
       }
@@ -3122,6 +3259,106 @@
     }
 
     /**
+     * Find SPI bus name matching given (sck, mosi, miso) pins from profile.spis (§42.2).
+     */
+    findSpiBusForPins({ sck = "", mosi = "", miso = "" } = {}, profile = this.profile) {
+      const spis = profile?.spis;
+      if (!spis || typeof spis !== "object") return null;
+      const checks = [];
+      if (normPin(sck)) checks.push(["sck", normPin(sck).toUpperCase()]);
+      if (normPin(mosi)) checks.push(["mosi", normPin(mosi).toUpperCase()]);
+      if (normPin(miso)) checks.push(["miso", normPin(miso).toUpperCase()]);
+      if (checks.length === 0) return null;
+      for (const [busName, cfg] of Object.entries(spis)) {
+        if (!cfg || typeof cfg !== "object") continue;
+        const ok = checks.every(([r, pUp]) => {
+          const list = Array.isArray(cfg[r]) ? cfg[r] : [];
+          return list.some((x) => normPin(x).toUpperCase() === pUp);
+        });
+        if (ok) return busName;
+      }
+      return null;
+    }
+
+    getSpiPinsFromWiring(wiring = this.vhal.wiring, profile = this.profile) {
+      const spi = wiring?.spi;
+      if (!spi || typeof spi !== "object") return { sck: "", mosi: "", miso: "", bus: "" };
+      const sck = normPin(spi.sck);
+      const mosi = normPin(spi.mosi);
+      const miso = normPin(spi.miso);
+      const bus = (typeof spi.bus === "string" && spi.bus.trim()) || this.findSpiBusForPins({ sck, mosi, miso }, profile) || "";
+      return { sck, mosi, miso, bus };
+    }
+
+    /**
+     * Compute mcp3008.vref_mv from scene power wires (vref rail -> vcc rail -> board logic voltage).
+     */
+    computeMcp3008VrefMv(instId = null, nodeId = null) {
+      const nid = this.isMultiMode() ? (nodeId || this.getActiveNodeId()) : "main";
+      const prof = this.isMultiMode() ? this.getNodeProfile(nid) : this.profile;
+      let inst = instId ? this.getInstance(instId) : null;
+      if (!inst) {
+        inst = (this.scene?.instances || []).find((i) => {
+          if (i.type !== "mcp3008") return false;
+          if (!this.isMultiMode()) return true;
+          return (i.node || this.getFirstNodeId()) === nid;
+        }) || null;
+      }
+      const railMv = (rail) => {
+        const up = String(rail || "").toUpperCase();
+        if (up === "5V" || up === "VBUS") return 5000;
+        if (up === "3V3") return 3300;
+        return null;
+      };
+      if (inst && Array.isArray(this.scene?.wires)) {
+        const vrefWire = this.scene.wires.find((w) => w.inst === inst.id && w.role === "vref" && w.to);
+        const vr = vrefWire ? railMv(vrefWire.to) : null;
+        if (vr !== null) return vr;
+        const vccWire = this.scene.wires.find((w) => w.inst === inst.id && w.role === "vcc" && w.to);
+        const vc = vccWire ? railMv(vccWire.to) : null;
+        if (vc !== null) return vc;
+      }
+      if (prof?.family === "avr" || Number(prof?.logic_v) >= 4.5) return 5000;
+      return 3300;
+    }
+
+    /**
+     * Active MCP3008 Vref (mV) for UI sliders & clamping (wires -> explicit vref_mv -> board logic).
+     */
+    getMcp3008VrefMv(nodeId = null) {
+      const nid = this.isMultiMode() ? (nodeId || this.getActiveNodeId()) : "main";
+      const inst = (this.scene?.instances || []).find((i) => {
+        if (i.type !== "mcp3008") return false;
+        if (!this.isMultiMode()) return true;
+        return (i.node || this.getFirstNodeId()) === nid;
+      }) || null;
+      if (inst && Array.isArray(this.scene?.wires)) {
+        const vrefWire = this.scene.wires.find((w) => w.inst === inst.id && w.role === "vref" && w.to);
+        if (vrefWire?.to === "5V") return 5000;
+        if (vrefWire?.to === "3V3") return 3300;
+        const vccWire = this.scene.wires.find((w) => w.inst === inst.id && w.role === "vcc" && w.to);
+        if (vccWire?.to === "5V") return 5000;
+        if (vccWire?.to === "3V3") return 3300;
+      }
+      const ns = this.isMultiMode() ? this.getNodeState(nid) : null;
+      const w = (ns ? ns.vhal?.wiring : this.vhal?.wiring) || {};
+      const vr = Number(w.spi?.mcp3008?.vref_mv);
+      if (Number.isInteger(vr) && vr >= 1000 && vr <= 5500) return vr;
+      return this.computeMcp3008VrefMv(inst?.id || null, nid);
+    }
+
+    _syncMcp3008VrefInWiring(instId, nodeId = null) {
+      const nid = this.isMultiMode() ? (nodeId || this.getActiveNodeId()) : "main";
+      const ns = this.isMultiMode() ? this.getNodeState(nid) : null;
+      const w = ns ? ns.vhal?.wiring : this.vhal?.wiring;
+      if (w?.spi?.mcp3008 && typeof w.spi.mcp3008 === "object") {
+        w.spi.mcp3008.vref_mv = this.computeMcp3008VrefMv(instId, nid);
+        return true;
+      }
+      return false;
+    }
+
+    /**
      * Read current pin value for an instance and pin role.
      */
     getInstancePinValue(inst, role) {
@@ -3147,6 +3384,20 @@
         }
         if (part.type === "mcp23017" && w.i2c?.mcp_int && typeof w.i2c.mcp_int === "object") {
           return normPin(w.i2c.mcp_int[role]);
+        }
+        return "";
+      }
+
+      if (part.shape === "spi") {
+        const spi = w.spi && typeof w.spi === "object" ? w.spi : null;
+        if (!spi) return "";
+        if (role === "cs") {
+          const devVal = spi[part.type];
+          return devVal && typeof devVal === "object" ? normPin(devVal.cs) : "";
+        }
+        const busRole = spiBusRoleForDevPin(part.type, role);
+        if (busRole === "sck" || busRole === "mosi" || busRole === "miso") {
+          return normPin(spi[busRole]);
         }
         return "";
       }
@@ -3191,6 +3442,14 @@
         return val !== undefined && val !== false && val !== null ? val : propDef?.default;
       }
 
+      if (part.shape === "spi") {
+        const val = w.spi?.[part.type];
+        if (val && typeof val === "object" && val[field] !== undefined) {
+          return val[field];
+        }
+        return propDef?.default;
+      }
+
       let entry;
       if (part.shape === "list") {
         entry = Array.isArray(w[part.key]) ? w[part.key][parsed.index] : undefined;
@@ -3216,7 +3475,7 @@
 
       const seenKeys = new Set();
       for (const part of this.getParts()) {
-        if (part.shape === "i2c") continue;
+        if (part.shape === "i2c" || part.shape === "spi") continue;
         if (seenKeys.has(part.key)) continue;
         seenKeys.add(part.key);
         const val = w[part.key];
@@ -3281,6 +3540,52 @@
         outWiring.i2c = serI2c;
       } else {
         outWiring.i2c = false;
+      }
+
+      // SPI block (P4.0 §42.1 & §42.3): omit completely when no SPI device is attached (v8 byte-for-byte identity)
+      const rawSpi = w.spi && typeof w.spi === "object" ? w.spi : null;
+      const hasMax = Boolean(rawSpi && rawSpi.max7219 && typeof rawSpi.max7219 === "object");
+      const hasMcp = Boolean(rawSpi && rawSpi.mcp3008 && typeof rawSpi.mcp3008 === "object");
+      if (rawSpi && (hasMax || hasMcp)) {
+        const serSpi = {};
+        const sck = normPin(rawSpi.sck);
+        const miso = normPin(rawSpi.miso);
+        const mosi = normPin(rawSpi.mosi);
+        const rawBus = typeof rawSpi.bus === "string" ? rawSpi.bus.trim() : "";
+        if (rawBus) {
+          const matchedBus = this.findSpiBusForPins({ sck, mosi, miso }, prof);
+          if (prof?.family === "esp32") {
+            const firstBus = Object.keys(prof?.spis || {})[0] || "";
+            if (rawBus !== matchedBus && (matchedBus !== null || rawBus !== firstBus)) {
+              serSpi.bus = rawBus;
+            }
+          } else if (matchedBus && rawBus !== matchedBus) {
+            serSpi.bus = rawBus;
+          } else if (!matchedBus && prof?.spis?.[rawBus]) {
+            serSpi.bus = rawBus;
+          }
+        }
+        if (sck) serSpi.sck = sck;
+        if (miso) serSpi.miso = miso;
+        if (mosi) serSpi.mosi = mosi;
+        if (hasMax) {
+          const cnt = Number(rawSpi.max7219.count);
+          serSpi.max7219 = {
+            cs: normPin(rawSpi.max7219.cs),
+            count: Number.isInteger(cnt) && cnt >= 1 && cnt <= 4 ? cnt : 1,
+          };
+        }
+        if (hasMcp) {
+          const vr = Number(rawSpi.mcp3008.vref_mv);
+          serSpi.mcp3008 = {
+            cs: normPin(rawSpi.mcp3008.cs),
+            vref_mv:
+              Number.isInteger(vr) && vr >= 1000 && vr <= 5500
+                ? vr
+                : this.computeMcp3008VrefMv(null, nodeId),
+          };
+        }
+        outWiring.spi = serSpi;
       }
 
       if (typeof w.serial === "string" && w.serial.trim() !== "") {
