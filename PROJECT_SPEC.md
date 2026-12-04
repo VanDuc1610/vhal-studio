@@ -4733,3 +4733,19 @@ UI không rẽ nhánh theo `family`: đọc `emulator.available` / `reason`.
 3. Lỗi đấu dây `spi_pin_role`, `spi_bus_mismatch`, `spi_cs_shared` báo ở UI; H1 cảnh báo mức logic MAX7219 và MISO 5 V.
 4. Stop/Run giữ kênh ADC; lưu/mở và Undo/Redo giữ đấu dây và `count`; dự án v8 mở/lưu giống hệt từng byte.
 5. Tab Bus hiện giao dịch SPI; `p4_0_accept_final.py` chạy bằng chuột thật; hồi quy toàn bộ xanh.
+
+### 42.10 Ghi chú hiện thực runtime (Claude, 04/12/2026)
+- **Uno R3:** Vref = 5 V (logic board), nên ví dụ 17 in `CH0=338 (1.65V)` khi `ch0 = 1650`.
+- **Native:** `vhal_spi_xfer()` (`vhal_periph.c`) và mô hình `vd_max7219_*` / `vd_mcp3008_*` (`vhal_devices.c`).
+  - Cảnh báo `[spi_mode]`, `[spi_bit_order]`, `[spi_speed]`, `[spi_bus]`, `[spi_cs_conflict]` in một lần ra stderr.
+- **QEMU (ESP32/S3/C3):** mailbox v10 (`m38_mv`, ảnh MAX7219, vòng `spl[32]`); agent bọc `esp32-hal-spi` và IDF `spi_master`.
+  - `qemu_runner.poll_spi()` phát `max7219` và `spi_log`, và in cảnh báo theo bit `spi_warn`.
+  - **Không** bọc `spiTransferBits` / `spiTransferBitsNL`: hai `-Wl,--wrap` này làm `ld` của esp-x32 2512 treo. Nghĩa là `SPI.transferBits()` không có trong log.
+  - Đã kiểm ESP32 Arduino + IDF; S3/C3 dùng chung agent nhưng chưa chạy ví dụ riêng.
+- **Renode (STM32 F1/F4/L4/G0/G4):** `Sensors.VhalSPI` (`emu/renode/vhal_spi.cs`) gắn vào `spiN` của platform.
+  - CS lấy từ hook GPIO, vì STM32SPI của Renode không có NSS.
+  - Mode / LSB / BR đọc từ CR1; PCLK lấy theo RCC.
+  - STM32SPI của Renode giữ hàng đợi RX không giới hạn (chip thật tràn thì mất byte), nên `VhalSPI` xóa hàng đợi này ở mỗi cạnh CS. Nếu không, `HAL_SPI_TransmitReceive` sau `HAL_SPI_Transmit` nhận lệch 1 byte.
+  - Code dùng bus SPI khác bus đã nối: thiết bị không nhận, không có cảnh báo `[spi_bus]`.
+  - **H743** (SPI v2: CFG1/CFG2) chưa hỗ trợ: `features` Renode của H7 không có `max7219` / `mcp3008` / `spi_log`.
+- **Kiểm:** `check_emu --only p4_0` 3/3 (Renode F446, QEMU ESP32 Arduino + IDF): `CH0=0` → `CH0=512`, ảnh `0000…` → `f0f0…`, có `spi_log`.
