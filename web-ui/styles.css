@@ -5643,6 +5643,39 @@ body.studio-mode .studio-board-pill {
   align-items: center;
   padding: 4px 8px;
 }
+.bus-log-header.is-spi-mode,
+.bus-log-row.is-spi-mode {
+  grid-template-columns: 70px 92px 62px minmax(110px, 1.4fr) minmax(110px, 1.4fr) 56px 76px;
+}
+.bus-col-dev {
+  color: #38bdf8;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bus-col-dev.is-no-cs {
+  color: var(--u-text-muted, #94a3b8);
+  font-style: italic;
+  font-weight: 400;
+}
+.bus-col-dev.is-conflict {
+  color: #f87171;
+}
+.bus-col-cs {
+  color: #facc15;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.bus-col-mode {
+  color: #c084fc;
+  white-space: nowrap;
+}
+.bus-col-hz {
+  color: #a7f3d0;
+  text-align: right;
+  white-space: nowrap;
+}
 .bus-log-header {
   position: sticky;
   top: 0;
@@ -9896,6 +9929,8 @@ body.u1a-layout .wb3d-toast.is-warning {
 .config-legend-dot.fn-i2c { background: rgba(99, 102, 241, 0.24); border-color: #6366f1; }
 .config-pin-btn.fn-can,
 .config-legend-dot.fn-can { background: rgba(249, 115, 22, 0.24); border-color: #f97316; }
+.config-pin-btn.fn-spi,
+.config-legend-dot.fn-spi { background: rgba(6, 182, 212, 0.24); border-color: #06b6d4; }
 
 /* Issue borders override border cleanly */
 .config-pin-btn.state-mismatch {
@@ -10648,6 +10683,69 @@ body.u1a-layout .wb3d-toast.is-warning {
   font-family: var(--font-sans);
   font-size: 4.5px;
   font-weight: 700;
+}
+
+/* Phase P4.0 (§42.8): MAX7219 8x8 matrix grid & MCP3008 8-channel quick buttons */
+.max7219-grid {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 6px;
+  background: #14532d;
+  border: 1px solid #4ade80;
+  overflow-x: auto;
+  justify-content: center;
+}
+.max7219-mod {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 1.5px;
+  padding: 3px;
+  border-radius: 4px;
+  background: #0b1120;
+  border: 1px solid #334155;
+  flex: 1 1 0;
+  min-width: 56px;
+  max-width: 112px;
+}
+.max7219-grid .max7219-pixel {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  background: #271519;
+  transition: background-color 0.04s linear, opacity 0.04s linear;
+}
+.max7219-grid .max7219-pixel.is-lit {
+  background: #ef4444;
+  box-shadow: 0 0 3px rgba(239, 68, 68, 0.65);
+}
+.mcp3008-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.mcp3008-ch-row .env-slider-head {
+  gap: 4px;
+  align-items: center;
+}
+.mcp3008-quick-btns {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: auto;
+  margin-right: 6px;
+}
+.mcp3008-quick-btn {
+  padding: 1px 5px;
+  font-size: 10px;
+  line-height: 1.3;
+  min-width: 22px;
+}
+.wb2d-inst-pin.is-visual-only {
+  fill: #475569;
+  stroke: #94a3b8;
+  stroke-dasharray: 1.5 1;
 }
 
 /* Phase M1 (§36.6): Onboard pin badges, board specs, active-high USER button */

@@ -458,12 +458,14 @@ int main(void)
     const serialNodeSelect = document.getElementById("serial-node-select");
     const busSelect = document.getElementById("bus-select");
     const busFilterNodeSelect = document.getElementById("bus-filter-node");
+    const busFilterDeviceSelect = document.getElementById("bus-filter-device");
     const busFilterAddrInput = document.getElementById("bus-filter-addr");
     const btnBusPause = document.getElementById("btn-bus-pause");
     const btnBusClear = document.getElementById("btn-bus-clear");
     const busStatsBadge = document.getElementById("bus-stats-badge");
     const busDroppedBadge = document.getElementById("bus-dropped-badge");
     const busEmptyHint = document.getElementById("bus-empty-hint");
+    const busLogHeader = document.getElementById("bus-log-header");
     const busLogList = document.getElementById("bus-log-list");
     // Phase H1 (§26.6): Power tab & Feasibility report modal refs
     const btnFeasibilityReport = document.getElementById("btn-feasibility-report");
@@ -1772,7 +1774,34 @@ int main(void)
     let selectedBusId = "";
     let busPaused = false;
     let busFilterNode = "__all__";
+    let busFilterDevice = "__all__";
     let busFilterAddr = "";
+
+    function isSpiBusId(busId) {
+      return String(busId || "").startsWith("spi-");
+    }
+
+    function formatSpiHz(hz) {
+      const n = Number(hz);
+      if (!Number.isFinite(n) || n <= 0) return "-";
+      if (n >= 1000000) {
+        const mhz = n / 1000000;
+        return `${Number.isInteger(mhz) ? mhz : Number(mhz.toFixed(2))} MHz`;
+      }
+      if (n >= 1000) {
+        const khz = n / 1000;
+        return `${Number.isInteger(khz) ? khz : Number(khz.toFixed(1))} kHz`;
+      }
+      return `${Math.round(n)} Hz`;
+    }
+
+    function formatSpiHex(hexStr, totalLen) {
+      const clean = typeof hexStr === "string" ? hexStr.trim().toUpperCase() : "";
+      if (typeof totalLen === "number" && Number.isFinite(totalLen) && totalLen >= 0) {
+        return `${clean || "-"} … (${totalLen} B)`;
+      }
+      return clean || "-";
+    }
 
     function getOrCreateBusRecord(busId) {
       const key = String(busId || "").trim();
@@ -1930,6 +1959,15 @@ int main(void)
         }
       }
 
+      if (busFilterDeviceSelect) {
+        const isSpi = isSpiBusId(selectedBusId);
+        busFilterDeviceSelect.hidden = !isSpi;
+        if (!isSpi) {
+          busFilterDevice = "__all__";
+          busFilterDeviceSelect.value = "__all__";
+        }
+      }
+
       if (busFilterNodeSelect) {
         const nodeIds = new Set();
         if (store?.nodes) {
@@ -1969,8 +2007,19 @@ int main(void)
       }
     }
 
-    function matchesBusFilters(item) {
+    function matchesBusFilters(item, isSpi = isSpiBusId(selectedBusId)) {
       if (!item || typeof item !== "object") return false;
+      if (isSpi && busFilterDevice && busFilterDevice !== "__all__") {
+        if (busFilterDevice === "__none__") {
+          if (item.to !== null && item.to !== undefined) return false;
+        } else {
+          const direct = String(item.to || "") === busFilterDevice;
+          const inSel =
+            Array.isArray(item.selected) &&
+            item.selected.some((s) => String(s?.dev || "") === busFilterDevice);
+          if (!direct && !inSel) return false;
+        }
+      }
       if (busFilterNode && busFilterNode !== "__all__") {
         const fromMatch = String(item.from || "") === busFilterNode;
         const toMatch = Array.isArray(item.to)
@@ -1982,18 +2031,68 @@ int main(void)
       }
       const qRaw = String(busFilterAddr || "").trim().toLowerCase();
       if (qRaw) {
-        const qNoPrefix = qRaw.startsWith("0x") ? qRaw.slice(2) : qRaw;
-        const { label, tokens } = formatBusItemAddr(item);
-        const hit =
-          label.toLowerCase().includes(qRaw) ||
-          tokens.some((tok) => tok.includes(qRaw) || (qNoPrefix && tok.includes(qNoPrefix)));
-        if (!hit) return false;
+        if (isSpi) {
+          const hay = [
+            item.to == null ? "(không cs)" : String(item.to),
+            item.cs || "",
+            item.hex || "",
+            item.rx || "",
+            `m${item.mode ?? ""}`,
+          ]
+            .join(" ")
+            .toLowerCase();
+          if (!hay.includes(qRaw)) return false;
+        } else {
+          const qNoPrefix = qRaw.startsWith("0x") ? qRaw.slice(2) : qRaw;
+          const { label, tokens } = formatBusItemAddr(item);
+          const hit =
+            label.toLowerCase().includes(qRaw) ||
+            tokens.some((tok) => tok.includes(qRaw) || (qNoPrefix && tok.includes(qNoPrefix)));
+          if (!hit) return false;
+        }
       }
       return true;
     }
 
+    function updateBusHeaderMode(isSpi) {
+      if (!busLogHeader) return;
+      const wantSpi = Boolean(isSpi);
+      const curSpi = busLogHeader.classList.contains("is-spi-mode");
+      if (curSpi === wantSpi && busLogHeader.children.length === (wantSpi ? 7 : 6)) return;
+      busLogHeader.classList.toggle("is-spi-mode", wantSpi);
+      busLogHeader.textContent = "";
+      const cols = wantSpi
+        ? [
+            ["Thời gian", "Simulation time (ms)"],
+            ["Thiết bị", "SPI device"],
+            ["CS", "Chip Select pin"],
+            ["TX hex", "MOSI TX hex"],
+            ["RX hex", "MISO RX hex"],
+            ["Mode", "SPI mode (CPOL/CPHA)"],
+            ["Tần số", "SCK frequency"],
+          ]
+        : [
+            ["Thời gian", "Timestamp"],
+            ["Từ → Đến", "From → To"],
+            ["Addr / ID / MAC", "Address / ID / MAC"],
+            ["Hex", "Payload hex"],
+            ["ASCII", "ASCII preview"],
+            ["TT", "Status", "bus-col-ack"],
+          ];
+      for (const [text, title, cls] of cols) {
+        const sp = document.createElement("span");
+        sp.textContent = text;
+        if (title) sp.title = title;
+        if (cls) sp.className = cls;
+        busLogHeader.appendChild(sp);
+      }
+    }
+
     function renderBusLog({ force = false } = {}) {
       if (!busLogList) return;
+      const isSpi = isSpiBusId(selectedBusId);
+      updateBusHeaderMode(isSpi);
+      if (busFilterDeviceSelect) busFilterDeviceSelect.hidden = !isSpi;
       const rec = selectedBusId ? busLogsByBus.get(selectedBusId) : null;
       const allItems = rec ? rec.items : [];
       const totalDropped = rec ? rec.serverDropped + rec.localDropped : 0;
@@ -2012,7 +2111,7 @@ int main(void)
         return;
       }
 
-      const filtered = allItems.filter(matchesBusFilters);
+      const filtered = allItems.filter((it) => matchesBusFilters(it, isSpi));
       if (busStatsBadge) {
         busStatsBadge.textContent =
           filtered.length !== allItems.length
@@ -2027,13 +2126,79 @@ int main(void)
           busEmptyHint.textContent =
             allItems.length > 0
               ? "Không có mục nào khớp bộ lọc hiện tại."
-              : "Chưa có khung I2C/CAN nào được ghi nhận trên bus.";
+              : "Chưa có khung I2C / CAN / ESP-NOW / SPI nào được ghi nhận trên bus.";
           busLogList.appendChild(busEmptyHint);
         }
         return;
       }
 
       const frag = document.createDocumentFragment();
+      if (isSpi) {
+        for (const it of filtered) {
+          const hasConflict = Array.isArray(it.selected) && it.selected.length > 1;
+          const row = document.createElement("div");
+          row.className = `bus-log-row is-spi-mode${hasConflict ? " is-nack" : ""}`;
+
+          const tCol = document.createElement("span");
+          tCol.className = "bus-col-time";
+          const tVal = Number(it.t);
+          tCol.textContent = Number.isFinite(tVal) ? `${Math.round(tVal)}ms` : String(it.t ?? "-");
+          tCol.title = "Thời gian đồng hồ mô phỏng (ms)";
+
+          const devCol = document.createElement("span");
+          if (hasConflict) {
+            devCol.className = "bus-col-dev is-conflict";
+            devCol.textContent = it.selected.map((s) => s.dev).join(" + ");
+            devCol.title = "Xung đột CS: hai thiết bị cùng được chọn";
+          } else if (it.to === null || it.to === undefined) {
+            devCol.className = "bus-col-dev is-no-cs";
+            devCol.textContent = "(không CS)";
+            devCol.title = "Không có thiết bị nào được kéo CS thấp";
+          } else {
+            devCol.className = "bus-col-dev";
+            devCol.textContent = String(it.to);
+            devCol.title = String(it.to);
+          }
+
+          const csCol = document.createElement("span");
+          csCol.className = "bus-col-cs";
+          csCol.textContent = hasConflict
+            ? it.selected.map((s) => s.cs).join(",")
+            : it.cs
+            ? String(it.cs)
+            : "-";
+
+          const txCol = document.createElement("span");
+          txCol.className = "bus-col-hex";
+          const txText = formatSpiHex(it.hex, it.len);
+          txCol.textContent = txText;
+          txCol.title = txText;
+
+          const rxCol = document.createElement("span");
+          rxCol.className = "bus-col-hex";
+          const rxText = formatSpiHex(it.rx, it.len);
+          rxCol.textContent = rxText;
+          rxCol.title = rxText;
+
+          const modeCol = document.createElement("span");
+          modeCol.className = "bus-col-mode";
+          modeCol.textContent = `M${it.mode ?? 0}${it.lsb ? " LSB" : ""}`;
+          modeCol.title = `SPI Mode ${it.mode ?? 0}${it.lsb ? " · LSB-first" : " · MSB-first"}`;
+
+          const hzCol = document.createElement("span");
+          hzCol.className = "bus-col-hz";
+          hzCol.textContent = formatSpiHz(it.hz);
+          hzCol.title = Number.isFinite(Number(it.hz)) ? `${it.hz} Hz` : "";
+
+          row.append(tCol, devCol, csCol, txCol, rxCol, modeCol, hzCol);
+          frag.appendChild(row);
+        }
+        busLogList.appendChild(frag);
+        const wrap = busLogList.parentElement;
+        if (wrap) wrap.scrollTop = wrap.scrollHeight;
+        return;
+      }
+
       for (const it of filtered) {
         const row = document.createElement("div");
         const isEspnowItem = selectedBusId === "espnow" || typeof it.dst === "string";
@@ -2161,7 +2326,12 @@ int main(void)
       selectedBusId = "";
       busPaused = false;
       busFilterNode = "__all__";
+      busFilterDevice = "__all__";
       busFilterAddr = "";
+      if (busFilterDeviceSelect) {
+        busFilterDeviceSelect.value = "__all__";
+        busFilterDeviceSelect.hidden = true;
+      }
       if (busFilterAddrInput) busFilterAddrInput.value = "";
       if (btnBusPause) {
         btnBusPause.textContent = "⏸ Tạm dừng";
@@ -2194,6 +2364,12 @@ int main(void)
     if (busFilterNodeSelect) {
       busFilterNodeSelect.addEventListener("change", () => {
         busFilterNode = busFilterNodeSelect.value || "__all__";
+        renderBusLog({ force: true });
+      });
+    }
+    if (busFilterDeviceSelect) {
+      busFilterDeviceSelect.addEventListener("change", () => {
+        busFilterDevice = busFilterDeviceSelect.value || "__all__";
         renderBusLog({ force: true });
       });
     }
@@ -2609,7 +2785,7 @@ int main(void)
       const nid = nodeId || "main";
       let snap = nodeOutputSnapshots.get(nid);
       if (!snap) {
-        snap = { lcd: null, oled: null, servos: new Array(18).fill(0), rgb: null, seg7: null, tone: 0, rtc: null, ws2812: null };
+        snap = { lcd: null, oled: null, servos: new Array(18).fill(0), rgb: null, seg7: null, tone: 0, rtc: null, ws2812: null, max7219: null };
         nodeOutputSnapshots.set(nid, snap);
       }
       return snap;
@@ -2695,13 +2871,14 @@ int main(void)
           }
           if (msg.state === "compiling") {
             getNodeOutputSnap(msgNode).ws2812 = null;
-            if (forActiveBoard) board.resetOutputs({ keepWs2812: false });
-            scene3d?.onHardwareState({ type: "reset", keepWs2812: false, node: msgNode });
-            workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: false, node: msgNode });
+            getNodeOutputSnap(msgNode).max7219 = null;
+            if (forActiveBoard) board.resetOutputs({ keepWs2812: false, keepMax7219: false });
+            scene3d?.onHardwareState({ type: "reset", keepWs2812: false, keepMax7219: false, node: msgNode });
+            workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: false, keepMax7219: false, node: msgNode });
           } else if (msg.state === "stopped") {
-            if (forActiveBoard) board.resetOutputs({ keepWs2812: true });
-            scene3d?.onHardwareState({ type: "reset", keepWs2812: true, node: msgNode });
-            workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: true, node: msgNode });
+            if (forActiveBoard) board.resetOutputs({ keepWs2812: true, keepMax7219: true });
+            scene3d?.onHardwareState({ type: "reset", keepWs2812: true, keepMax7219: true, node: msgNode });
+            workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: true, keepMax7219: true, node: msgNode });
           }
           const resyncFlag = isMulti ? Boolean(nodeShouldResync.get(msgNode)) : shouldResyncSensorsOnReady;
           if (msg.input_state && typeof msg.input_state === "object" && !nodeInFlight && !resyncFlag) {
@@ -2722,6 +2899,10 @@ int main(void)
             if (Array.isArray(msg.input_state.ds18b20)) {
               scene3d?.onHardwareState?.({ type: "ds18b20", temps: msg.input_state.ds18b20, node: msgNode });
               workbench2d?.onHardwareState?.({ type: "ds18b20", temps: msg.input_state.ds18b20, node: msgNode });
+            }
+            if (msg.input_state.mcp3008 && typeof msg.input_state.mcp3008 === "object") {
+              const fullMcp = { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0, ...msg.input_state.mcp3008 };
+              scene3d?.onHardwareState?.({ type: "mcp3008", ...fullMcp, node: msgNode });
             }
           }
           break;
@@ -2889,6 +3070,18 @@ int main(void)
           scene3d?.onHardwareState?.({ type: "ws2812", pixels: msg.pixels, ts: msg.ts, node: msgNode });
           workbench2d?.onHardwareState?.({ type: "ws2812", pixels: msg.pixels, ts: msg.ts, node: msgNode });
           break;
+        case "max7219":
+          getNodeOutputSnap(msgNode).max7219 = { mods: msg.mods, ts: msg.ts };
+          if (forActiveBoard || isOnlyNodeWithPartType(msgNode, ["max7219"])) {
+            board.setMax7219(msg.mods, msg.ts);
+          }
+          scene3d?.onHardwareState?.({ type: "max7219", mods: msg.mods, ts: msg.ts, node: msgNode });
+          workbench2d?.onHardwareState?.({ type: "max7219", mods: msg.mods, ts: msg.ts, node: msgNode });
+          break;
+        case "mcp3008":
+          if (forActiveBoard) board.setMcp3008Input(msg);
+          scene3d?.onHardwareState?.({ type: "mcp3008", ...msg, node: msgNode });
+          break;
         case "inputs":
         case "input_state":
         case "state": {
@@ -2928,6 +3121,10 @@ int main(void)
           if (Array.isArray(msg.ds18b20)) {
             scene3d?.onHardwareState?.({ type: "ds18b20", temps: msg.ds18b20, node: msgNode });
             workbench2d?.onHardwareState?.({ type: "ds18b20", temps: msg.ds18b20, node: msgNode });
+          }
+          if (msg.mcp3008 && typeof msg.mcp3008 === "object") {
+            const fullMcp = { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0, ...msg.mcp3008 };
+            scene3d?.onHardwareState?.({ type: "mcp3008", ...fullMcp, node: msgNode });
           }
           break;
         }
@@ -4232,9 +4429,13 @@ int main(void)
           : store.scene.instances;
         const draftDs = (boardInsts || []).find((i) => i.type === "ds18b20" && !i.slot);
         const draftWs = (boardInsts || []).find((i) => i.type === "ws2812" && !i.slot);
+        const draftMax = (boardInsts || []).find((i) => i.type === "max7219" && !i.slot);
+        const anyMcp = (boardInsts || []).find((i) => i.type === "mcp3008");
         board.syncDraftP3?.({
           dsSensors: draftDs ? store.getInstancePropValue(draftDs, "sensors") : null,
           wsCount: draftWs ? store.getInstancePropValue(draftWs, "count") : null,
+          maxCount: draftMax ? store.getInstancePropValue(draftMax, "count") : null,
+          mcpVrefMv: anyMcp ? store.getMcp3008VrefMv?.(activeNid) : null,
         });
         board.applyInstanceNames(boardInsts, store);
         if (isMulti) {
@@ -4248,6 +4449,7 @@ int main(void)
             if (snap.seg7) board.setSeg7(snap.seg7.data, snap.seg7.on);
             if (snap.rtc) board.setRtc(snap.rtc);
             if (snap.ws2812) board.setWs2812(snap.ws2812.pixels, snap.ws2812.ts, { immediate: true });
+            if (snap.max7219) board.setMax7219(snap.max7219.mods, snap.max7219.ts, { immediate: true });
             for (let si = 0; si < (snap.servos?.length || 0); si++) {
               if (snap.servos[si]) board.setServo(si, snap.servos[si]);
             }
@@ -5706,10 +5908,11 @@ int main(void)
       if (prevBoardId && prevBoardId !== boardId) {
         const activeNid = store?.isMultiMode?.() ? store.getActiveNodeId() : "main";
         getNodeOutputSnap(activeNid).ws2812 = null;
+        getNodeOutputSnap(activeNid).max7219 = null;
         clearAvrCheckForNode(activeNid);
-        board.resetOutputs({ keepWs2812: false });
-        scene3d?.onHardwareState?.({ type: "reset", keepWs2812: false, node: activeNid });
-        workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: false, node: activeNid });
+        board.resetOutputs({ keepWs2812: false, keepMax7219: false });
+        scene3d?.onHardwareState?.({ type: "reset", keepWs2812: false, keepMax7219: false, node: activeNid });
+        workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: false, keepMax7219: false, node: activeNid });
       }
       const profile = getSelectedBoardProfile();
       applyBoardProfileUI(profile);
@@ -7113,14 +7316,14 @@ int main(void)
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         if (nodeId === store.getActiveNodeId()) {
-          board.resetOutputs({ keepWs2812: true });
+          board.resetOutputs({ keepWs2812: true, keepMax7219: true });
           board.setEmulatorBadge(null);
         }
         livePowerByNode.delete(nodeId);
         scheduleRenderPowerTab();
         clearAvrCheckForNode(nodeId, { keepDone: true });
-        scene3d?.onHardwareState({ type: "reset", keepWs2812: true, node: nodeId });
-        workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: true, node: nodeId });
+        scene3d?.onHardwareState({ type: "reset", keepWs2812: true, keepMax7219: true, node: nodeId });
+        workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: true, keepMax7219: true, node: nodeId });
         setNodeFirmwareStatus(nodeId, "stopped", "Đã dừng");
       } catch (err) {
         setNodeFirmwareStatus(nodeId, "error", `Lỗi dừng ${nodeId}: ${err.message}`);
@@ -7298,7 +7501,7 @@ int main(void)
         return;
       }
       if (isFileProtocol) {
-        board.resetOutputs({ keepWs2812: true });
+        board.resetOutputs({ keepWs2812: true, keepMax7219: true });
         setFirmwareStatus("stopped", "Đã dừng");
         return;
       }
@@ -7314,7 +7517,7 @@ int main(void)
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         // If a newer Run started while /api/stop was in flight, do not clobber the new run's state or avrCheck.
         if (runRequestSeq !== stopAtRunSeq || isRunInFlight) return;
-        board.resetOutputs({ keepWs2812: true });
+        board.resetOutputs({ keepWs2812: true, keepMax7219: true });
         livePowerByNode.clear();
         scheduleRenderPowerTab();
         clearAvrCheckForNode(null, { keepDone: true });
@@ -7326,15 +7529,15 @@ int main(void)
             nodeFwStates.set(n.id, stRec);
             nodeShouldResync.set(n.id, false);
           }
-          scene3d?.onHardwareState({ type: "reset", keepWs2812: true, all: true });
-          workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: true, all: true });
+          scene3d?.onHardwareState({ type: "reset", keepWs2812: true, keepMax7219: true, all: true });
+          workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: true, keepMax7219: true, all: true });
           store?.clearLinkStatuses?.();
           updateMultiStatusBadge();
           updateSystemLinkStatusUI();
           statusDetail.textContent = "Đã dừng tất cả board";
         } else {
-          scene3d?.onHardwareState({ type: "reset", keepWs2812: true });
-          workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: true });
+          scene3d?.onHardwareState({ type: "reset", keepWs2812: true, keepMax7219: true });
+          workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: true, keepMax7219: true });
           setFirmwareStatus("stopped", "Đã dừng");
         }
         configController?.render?.();
@@ -8923,9 +9126,10 @@ int main(void)
       const activeNid = targetNodeId || (isMulti ? store.getActiveNodeId() : "main");
       const prevBoardId = isMulti ? store.getNodeState(activeNid)?.boardId : selectedBoardId;
       getNodeOutputSnap(activeNid).ws2812 = null;
-      board.resetOutputs({ keepWs2812: false });
-      scene3d?.onHardwareState?.({ type: "reset", keepWs2812: false, node: activeNid });
-      workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: false, node: activeNid });
+      getNodeOutputSnap(activeNid).max7219 = null;
+      board.resetOutputs({ keepWs2812: false, keepMax7219: false });
+      scene3d?.onHardwareState?.({ type: "reset", keepWs2812: false, keepMax7219: false, node: activeNid });
+      workbench2d?.onHardwareState?.({ type: "reset", keepWs2812: false, keepMax7219: false, node: activeNid });
       selectedBoardId = targetBoardId;
       saveBoardId(targetBoardId);
       if (boardSelect) boardSelect.value = targetBoardId;
@@ -9502,6 +9706,12 @@ int main(void)
       }
       if (inst.type === "ws2812") {
         return document.querySelector("#ws2812-module .ws2812-body, #inspector-live-controls .ws2812-body");
+      }
+      if (inst.type === "max7219") {
+        return document.querySelector("#max7219-module .max7219-body, #inspector-live-controls .max7219-body");
+      }
+      if (inst.type === "mcp3008") {
+        return document.querySelector("#mcp3008-module .mcp3008-body, #inspector-live-controls .mcp3008-body");
       }
       if (!inst.slot) return null;
       const [prefix, idxStr] = String(inst.slot).split(".");
@@ -10469,6 +10679,9 @@ int main(void)
               if (isI2cAddrEnum) {
                 sel.dataset.i2cAddr = selInst.id;
               }
+              if (selInst.type === "max7219" && pr.field === "count") {
+                sel.dataset.max7219Count = selInst.id;
+              }
               const fmtEnumOpt = (v) => {
                 if (!isI2cAddrEnum || !Number.isFinite(Number(v))) return String(v);
                 const n = Number(v);
@@ -10587,6 +10800,13 @@ int main(void)
             hint.className = "inspector-hint";
             hint.textContent = `${ledCnt} LED · Dòng tối đa ${peakMa} mA trên rail 5V (60 mA/LED khi trắng sáng tối đa).`;
             inspectorBodyEl.appendChild(hint);
+          } else if (selInst.type === "max7219") {
+            const modCnt = Math.max(1, Math.min(4, Math.round(Number(store.getInstancePropValue(selInst, "count")) || 1)));
+            const peakMa = modCnt * 330;
+            const hint = document.createElement("div");
+            hint.className = "inspector-hint";
+            hint.textContent = `${modCnt} module FC-16 (${modCnt * 64} LED) · Dòng đỉnh ~${peakMa} mA trên 5V (ISET 10 kΩ).`;
+            inspectorBodyEl.appendChild(hint);
           }
         }
 
@@ -10599,7 +10819,7 @@ int main(void)
           inspectorSubEl.textContent = `${nodeTag} • ${selInst.slot || "Chưa nối đủ chân"}`;
         }
         const signalPins = (part?.pins || []).filter(
-          (p) => !p.power && !p.probe && !p.ext_pin && !p.link && !store.isExternalBusPin?.(p)
+          (p) => !p.power && !p.probe && !p.ext_pin && !p.visual_only && !p.link && !store.isExternalBusPin?.(p)
         );
         if (signalPins.length > 0) {
           const pinHdr = document.createElement("div");
@@ -10628,10 +10848,14 @@ int main(void)
               (curIsExt ? validExtSet.has(curPin.toUpperCase()) : validPinNames.has(curPin));
             const pinHasErr =
               !curIsValid ||
-              instIssues.some((i) => i.level === "error" && (!i.role || i.role === pinDef.role));
+              instIssues.some(
+                (i) =>
+                  i.level === "error" &&
+                  (!i.role || i.role === pinDef.role || (part?.shape === "spi" && pinDef.bus && i.code === "spi_bus_mismatch"))
+              );
 
             const sel = document.createElement("select");
-            sel.className = `wiring-select${pinHasErr ? " has-error" : ""}`;
+            sel.className = `wiring-select${pinHasErr ? " has-error is-error" : ""}`;
             sel.dataset.inspectorPin = pinDef.role;
 
             const noneOpt = document.createElement("option");
@@ -10652,7 +10876,12 @@ int main(void)
             if (prof) {
               const eligible = wiringEditor?._pinsForNeed ? wiringEditor._pinsForNeed(pinDef.need) : prof.pins || [];
               const isCanPart = part?.type === "can_xcvr" || part?.key === "can";
+              const isSpiPart = part?.shape === "spi";
               const formatPinOptText = (p) => {
+                if (isSpiPart && typeof store.formatPinFunction === "function") {
+                  const fnTxt = store.formatPinFunction(p.name, { nodeId: instNodeId, preferredKind: "spi" });
+                  return p.onboard ? `${fnTxt} (trên board có ${p.onboard})` : fnTxt;
+                }
                 const base = p.label || p.name;
                 const canTags = isCanPart && store.getCanPinLabels ? store.getCanPinLabels(prof, p.name, pinDef.role) : [];
                 const canStr = canTags.length > 0 ? ` (${canTags.join(", ")})` : "";
@@ -10739,6 +10968,32 @@ int main(void)
             for (const pinDef of signalPins.filter((p) => !p.bus)) {
               appendSignalPinSelect(pinDef);
             }
+          } else if (part?.shape === "spi" && prof?.spis && Object.keys(prof.spis).length > 1) {
+            const spiBusSel = document.createElement("select");
+            spiBusSel.className = "wiring-select";
+            spiBusSel.dataset.inspectorSpiBus = selInst.id;
+            const curSpi = store.getSpiPinsFromWiring(instNs ? instNs.vhal?.wiring : store.vhal?.wiring, prof);
+            const curSpiBus = curSpi.bus || "";
+            const emptyOpt = document.createElement("option");
+            emptyOpt.value = "";
+            emptyOpt.textContent = "-- Tự suy từ chân --";
+            spiBusSel.appendChild(emptyOpt);
+            for (const [bName, bCfg] of Object.entries(prof.spis)) {
+              const o = document.createElement("option");
+              o.value = bName;
+              const s0 = bCfg?.sck?.[0] || "ma trận";
+              const m0 = bCfg?.mosi?.[0] || "";
+              o.textContent = m0 ? `${bName} (SCK=${s0}, MOSI=${m0})` : `${bName} (ma trận GPIO)`;
+              if (bName === curSpiBus) o.selected = true;
+              spiBusSel.appendChild(o);
+            }
+            spiBusSel.addEventListener("change", () => {
+              if (spiBusSel.value) store.setSpiBus(spiBusSel.value, selInst.id, instNodeId);
+            });
+            inspectorBodyEl.appendChild(makeField("Bus SPI", spiBusSel));
+            for (const pinDef of signalPins) {
+              appendSignalPinSelect(pinDef);
+            }
           } else {
             for (const pinDef of signalPins) {
               appendSignalPinSelect(pinDef);
@@ -10795,7 +11050,12 @@ int main(void)
             optNone.value = "";
             optNone.textContent = "-- Chưa nối (giả định) --";
             sel.appendChild(optNone);
-            const railsOpts = pp.role === "gnd" ? ["GND"] : ["3V3", "5V", "GND"];
+            const railsOpts =
+              Array.isArray(pp.rails) && pp.rails.length > 0
+                ? pp.rails
+                : pp.role === "gnd"
+                ? ["GND"]
+                : ["3V3", "5V", "GND"];
             for (const rail of railsOpts) {
               const o = document.createElement("option");
               o.value = rail;
@@ -10817,6 +11077,10 @@ int main(void)
                     : `${selInst.name || part?.name || selInst.id} nối GND của ${instNodeId}`;
                 if (statusDetail) statusDetail.textContent = pMsg;
                 scene3d?.showToast?.(pMsg, "info");
+              }
+              if (selInst.type === "mcp3008" && (pp.role === "vref" || pp.role === "vcc")) {
+                const nextVref = store.getMcp3008VrefMv?.(instNodeId) || 3300;
+                board.setMcp3008Vref?.(nextVref, { clampAndSend: true });
               }
             });
             inspectorBodyEl.appendChild(makeField(pp.label || pp.role.toUpperCase(), sel));
@@ -12697,6 +12961,7 @@ int main(void)
       ads1115: "kéo điện áp A0–A3 ADS1115",
       ina219: "kéo áp/dòng INA219",
       ds18b20: "kéo nhiệt độ DS18B20",
+      mcp3008: "kéo điện áp CH0–CH7 MCP3008",
     };
 
     function buildRunTryHintText() {

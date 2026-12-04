@@ -247,6 +247,34 @@
         return;
       }
 
+      if (part.shape === "spi") {
+        const w = (nid && this.store.getNodeState?.(nid)?.vhal?.wiring) || this.store.vhal?.wiring || {};
+        const curSpi = this.store.getSpiPinsFromWiring(w, profile);
+        const spis = profile.spis && typeof profile.spis === "object" ? profile.spis : {};
+        const firstBusName = Object.keys(spis).find((b) => Array.isArray(spis[b]?.sck) && spis[b].sck.length > 0) || Object.keys(spis)[0];
+        const firstCfg = firstBusName ? spis[firstBusName] : null;
+        const sck = curSpi.sck || normPin(firstCfg?.sck?.[0]) || this._firstFreePinForNeed("out");
+        const taken = new Set([sck].filter(Boolean));
+        const mosi = curSpi.mosi || normPin(firstCfg?.mosi?.[0]) || this._firstFreePinForNeed("out", taken);
+        if (mosi) taken.add(mosi);
+        const miso =
+          part.type === "mcp3008"
+            ? curSpi.miso || normPin(firstCfg?.miso?.[0]) || this._firstFreePinForNeed("in", taken)
+            : "";
+        if (miso) taken.add(miso);
+        if (w.spi?.max7219?.cs) taken.add(normPin(w.spi.max7219.cs));
+        if (w.spi?.mcp3008?.cs) taken.add(normPin(w.spi.mcp3008.cs));
+        const curCs = this.store.getInstancePinValue(liveInst, "cs");
+        const cs = curCs || this._firstFreePinForNeed("out", taken);
+        const picked = {};
+        if (sck) picked.clk = sck;
+        if (mosi) picked.din = mosi;
+        if (part.type === "mcp3008" && miso) picked.dout = miso;
+        if (cs) picked.cs = cs;
+        this.store.setInstancePinsBatch(liveInst.id, picked, nid);
+        return;
+      }
+
       if (part.type === "can_xcvr" || part.key === "can") {
         const cans = profile.cans && typeof profile.cans === "object" ? profile.cans : {};
         if (Object.keys(cans).length > 0 && typeof this.store.pickCanPinPair === "function") {
@@ -259,7 +287,7 @@
       }
 
       const sigPins = (part.pins || []).filter(
-        (p) => !p.power && !p.probe && !p.ext_pin && !p.optional && !p.link && !this.store.isExternalBusPin?.(p)
+        (p) => !p.power && !p.probe && !p.ext_pin && !p.visual_only && !p.optional && !p.link && !this.store.isExternalBusPin?.(p)
       );
       const picked = {};
       const taken = new Set();
@@ -345,6 +373,8 @@
         pca9685: { bg: "#0f766e", txt: "PCA" },
         ds18b20: { bg: "#0f766e", txt: "1W°C" },
         ws2812: { bg: "#9333ea", txt: "RGB" },
+        max7219: { bg: "#15803d", txt: "8×8" },
+        mcp3008: { bg: "#1d4ed8", txt: "ADC" },
       };
       if (kind === "board") {
         const b =
@@ -1284,14 +1314,21 @@
       }
       const instProf = (instNode && this.store.getNodeProfile?.(instNode)) || this.store.profile;
       const isCanPart = part?.type === "can_xcvr" || part?.key === "can";
+      const isSpiPart = part?.shape === "spi";
       for (const p of candidates) {
         const opt = document.createElement("option");
         opt.value = p.name;
-        const canTags = isCanPart && this.store.getCanPinLabels ? this.store.getCanPinLabels(instProf, p.name, pinDef.role) : [];
-        const canTag = canTags.length > 0 ? ` (${canTags.join(", ")})` : "";
-        const capsTag = pinDef.need === "adc" ? " [ADC]" : pinDef.need === "pwm" && Array.isArray(p.caps) && p.caps.includes("pwm") ? " [PWM]" : "";
-        const onboardTag = p.onboard ? ` · trên board có ${p.onboard}` : "";
-        opt.textContent = `${p.label || p.name}${canTag}${capsTag}${onboardTag}`;
+        if (isSpiPart && typeof this.store.formatPinFunction === "function") {
+          const fnText = this.store.formatPinFunction(p.name, { nodeId: instNode, preferredKind: "spi" });
+          const onboardTag = p.onboard ? ` · trên board có ${p.onboard}` : "";
+          opt.textContent = `${fnText}${onboardTag}`;
+        } else {
+          const canTags = isCanPart && this.store.getCanPinLabels ? this.store.getCanPinLabels(instProf, p.name, pinDef.role) : [];
+          const canTag = canTags.length > 0 ? ` (${canTags.join(", ")})` : "";
+          const capsTag = pinDef.need === "adc" ? " [ADC]" : pinDef.need === "pwm" && Array.isArray(p.caps) && p.caps.includes("pwm") ? " [PWM]" : "";
+          const onboardTag = p.onboard ? ` · trên board có ${p.onboard}` : "";
+          opt.textContent = `${p.label || p.name}${canTag}${capsTag}${onboardTag}`;
+        }
         if (p.onboard) opt.dataset.onboard = p.onboard;
         if (p.name === cur) {
           opt.selected = true;
@@ -1394,6 +1431,9 @@
         const isI2cAddrEnum = propDef.field === "address" || propDef.field === "addr";
         if (isI2cAddrEnum) {
           sel.dataset.i2cAddr = inst.id;
+        }
+        if (inst.type === "max7219" && propDef.field === "count") {
+          sel.dataset.max7219Count = inst.id;
         }
         for (const v of propDef.values) {
           const opt = document.createElement("option");
@@ -1895,7 +1935,7 @@
         body.className = "wiring-chips";
 
         const sigPins = (part.pins || []).filter(
-          (p) => !p.power && !p.probe && !p.ext_pin && !p.link && !this.store.isExternalBusPin?.(p)
+          (p) => !p.power && !p.probe && !p.ext_pin && !p.visual_only && !p.link && !this.store.isExternalBusPin?.(p)
         );
         if (part.shape === "i2c" && profile.i2c_buses && Object.keys(profile.i2c_buses).length > 0) {
           // STM32 I2C: bus selector (selecting bus sets shared SDA/SCL for all I2C parts)
@@ -1979,7 +2019,9 @@
         } else {
           for (const pinDef of sigPins) {
             const curPin = this.store.getInstancePinValue(inst, pinDef.role);
-            const pinIssues = instIssues.filter((i) => i.role === pinDef.role);
+            const pinIssues = instIssues.filter(
+              (i) => i.role === pinDef.role || (part.shape === "spi" && pinDef.bus && i.code === "spi_bus_mismatch")
+            );
 
             const pair = document.createElement("span");
             pair.className = "wiring-subpair";
@@ -2020,12 +2062,17 @@
 
         row.append(head, body);
 
-        // Shared I2C bus warning note (§16.3 & brief item 3)
+        // Shared I2C / SPI bus warning note (§16.3, §42.3)
         if (part.shape === "i2c") {
           const i2cNote = document.createElement("div");
           i2cNote.className = "wiring-i2c-note";
           i2cNote.textContent = "Bus I2C dùng chung: đổi SDA/SCL áp dụng cho mọi thiết bị I2C.";
           row.appendChild(i2cNote);
+        } else if (part.shape === "spi") {
+          const spiNote = document.createElement("div");
+          spiNote.className = "wiring-i2c-note";
+          spiNote.textContent = "Bus SPI dùng chung: đổi CLK (SCK) / DIN (MOSI) / DOUT (MISO) áp dụng cho mọi thiết bị SPI; mỗi thiết bị dùng chân CS riêng.";
+          row.appendChild(spiNote);
         }
 
         // Row-level issues without specific role

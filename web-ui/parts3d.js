@@ -2085,6 +2085,9 @@ export const PARTS3D_REGISTRY = {
   // Phase P3 (§35.6)
   ds18b20: buildDs18b20,
   ws2812: buildWs2812,
+  // Phase P4.0 (§42.8)
+  max7219: buildMax7219,
+  mcp3008: buildMcp3008,
 };
 
 /* ========================================================================= */
@@ -3503,6 +3506,306 @@ function buildWs2812(partDef, _canvases = null, inst = null) {
         ledInstanced.instanceColor.needsUpdate = true;
       }
       redrawLabel(litCount, unsupported);
+    },
+  };
+}
+
+/* ========================================================================= */
+/* Phase P4.0 (§42.8): MAX7219 FC-16 (InstancedMesh) & MCP3008 DIP-16 ADC    */
+/* ========================================================================= */
+
+const _max7219TmpColor = new THREE.Color();
+
+function buildMax7219(partDef, _canvases = null, inst = null) {
+  const group = new THREE.Group();
+  const count = Math.max(
+    1,
+    Math.min(4, Math.round(Number(inst?._count ?? inst?._draftProps?.count ?? 1) || 1))
+  );
+  const initUnsupported = Boolean(inst?._unsupported);
+
+  // FC-16 module dimensions: ~32 x 32 mm per module, chained horizontally along X (mod 0 on left / -X)
+  const modW = 32;
+  const modD = 32;
+  const modGap = 0.6;
+  const headerPad = 6.0;
+  const pcbW = count * modW + Math.max(0, count - 1) * modGap + headerPad * 2;
+  const pcbD = modD;
+  const pcbH = 1.6;
+  const blockH = 5.6;
+
+  const pcbMat = new THREE.MeshStandardMaterial({
+    color: initUnsupported ? 0x334155 : 0x166534,
+    roughness: 0.55,
+    metalness: 0.12,
+    transparent: initUnsupported,
+    opacity: initUnsupported ? 0.55 : 1.0,
+  });
+  const pcb = new THREE.Mesh(new THREE.BoxGeometry(pcbW, pcbH, pcbD), pcbMat);
+  pcb.position.set(0, pcbH / 2, 0);
+  group.add(pcb);
+
+  // Left 5-pin input header (VCC, GND, DIN, CS, CLK) and right decorative DOUT header
+  const leftX = -pcbW / 2 + 2.8;
+  const rightX = pcbW / 2 - 2.8;
+  const anchors = {
+    vcc: [leftX, 5.0, -5.08],
+    gnd: [leftX, 5.0, -2.54],
+    din: [leftX, 5.0, 0.0],
+    cs: [leftX, 5.0, 2.54],
+    clk: [leftX, 5.0, 5.08],
+    dout: [rightX, 5.0, 0.0],
+  };
+  addPinHeaderStrip(
+    group,
+    { vcc: anchors.vcc, gnd: anchors.gnd, din: anchors.din, cs: anchors.cs, clk: anchors.clk },
+    pcbH
+  );
+  addPinHeaderStrip(
+    group,
+    {
+      out_vcc: [rightX, 5.0, -5.08],
+      out_gnd: [rightX, 5.0, -2.54],
+      dout: anchors.dout,
+      out_cs: [rightX, 5.0, 2.54],
+      out_clk: [rightX, 5.0, 5.08],
+    },
+    pcbH
+  );
+
+  // Dark matrix housing block per module
+  const housingMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.65,
+    metalness: 0.08,
+  });
+  const modsTotalW = count * modW + Math.max(0, count - 1) * modGap;
+  const firstModCenterX = -modsTotalW / 2 + modW / 2;
+
+  for (let m = 0; m < count; m++) {
+    const mx = firstModCenterX + m * (modW + modGap);
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(modW - 1.2, blockH, modD - 1.2), housingMat);
+    housing.position.set(mx, pcbH + blockH / 2, 0);
+    group.add(housing);
+  }
+
+  // ONE single THREE.InstancedMesh for all count * 64 LEDs (§42.8)
+  const totalLeds = count * 64;
+  const ledGeo = new THREE.CylinderGeometry(1.32, 1.32, 0.7, 12);
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const ledInstanced = new THREE.InstancedMesh(ledGeo, ledMat, totalLeds);
+  const dummy = new THREE.Object3D();
+  const pitch = 3.55;
+  const offR = 0.16;
+  const offG = 0.09;
+  const offB = 0.11;
+  const onR = 1.0;
+  const onG = 0.16;
+  const onB = 0.16;
+
+  let idx = 0;
+  for (let m = 0; m < count; m++) {
+    const mx = firstModCenterX + m * (modW + modGap);
+    for (let r = 0; r < 8; r++) {
+      const lz = (r - 3.5) * pitch;
+      for (let c = 0; c < 8; c++) {
+        const lx = mx + (c - 3.5) * pitch;
+        dummy.position.set(lx, pcbH + blockH + 0.25, lz);
+        dummy.updateMatrix();
+        ledInstanced.setMatrixAt(idx, dummy.matrix);
+        _max7219TmpColor.setRGB(offR, offG, offB);
+        ledInstanced.setColorAt(idx, _max7219TmpColor);
+        idx += 1;
+      }
+    }
+  }
+  ledInstanced.instanceMatrix.needsUpdate = true;
+  if (ledInstanced.instanceColor) ledInstanced.instanceColor.needsUpdate = true;
+  group.add(ledInstanced);
+
+  const lastRows = new Array(count).fill("0000000000000000");
+  const lastInt = new Array(count).fill(-1);
+  let litCount = 0;
+  let lastUnsupported = initUnsupported;
+
+  const totalSize = [pcbW, pcbH + blockH + 1.2, pcbD];
+  return {
+    group,
+    size: totalSize,
+    anchors: ensureAllCatalogPinAnchors(anchors, partDef, totalSize),
+    instancedLedMesh: ledInstanced,
+    getVisualState() {
+      return { active: litCount > 0, litCount, count };
+    },
+    updateState(st) {
+      const mods = Array.isArray(st?.mods) ? st.mods : [];
+      const unsupported = Boolean(st?.unsupported);
+      if (unsupported !== lastUnsupported) {
+        lastUnsupported = unsupported;
+        pcbMat.color.setHex(unsupported ? 0x334155 : 0x166534);
+        pcbMat.transparent = unsupported;
+        pcbMat.opacity = unsupported ? 0.55 : 1.0;
+      }
+      let nextLit = 0;
+      let dirty = false;
+      for (let m = 0; m < count; m++) {
+        const raw = mods[m];
+        const rawRows = typeof raw?.rows === "string" ? raw.rows.trim().toLowerCase() : "";
+        const rowsHex = !unsupported && /^[0-9a-f]{16}$/.test(rawRows) ? rawRows : "0000000000000000";
+        const rawInt = Number(raw?.intensity);
+        const intensity = Number.isInteger(rawInt) && rawInt >= 0 && rawInt <= 15 ? rawInt : 0;
+        const opacity = 0.22 + (0.78 * intensity) / 15;
+        const needUpdate = lastRows[m] !== rowsHex || lastInt[m] !== intensity;
+        if (needUpdate) {
+          lastRows[m] = rowsHex;
+          lastInt[m] = intensity;
+          dirty = true;
+        }
+        for (let r = 0; r < 8; r++) {
+          const byteVal = parseInt(rowsHex.slice(r * 2, r * 2 + 2), 16) || 0;
+          for (let c = 0; c < 8; c++) {
+            const on = Boolean((byteVal >> (7 - c)) & 1);
+            if (on) nextLit += 1;
+            if (needUpdate) {
+              const li = m * 64 + r * 8 + c;
+              if (on) {
+                _max7219TmpColor.setRGB(
+                  offR + (onR - offR) * opacity,
+                  offG + (onG - offG) * opacity,
+                  offB + (onB - offB) * opacity
+                );
+              } else {
+                _max7219TmpColor.setRGB(offR, offG, offB);
+              }
+              ledInstanced.setColorAt(li, _max7219TmpColor);
+            }
+          }
+        }
+      }
+      litCount = nextLit;
+      if (dirty && ledInstanced.instanceColor) {
+        ledInstanced.instanceColor.needsUpdate = true;
+      }
+    },
+  };
+}
+
+function buildMcp3008(partDef) {
+  // Blue MCP3008 breakout PCB (~30 x 6.5 x 22 mm) with DIP-16 IC, SPI/power header & CH0..CH7 row
+  const group = new THREE.Group();
+  const pcbW = 30;
+  const pcbH = 1.8;
+  const pcbD = 22;
+
+  const pcb = new THREE.Mesh(
+    new THREE.BoxGeometry(pcbW, pcbH, pcbD),
+    new THREE.MeshLambertMaterial({ color: 0x1d4ed8 })
+  );
+  pcb.position.y = pcbH / 2;
+  group.add(pcb);
+
+  // Corner brass mounting pads
+  const padMat = new THREE.MeshLambertMaterial({ color: 0xd4a84f });
+  for (const [mx, mz] of [[-12.5, -8.5], [12.5, -8.5], [-12.5, 8.5], [12.5, 8.5]]) {
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 1.9, 10), padMat);
+    hole.position.set(mx, pcbH / 2 + 0.05, mz);
+    group.add(hole);
+  }
+
+  // DIP-16 black plastic IC body
+  const icW = 19.2;
+  const icH = 3.2;
+  const icD = 6.6;
+  const icBody = new THREE.Mesh(
+    new THREE.BoxGeometry(icW, icH, icD),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.52, metalness: 0.14 })
+  );
+  icBody.position.set(0, pcbH + icH / 2, 0);
+  group.add(icBody);
+
+  // Pin-1 notch on left (-X) side of DIP-16
+  const notch = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.2, 1.2, icH + 0.1, 12),
+    new THREE.MeshLambertMaterial({ color: 0x334155 })
+  );
+  notch.position.set(-icW / 2 + 0.4, pcbH + icH / 2, 0);
+  group.add(notch);
+
+  // 16 silver DIP legs (8 along -Z, 8 along +Z)
+  const legMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.72, roughness: 0.28 });
+  for (let i = 0; i < 8; i++) {
+    const lx = -8.89 + i * 2.54;
+    for (const sz of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.2, 1.1), legMat);
+      leg.position.set(lx, pcbH + 1.0, sz * (icD / 2 + 0.45));
+      group.add(leg);
+    }
+  }
+
+  // Live readout label on top of DIP-16 IC
+  const { tex, canvas, ctx } = makeLabelTexture("MCP3008\n0:0 1:0 mV", {
+    bg: "#0f172a",
+    fg: "#e2e8f0",
+    w: 256,
+    h: 96,
+    fontSize: 22,
+  });
+  const lbl = new THREE.Mesh(new THREE.PlaneGeometry(icW - 2.2, icD - 1.2), new THREE.MeshBasicMaterial({ map: tex }));
+  lbl.rotation.x = -Math.PI / 2;
+  lbl.position.set(0.4, pcbH + icH + 0.06, 0);
+  group.add(lbl);
+
+  // Top header (-Z): VDD, VREF, GND, CLK, DOUT, DIN, CS
+  const topRoles = ["vcc", "vref", "gnd", "clk", "dout", "din", "cs"];
+  const anchors = {};
+  const topPins = {};
+  topRoles.forEach((role, i) => {
+    const pos = [-7.62 + i * 2.54, 4.8, -8.5];
+    anchors[role] = pos;
+    topPins[role] = pos;
+  });
+  // Bottom header (+Z): CH0..CH7
+  const botPins = {};
+  for (let i = 0; i < 8; i++) {
+    const role = `ch${i}`;
+    const pos = [-8.89 + i * 2.54, 4.8, 8.5];
+    anchors[role] = pos;
+    botPins[role] = pos;
+  }
+  addPinHeaderStrip(group, topPins, pcbH);
+  addPinHeaderStrip(group, botPins, pcbH);
+
+  let lastKey = "";
+  const redraw = (ch0, ch1) => {
+    const key = `${ch0}|${ch1}`;
+    if (key === lastKey) return;
+    lastKey = key;
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#93c5fd";
+    ctx.font = "700 24px ui-monospace, Consolas, monospace";
+    ctx.fillText("MCP3008 (10b)", canvas.width / 2, 28);
+    ctx.fillStyle = "#fde68a";
+    ctx.font = "700 22px ui-monospace, Consolas, monospace";
+    ctx.fillText(`CH0:${ch0}  CH1:${ch1} mV`, canvas.width / 2, 68);
+    tex.needsUpdate = true;
+  };
+  redraw(0, 0);
+
+  const totalSize = [pcbW, 6.4, pcbD];
+  return {
+    group,
+    size: totalSize,
+    anchors: ensureAllCatalogPinAnchors(anchors, partDef, totalSize),
+    getVisualState() {
+      return { active: true };
+    },
+    updateState(st) {
+      const c0 = Math.round(Number(st?.ch0) || 0);
+      const c1 = Math.round(Number(st?.ch1) || 0);
+      redraw(c0, c1);
     },
   };
 }

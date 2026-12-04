@@ -369,6 +369,8 @@ function createEmptyHwState() {
     pca: { freq: 50, activeMask: 0 },
     ds18b20: { temps: [25000], sensors: 1, selectedId: 0 },
     ws2812: { pixels: [], ts: 0 },
+    max7219: { mods: [], ts: 0 },
+    mcp3008: { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0 },
     uartActivity: {}, // port -> { txUntil, rxUntil }
     keypadHeldKeys: [],
     motorAnimStates: Array.from({ length: 2 }, () => ({
@@ -3001,6 +3003,12 @@ class Scene3DWorkbench {
           ? {
               ...inst,
               _count: Math.max(1, Math.min(64, Math.round(Number(this.store.getInstancePropValue(inst, "count")) || 8))),
+              _unsupported: isUnsupported,
+            }
+          : inst.type === "max7219"
+          ? {
+              ...inst,
+              _count: Math.max(1, Math.min(4, Math.round(Number(this.store.getInstancePropValue(inst, "count")) || 1))),
               _unsupported: isUnsupported,
             }
           : inst;
@@ -6770,6 +6778,31 @@ class Scene3DWorkbench {
         this._scheduleWs28123dFlush();
         return;
       }
+      case "max7219": {
+        const mods = Array.isArray(ev.mods)
+          ? ev.mods.map((m) => {
+              const rawRows = typeof m?.rows === "string" ? m.rows.trim().toLowerCase() : "";
+              const rows = /^[0-9a-f]{16}$/.test(rawRows) ? rawRows : "0000000000000000";
+              const rawInt = Number(m?.intensity);
+              const intensity = Number.isInteger(rawInt) && rawInt >= 0 && rawInt <= 15 ? rawInt : 0;
+              return { rows, intensity };
+            })
+          : [];
+        hs.max7219 = { mods, ts: Number(ev.ts) || 0 };
+        if (this.mode !== "3d" || !this.renderer) return;
+        this._scheduleWs28123dFlush();
+        return;
+      }
+      case "mcp3008": {
+        if (!hs.mcp3008) hs.mcp3008 = { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0 };
+        for (let ch = 0; ch < 8; ch++) {
+          const k = `ch${ch}`;
+          if (ev[k] !== undefined && Number.isFinite(Number(ev[k]))) {
+            hs.mcp3008[k] = Math.max(0, Math.min(5500, Math.round(Number(ev[k]))));
+          }
+        }
+        break;
+      }
       case "uart_activity": {
         const port = String(ev.port || "UART0").toUpperCase();
         const dir = String(ev.dir || "").toLowerCase();
@@ -6799,6 +6832,9 @@ class Scene3DWorkbench {
           st.tone = { freq: 0 };
           if (!ev.keepWs2812) {
             st.ws2812 = { pixels: [], ts: 0 };
+          }
+          if (!ev.keepMax7219) {
+            st.max7219 = { mods: [], ts: 0 };
           }
           for (let i = 0; i < 2; i++) {
             st.motors[i] = { dir: 0, duty: 0, brake: false };
@@ -7357,6 +7393,12 @@ class Scene3DWorkbench {
         const pixels = this.ws2812Pixels(inst.id) || [];
         const unsupported = Boolean(this._unsupportedInstIds?.has(inst.id));
         built.updateState({ pixels, unsupported });
+      } else if (inst.type === "max7219") {
+        const mods = this._normalizedMax7219Mods(inst.id) || [];
+        const unsupported = Boolean(this._unsupportedInstIds?.has(inst.id));
+        built.updateState({ mods, unsupported });
+      } else if (inst.type === "mcp3008") {
+        built.updateState(hs.mcp3008 || { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0 });
       }
     }
   }
@@ -7851,6 +7893,36 @@ class Scene3DWorkbench {
     return out;
   }
 
+  _normalizedMax7219Mods(instId) {
+    if (!instId || !this.store) return null;
+    const inst = this.store.getInstance(instId);
+    if (!inst || inst.type !== "max7219") return null;
+    const count = Math.max(1, Math.min(4, Math.round(Number(this.store.getInstancePropValue(inst, "count")) || 1)));
+    const nid = inst.node || this.store.getFirstNodeId?.() || "main";
+    const hs = this._getNodeHwState(nid);
+    const rawMods = Array.isArray(hs.max7219?.mods) ? hs.max7219.mods : [];
+    const out = new Array(count);
+    for (let i = 0; i < count; i++) {
+      const m = rawMods[i];
+      const rawRows = typeof m?.rows === "string" ? m.rows.trim().toLowerCase() : "";
+      const rows = /^[0-9a-f]{16}$/.test(rawRows) ? rawRows : "0000000000000000";
+      const rawInt = Number(m?.intensity);
+      const intensity = Number.isInteger(rawInt) && rawInt >= 0 && rawInt <= 15 ? rawInt : 0;
+      out[i] = { rows, intensity };
+    }
+    return out;
+  }
+
+  /**
+   * Phase P4.0 (§42.8): Return MAX7219 rows hex array (length = count, default "0000000000000000"),
+   * or null if instId is invalid / not a max7219 instance. Consistent across 2D and 3D modes.
+   */
+  matrixRows(instId) {
+    const mods = this._normalizedMax7219Mods(instId);
+    if (!mods) return null;
+    return mods.map((m) => m.rows);
+  }
+
   partVisualState(instId) {
     const inst = this.store?.getInstance?.(instId);
     if (inst?.type === "ws2812") {
@@ -7861,6 +7933,20 @@ class Scene3DWorkbench {
         if (hex && hex !== "000000") litCount++;
       }
       return { active: litCount > 0, litCount, count };
+    }
+    if (inst?.type === "max7219") {
+      const rows = this.matrixRows(instId) || [];
+      let litCount = 0;
+      for (const rh of rows) {
+        for (let r = 0; r < 8; r++) {
+          let b = parseInt(rh.slice(r * 2, r * 2 + 2), 16) || 0;
+          while (b) {
+            litCount += b & 1;
+            b >>= 1;
+          }
+        }
+      }
+      return { active: litCount > 0, litCount, count: rows.length };
     }
     const node = this.instanceNodes.get(instId);
     if (this.mode === "3d" && node?.built?.getVisualState) {
@@ -7926,6 +8012,15 @@ class Scene3DWorkbench {
         a2: Number.isFinite(Number(src?.a2)) ? Math.round(Number(src.a2)) : 0,
         a3: Number.isFinite(Number(src?.a3)) ? Math.round(Number(src.a3)) : 0,
       };
+    }
+    if (inst.type === "mcp3008") {
+      const src = hs.mcp3008 || {};
+      const out = {};
+      for (let ch = 0; ch < 8; ch++) {
+        const k = `ch${ch}`;
+        out[k] = Number.isFinite(Number(src[k])) ? Math.round(Number(src[k])) : 0;
+      }
+      return out;
     }
     if (inst.type === "ina219") {
       const src = isActiveNode && this.board?.ina219State ? this.board.ina219State : hs.ina219;
@@ -8121,6 +8216,9 @@ class Scene3DWorkbench {
       },
       ws2812Pixels(instId) {
         return self.ws2812Pixels(instId);
+      },
+      matrixRows(instId) {
+        return self.matrixRows(instId);
       },
       boardModelId(nodeId) {
         return self.boardModelId(nodeId);

@@ -3333,12 +3333,18 @@
         return (i.node || this.getFirstNodeId()) === nid;
       }) || null;
       if (inst && Array.isArray(this.scene?.wires)) {
+        const railMv = (rail) => {
+          const up = String(rail || "").toUpperCase();
+          if (up === "5V" || up === "VBUS") return 5000;
+          if (up === "3V3") return 3300;
+          return null;
+        };
         const vrefWire = this.scene.wires.find((w) => w.inst === inst.id && w.role === "vref" && w.to);
-        if (vrefWire?.to === "5V") return 5000;
-        if (vrefWire?.to === "3V3") return 3300;
+        const vrW = vrefWire ? railMv(vrefWire.to) : null;
+        if (vrW !== null) return vrW;
         const vccWire = this.scene.wires.find((w) => w.inst === inst.id && w.role === "vcc" && w.to);
-        if (vccWire?.to === "5V") return 5000;
-        if (vccWire?.to === "3V3") return 3300;
+        const vcW = vccWire ? railMv(vccWire.to) : null;
+        if (vcW !== null) return vcW;
       }
       const ns = this.isMultiMode() ? this.getNodeState(nid) : null;
       const w = (ns ? ns.vhal?.wiring : this.vhal?.wiring) || {};
@@ -3866,6 +3872,15 @@
               slotOrder.push(s);
             }
           }
+        } else if (part.shape === "spi") {
+          const spi = resolvedWiring.spi;
+          if (spi && typeof spi === "object" && spi[part.type] && typeof spi[part.type] === "object") {
+            const s = `spi.${part.type}`;
+            if (!seen.has(s)) {
+              seen.add(s);
+              slotOrder.push(s);
+            }
+          }
         }
       }
       return slotOrder;
@@ -3918,6 +3933,23 @@
                 ? normPin(i2c.mcp_int[sp.role])
                 : "";
             if (pin) out.push({ slot, role: sp.role, pin });
+          }
+        } else if (part.shape === "spi") {
+          const spi = resolvedWiring.spi;
+          if (!spi || typeof spi !== "object") continue;
+          const devVal = spi[part.type];
+          if (!devVal || typeof devVal !== "object") continue;
+          const slot = `spi.${part.type}`;
+          const spiPins = this.getSpiPinsFromWiring(resolvedWiring, profile);
+          for (const sp of sigPins) {
+            if (sp.role === "cs") {
+              const csPin = normPin(devVal.cs);
+              if (csPin) out.push({ slot, role: "cs", pin: csPin });
+            } else {
+              const busRole = spiBusRoleForDevPin(part.type, sp.role);
+              const pin = normPin(spiPins[busRole]);
+              if (pin) out.push({ slot, role: sp.role, pin });
+            }
           }
         }
       }
@@ -5407,6 +5439,14 @@
             }
           }
 
+          // In 1-board mode, SPI parts auto-inherit active SPI bus pins (SCK/MOSI/MISO) if already wired
+          if (part.shape === "spi" && !this.isMultiMode() && this.profile) {
+            const spiPins = this.getSpiPinsFromWiring(this.vhal.wiring, this.profile);
+            if (spiPins.sck) inst.draft.clk = spiPins.sck;
+            if (spiPins.mosi) inst.draft.din = spiPins.mosi;
+            if (part.type === "mcp3008" && spiPins.miso) inst.draft.dout = spiPins.miso;
+          }
+
           // CAN transceiver auto-assigns a valid same-controller TX/RX pair from profile.cans
           // (in 1-board mode, or in multi-board mode when an explicit target node is provided)
           const hasExplicitPins = Boolean(pins && typeof pins === "object" && Object.values(pins).some((v) => normPin(v)));
@@ -5657,6 +5697,16 @@
             w.i2c = false;
           }
         }
+      } else if (parsed.shape === "spi") {
+        if (w.spi && typeof w.spi === "object") {
+          delete w.spi[parsed.type];
+          const anyLeft = SPI_DEVICE_TYPES.some((t) => w.spi[t] && typeof w.spi[t] === "object");
+          if (!anyLeft) {
+            delete w.spi;
+          } else if (parsed.type === "mcp3008" && !w.spi.mcp3008) {
+            delete w.spi.miso;
+          }
+        }
       }
     }
 
@@ -5761,6 +5811,29 @@
         }
         w.i2c[part.type] = hasExtraPins ? { addr: addrVal, ...extraPins } : addrVal;
         inst.slot = `i2c.${part.type}`;
+      } else if (part.shape === "spi") {
+        if (!w.spi || typeof w.spi !== "object") {
+          w.spi = {};
+        }
+        const sck = normPin(draft.clk);
+        const mosi = normPin(draft.din);
+        const miso = normPin(draft.dout);
+        if (sck) w.spi.sck = sck;
+        if (mosi) w.spi.mosi = mosi;
+        if (miso) w.spi.miso = miso;
+        if (part.type === "max7219") {
+          const cnt = Number(props.count);
+          w.spi.max7219 = {
+            cs: normPin(draft.cs),
+            count: Number.isInteger(cnt) && cnt >= 1 && cnt <= 4 ? cnt : 1,
+          };
+        } else if (part.type === "mcp3008") {
+          w.spi.mcp3008 = {
+            cs: normPin(draft.cs),
+            vref_mv: this.computeMcp3008VrefMv(inst.id, nid),
+          };
+        }
+        inst.slot = `spi.${part.type}`;
       }
 
       delete inst.draft;
@@ -5823,6 +5896,32 @@
                 if (nextSda) w.i2c.sda = nextSda;
                 if (nextScl) w.i2c.scl = nextScl;
               }
+            }
+            return;
+          }
+          if (part.shape === "spi") {
+            if (!w.spi || typeof w.spi !== "object") w.spi = {};
+            for (const [role, pin] of Object.entries(pinsMap)) {
+              const clean = normPin(pin);
+              if (!clean) continue;
+              if (role === "cs") {
+                if (!w.spi[part.type] || typeof w.spi[part.type] !== "object") {
+                  w.spi[part.type] =
+                    part.type === "max7219"
+                      ? { cs: clean, count: 1 }
+                      : { cs: clean, vref_mv: this.computeMcp3008VrefMv(inst.id, nid) };
+                } else {
+                  w.spi[part.type].cs = clean;
+                }
+              } else {
+                const busRole = spiBusRoleForDevPin(part.type, role);
+                if (busRole === "sck" || busRole === "mosi" || busRole === "miso") {
+                  w.spi[busRole] = clean;
+                }
+              }
+            }
+            if (prof?.family !== "esp32") {
+              delete w.spi.bus;
             }
             return;
           }
@@ -5998,6 +6097,29 @@
             return;
           }
 
+          if (part.shape === "spi") {
+            if (!w.spi || typeof w.spi !== "object") w.spi = {};
+            if (role === "cs") {
+              if (!w.spi[part.type] || typeof w.spi[part.type] !== "object") {
+                w.spi[part.type] =
+                  part.type === "max7219"
+                    ? { cs: cleanPin, count: 1 }
+                    : { cs: cleanPin, vref_mv: this.computeMcp3008VrefMv(inst.id, nid) };
+              } else {
+                w.spi[part.type].cs = cleanPin;
+              }
+              return;
+            }
+            const busRole = spiBusRoleForDevPin(part.type, role);
+            if (busRole === "sck" || busRole === "mosi" || busRole === "miso") {
+              w.spi[busRole] = cleanPin;
+              if (prof?.family !== "esp32") {
+                delete w.spi.bus;
+              }
+            }
+            return;
+          }
+
           if (!pinDef) return false;
 
           if (part.shape === "list") {
@@ -6064,6 +6186,59 @@
     }
 
     /**
+     * Set SPI bus (fills default SCK/MOSI/MISO from profile.spis; on ESP32 records explicit bus when chosen).
+     */
+    setSpiBus(busName, promoteInstId = null, targetNodeId = null) {
+      const promoteTarget = promoteInstId ? this.getInstance(promoteInstId) : null;
+      const nid = promoteTarget
+        ? this._resolveInstanceNodeId(promoteTarget, targetNodeId)
+        : targetNodeId || this.getActiveNodeId();
+      const ns = this.isMultiMode() ? this.getNodeState(nid) : null;
+      const prof = ns ? ns.profile : this.profile;
+      const cfg = prof?.spis?.[busName];
+      if (!cfg || typeof cfg !== "object") return false;
+      const defSck = Array.isArray(cfg.sck) && cfg.sck.length > 0 ? normPin(cfg.sck[0]) : "";
+      const defMosi = Array.isArray(cfg.mosi) && cfg.mosi.length > 0 ? normPin(cfg.mosi[0]) : "";
+      const defMiso = Array.isArray(cfg.miso) && cfg.miso.length > 0 ? normPin(cfg.miso[0]) : "";
+
+      return this._commitCommand(
+        `Đổi bus SPI → ${busName}`,
+        () => {
+          const w = ns ? ns.vhal.wiring : this.vhal.wiring;
+          if (!w.spi || typeof w.spi !== "object") w.spi = {};
+          if (prof?.family === "esp32") {
+            w.spi.bus = busName;
+            if (defSck) w.spi.sck = defSck;
+            if (defMosi) w.spi.mosi = defMosi;
+            if (defMiso && (w.spi.mcp3008 || promoteTarget?.type === "mcp3008")) {
+              w.spi.miso = defMiso;
+            }
+          } else {
+            delete w.spi.bus;
+            if (defSck) w.spi.sck = defSck;
+            if (defMosi) w.spi.mosi = defMosi;
+            if (defMiso && (w.spi.mcp3008 || promoteTarget?.type === "mcp3008")) {
+              w.spi.miso = defMiso;
+            }
+          }
+          if (promoteInstId) {
+            const inst = this.getInstance(promoteInstId);
+            if (inst && inst.slot === null) {
+              if (this.isMultiMode() && !inst.node) inst.node = nid;
+              const nextDraft = { ...(inst.draft || {}) };
+              if (defSck) nextDraft.clk = defSck;
+              if (defMosi) nextDraft.din = defMosi;
+              if (inst.type === "mcp3008" && defMiso) nextDraft.dout = defMiso;
+              inst.draft = nextDraft;
+              this._tryPromoteDraft(inst, nid);
+            }
+          }
+        },
+        { affectsVhal: true, affectsScene: true, targetNodeId: nid }
+      );
+    }
+
+    /**
      * Set a property on an instance.
      */
     setInstanceProp(instId, field, value) {
@@ -6101,6 +6276,15 @@
                 w.i2c[part.type] = value;
               }
             }
+            return;
+          }
+
+          if (part.shape === "spi") {
+            if (!w.spi || typeof w.spi !== "object") w.spi = {};
+            if (!w.spi[part.type] || typeof w.spi[part.type] !== "object") {
+              w.spi[part.type] = {};
+            }
+            w.spi[part.type][field] = value;
             return;
           }
 
@@ -6149,6 +6333,13 @@
     setWire(instId, role, { color = undefined, via = undefined, to = undefined } = {}) {
       const target = this.getInstance(instId);
       if (!target) return false;
+      const nid = this._resolveInstanceNodeId(target);
+      const affectsMcpVref =
+        target.type === "mcp3008" &&
+        (role === "vref" || role === "vcc") &&
+        to !== undefined &&
+        target.slot !== null &&
+        target.slot !== undefined;
       return this._commitCommand(
         `Sửa dây ${target.name}.${role}`,
         () => {
@@ -6163,8 +6354,11 @@
             if (to) entry.to = to;
             else delete entry.to;
           }
+          if (affectsMcpVref) {
+            this._syncMcp3008VrefInWiring(instId, nid);
+          }
         },
-        { affectsVhal: false, affectsScene: true }
+        { affectsVhal: affectsMcpVref, affectsScene: true, targetNodeId: nid }
       );
     }
 
@@ -6338,12 +6532,19 @@
     removePowerWire(instId, role) {
       const exists = this.scene.wires.some((w) => w.inst === instId && w.role === role && w.to);
       if (!exists) return false;
+      const target = this.getInstance(instId);
+      const nid = target ? this._resolveInstanceNodeId(target) : this.getActiveNodeId();
+      const affectsMcpVref =
+        Boolean(target && target.type === "mcp3008" && (role === "vref" || role === "vcc") && target.slot != null);
       return this._commitCommand(
         `Gỡ dây nguồn ${role}`,
         () => {
           this.scene.wires = this.scene.wires.filter((w) => !(w.inst === instId && w.role === role && w.to));
+          if (affectsMcpVref) {
+            this._syncMcp3008VrefInWiring(instId, nid);
+          }
         },
-        { affectsVhal: false, affectsScene: true }
+        { affectsVhal: affectsMcpVref, affectsScene: true, targetNodeId: nid }
       );
     }
 

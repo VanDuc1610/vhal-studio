@@ -630,6 +630,12 @@
                     <select id="bus-filter-node" class="select-input" aria-label="Lọc theo node">
                       <option value="__all__">Tất cả node</option>
                     </select>
+                    <select id="bus-filter-device" class="select-input" aria-label="Lọc theo thiết bị SPI" title="Filter by SPI device" hidden>
+                      <option value="__all__">Tất cả thiết bị</option>
+                      <option value="max7219">MAX7219</option>
+                      <option value="mcp3008">MCP3008</option>
+                      <option value="__none__">(không CS)</option>
+                    </select>
                     <input
                       id="bus-filter-addr"
                       class="serial-input bus-filter-input"
@@ -646,7 +652,7 @@
                   </div>
                 </div>
                 <div class="bus-log-wrap">
-                  <div class="bus-log-header" aria-hidden="true">
+                  <div id="bus-log-header" class="bus-log-header" aria-hidden="true">
                     <span>Thời gian</span>
                     <span>Từ → Đến</span>
                     <span>Addr / ID / MAC</span>
@@ -655,7 +661,7 @@
                     <span class="bus-col-ack">TT</span>
                   </div>
                   <div id="bus-log-list" class="bus-log-list" role="log" aria-live="off">
-                    <div id="bus-empty-hint" class="bus-empty-hint">Chưa có khung I2C / CAN / ESP-NOW nào được ghi nhận trên bus.</div>
+                    <div id="bus-empty-hint" class="bus-empty-hint">Chưa có khung I2C / CAN / ESP-NOW / SPI nào được ghi nhận trên bus.</div>
                   </div>
                 </div>
               </section>
@@ -1265,6 +1271,33 @@
                           <span id="ws2812-unsupported-note" class="ws2812-unsupported-note" hidden>Chưa hỗ trợ trên Renode</span>
                         </div>
                         <div id="ws2812-grid" class="ws2812-grid" role="group" aria-label="Dải LED RGB WS2812"></div>
+                      </div>
+                    </div>
+
+                    <div id="max7219-module" class="pcb-module max7219-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">MAX7219 (8×8 SPI)</span>
+                        <span id="max7219-label" class="silk-sub">1 module</span>
+                      </div>
+                      <div class="max7219-body env-sensor-body">
+                        <div class="env-meta-row">
+                          <span id="max7219-status-pill" class="env-meta-pill">0 LED sáng</span>
+                          <span id="max7219-unsupported-note" class="ws2812-unsupported-note" hidden>Chưa hỗ trợ trên engine này</span>
+                        </div>
+                        <div id="max7219-grid" class="max7219-grid" role="group" aria-label="Ma trận LED 8×8 MAX7219"></div>
+                      </div>
+                    </div>
+
+                    <div id="mcp3008-module" class="pcb-module mcp3008-module" hidden>
+                      <div class="module-header">
+                        <span class="silk-label">MCP3008 (ADC 10 bit)</span>
+                        <span id="mcp3008-label" class="silk-sub">SPI · VREF 3,3 V</span>
+                      </div>
+                      <div class="mcp3008-body env-sensor-body">
+                        <div class="env-meta-row">
+                          <span id="mcp3008-vref-pill" class="env-meta-pill" title="Reference voltage (VREF)">VREF: 3300 mV (3.30 V)</span>
+                        </div>
+                        <div id="mcp3008-rows" class="mcp3008-rows" role="group" aria-label="8 kênh điện áp MCP3008"></div>
                       </div>
                     </div>
                   </div>

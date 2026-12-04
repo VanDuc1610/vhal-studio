@@ -10,6 +10,7 @@
     uart: "UART",
     i2c: "I2C",
     can: "CAN",
+    spi: "SPI",
   };
 
   const FUNC_SHORT = {
@@ -21,6 +22,7 @@
     uart: "UART",
     i2c: "I2C",
     can: "CAN",
+    spi: "SPI",
   };
 
   const LEGEND_FUNCS = [
@@ -32,6 +34,7 @@
     ["uart", "UART"],
     ["i2c", "I2C"],
     ["can", "CAN"],
+    ["spi", "SPI"],
   ];
 
   const LEVEL_VI = {
@@ -114,7 +117,7 @@
     if (m) return { name: m[1], kind: "tim" };
     m = s.match(/^(ADC\d+)_/);
     if (m) return { name: m[1], kind: "adc" };
-    m = s.match(/^(SPI\d+)_/);
+    m = s.match(/^((?:V|H|F)?SPI\d*)_/);
     if (m) return { name: m[1], kind: "spi" };
     m = s.match(/^((?:FD)?CAN\d+)_/);
     if (m) return { name: m[1], kind: "can" };
@@ -2193,6 +2196,11 @@
           const note = document.createElement("div");
           note.className = "config-choice-why";
           note.textContent = "Bitrate và bộ lọc CAN/FDCAN được cấu hình trong code HAL và quan sát tại tab Bus.";
+          form.appendChild(note);
+        } else if (item.kind === "spi") {
+          const note = document.createElement("div");
+          note.className = "config-choice-why";
+          note.textContent = "Mode SPI (CPOL/CPHA), thứ tự bit và tần số SCK được cấu hình trong firmware và quan sát tại tab Bus (spi-*).";
           form.appendChild(note);
         }
 

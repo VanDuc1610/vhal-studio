@@ -428,6 +428,38 @@
       this._ws2812Dirty = false;
       this._lastWs2812Key = null;
 
+      // Phase P4.0 (§42.8): MAX7219 (1..4 8x8 SPI matrix) & MCP3008 (8-ch 10-bit SPI ADC)
+      this.max7219ModuleEl = document.getElementById("max7219-module");
+      this.max7219LabelEl = document.getElementById("max7219-label");
+      this.max7219StatusPillEl = document.getElementById("max7219-status-pill");
+      this.max7219UnsupportedNoteEl = document.getElementById("max7219-unsupported-note");
+      this.max7219GridEl = document.getElementById("max7219-grid");
+      this.max7219Count = 1;
+      this.max7219Mods = [{ rows: "0000000000000000", intensity: 0 }];
+      this.max7219RenderedRows = [""];
+      this.max7219RenderedInt = [-1];
+      this.max7219PixelEls = [];
+      this.max7219LastTs = 0;
+      this._max7219LastFlushMs = 0;
+      this._max7219RafId = null;
+      this._max7219TimerId = null;
+      this._max7219Dirty = false;
+      this._lastMax7219Key = null;
+
+      this.mcp3008ModuleEl = document.getElementById("mcp3008-module");
+      this.mcp3008LabelEl = document.getElementById("mcp3008-label");
+      this.mcp3008VrefPillEl = document.getElementById("mcp3008-vref-pill");
+      this.mcp3008RowsEl = document.getElementById("mcp3008-rows");
+      this.mcp3008VrefMv = 3300;
+      this.mcp3008State = { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0 };
+      this.mcp3008SendState = { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0, lastSentAt: 0, timerId: null };
+      this.mcp3008Sliders = {};
+      this.mcp3008Readouts = {};
+      this.mcp3008QuickBtns = [];
+      this._mcp3008ActiveDragCh = null;
+      this._mcp3008FeatureSupported = true;
+      this._lastMcp3008Key = null;
+
       this.adcValues = new Array(ADC_COUNT).fill(0);
       this.adcThrottleState = Array.from({ length: ADC_COUNT }, () => ({
         lastSentAt: 0,
@@ -478,6 +510,8 @@
       this._initIna219();
       this._initDs18b20();
       this._initWs2812();
+      this._initMax7219();
+      this._initMcp3008();
       this._initKeyboardShortcuts();
       this.clearOled();
     }
@@ -3711,6 +3745,362 @@
       this._scheduleWs2812Render({ immediate: true });
     }
 
+    /* ---------- Phase P4.0 (§42.8): MAX7219 (1..4 8x8 matrix) & MCP3008 (8-ch ADC) ---------- */
+    _normalizeMax7219Mods(modsInput, count = this.max7219Count) {
+      const n = Math.max(1, Math.min(4, Math.round(Number(count) || 1)));
+      const arr = Array.isArray(modsInput) ? modsInput : [];
+      const out = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const m = arr[i];
+        const rawRows = typeof m?.rows === "string" ? m.rows.trim().toLowerCase() : "";
+        const rows = /^[0-9a-f]{16}$/.test(rawRows) ? rawRows : "0000000000000000";
+        const rawInt = Number(m?.intensity);
+        const intensity = Number.isInteger(rawInt) && rawInt >= 0 && rawInt <= 15 ? rawInt : 0;
+        out[i] = { rows, intensity };
+      }
+      return out;
+    }
+
+    _rebuildMax7219Grid(count = this.max7219Count) {
+      const n = Math.max(1, Math.min(4, Math.round(Number(count) || 1)));
+      this.max7219Count = n;
+      this.max7219Mods = this._normalizeMax7219Mods(this.max7219Mods, n);
+      this.max7219RenderedRows = new Array(n).fill("");
+      this.max7219RenderedInt = new Array(n).fill(-1);
+      this.max7219PixelEls = [];
+      if (!this.max7219GridEl) return;
+      this.max7219GridEl.textContent = "";
+      this.max7219GridEl.dataset.count = String(n);
+      const frag = document.createDocumentFragment();
+      for (let m = 0; m < n; m++) {
+        const modWrap = document.createElement("div");
+        modWrap.className = "max7219-mod";
+        modWrap.dataset.mod = String(m);
+        const cells = new Array(64);
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const cell = document.createElement("span");
+            cell.className = "max7219-pixel";
+            cell.dataset.mod = String(m);
+            cell.dataset.row = String(r);
+            cell.dataset.col = String(c);
+            cell.dataset.on = "0";
+            modWrap.appendChild(cell);
+            cells[r * 8 + c] = cell;
+          }
+        }
+        frag.appendChild(modWrap);
+        this.max7219PixelEls.push(cells);
+      }
+      this.max7219GridEl.appendChild(frag);
+      this._flushMax7219Render();
+    }
+
+    _flushMax7219Render() {
+      this._max7219Dirty = false;
+      this._max7219LastFlushMs = performance.now();
+      const n = this.max7219Count;
+      const mods = this._normalizeMax7219Mods(this.max7219Mods, n);
+      let lit = 0;
+      for (let m = 0; m < n; m++) {
+        const rowsHex = mods[m].rows;
+        const intensity = mods[m].intensity;
+        const changed = this.max7219RenderedRows[m] !== rowsHex || this.max7219RenderedInt[m] !== intensity;
+        const opacityStr = (0.22 + (0.78 * intensity) / 15).toFixed(3);
+        const cells = this.max7219PixelEls[m];
+        for (let r = 0; r < 8; r++) {
+          const byteVal = parseInt(rowsHex.slice(r * 2, r * 2 + 2), 16) || 0;
+          for (let c = 0; c < 8; c++) {
+            const on = Boolean((byteVal >> (7 - c)) & 1);
+            if (on) lit += 1;
+            if (changed && cells) {
+              const cell = cells[r * 8 + c];
+              if (cell) {
+                cell.dataset.on = on ? "1" : "0";
+                cell.classList.toggle("is-lit", on);
+                cell.style.opacity = on ? opacityStr : "";
+              }
+            }
+          }
+        }
+        if (changed) {
+          this.max7219RenderedRows[m] = rowsHex;
+          this.max7219RenderedInt[m] = intensity;
+        }
+      }
+      if (this.max7219StatusPillEl) {
+        this.max7219StatusPillEl.textContent = `${lit}/${n * 64} LED sáng`;
+      }
+    }
+
+    _scheduleMax7219Render({ immediate = false } = {}) {
+      if (immediate) {
+        if (this._max7219TimerId !== null) {
+          clearTimeout(this._max7219TimerId);
+          this._max7219TimerId = null;
+        }
+        if (this._max7219RafId !== null) {
+          cancelAnimationFrame(this._max7219RafId);
+          this._max7219RafId = null;
+        }
+        this._flushMax7219Render();
+        return;
+      }
+      const now = performance.now();
+      const elapsed = now - this._max7219LastFlushMs;
+      if (elapsed >= 33 && this._max7219RafId === null && this._max7219TimerId === null) {
+        this._flushMax7219Render();
+        return;
+      }
+      this._max7219Dirty = true;
+      if (this._max7219RafId !== null || this._max7219TimerId !== null) return;
+      const waitMs = Math.max(0, Math.ceil(33 - elapsed));
+      const runRaf = () => {
+        this._max7219TimerId = null;
+        this._max7219RafId = requestAnimationFrame(() => {
+          this._max7219RafId = null;
+          if (this._max7219Dirty) this._flushMax7219Render();
+        });
+      };
+      if (waitMs > 0) this._max7219TimerId = setTimeout(runRaf, waitMs);
+      else runRaf();
+    }
+
+    _initMax7219() {
+      this._rebuildMax7219Grid(this.max7219Count);
+    }
+
+    setMax7219(modsInput, ts = 0, { immediate = false } = {}) {
+      this.max7219Mods = this._normalizeMax7219Mods(modsInput, this.max7219Count);
+      if (Number.isFinite(Number(ts))) this.max7219LastTs = Number(ts);
+      this._scheduleMax7219Render({ immediate });
+    }
+
+    clearMax7219() {
+      this.max7219Mods = Array.from({ length: this.max7219Count }, () => ({
+        rows: "0000000000000000",
+        intensity: 0,
+      }));
+      this.max7219LastTs = 0;
+      this._scheduleMax7219Render({ immediate: true });
+    }
+
+    _renderMcp3008Display({ updateSliders = true } = {}) {
+      const vref = this.mcp3008VrefMv;
+      if (this.mcp3008VrefPillEl) {
+        this.mcp3008VrefPillEl.textContent = `VREF: ${vref} mV (${(vref / 1000).toFixed(2)} V)`;
+      }
+      for (let ch = 0; ch < 8; ch++) {
+        const key = `ch${ch}`;
+        const mv = Math.max(0, Math.min(vref, Math.round(Number(this.mcp3008State[key]) || 0)));
+        const code = vref > 0 ? Math.max(0, Math.min(1023, Math.round((1024 * mv) / vref))) : 0;
+        const ro = this.mcp3008Readouts[key];
+        if (ro) ro.textContent = `${mv} mV (mã ${code})`;
+        const sl = this.mcp3008Sliders[key];
+        if (sl) {
+          if (Number(sl.max) !== vref) sl.max = String(vref);
+          if (updateSliders && this._mcp3008ActiveDragCh !== ch) {
+            sl.value = String(mv);
+          }
+        }
+      }
+    }
+
+    _flushMcp3008Send() {
+      const tr = this.mcp3008SendState;
+      if (tr.timerId !== null) {
+        clearTimeout(tr.timerId);
+        tr.timerId = null;
+      }
+      const st = this.mcp3008State;
+      const payload = { type: "mcp3008" };
+      let changed = false;
+      for (let ch = 0; ch < 8; ch++) {
+        const key = `ch${ch}`;
+        if (st[key] !== tr[key]) {
+          payload[key] = st[key];
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      for (let ch = 0; ch < 8; ch++) {
+        const key = `ch${ch}`;
+        if (key in payload) tr[key] = payload[key];
+      }
+      tr.lastSentAt = performance.now();
+      this.onSendEvent(payload);
+    }
+
+    _scheduleMcp3008Send({ immediate = false } = {}) {
+      const tr = this.mcp3008SendState;
+      if (immediate) {
+        this._flushMcp3008Send();
+        return;
+      }
+      const now = performance.now();
+      const elapsed = now - tr.lastSentAt;
+      if (elapsed >= 100) {
+        this._flushMcp3008Send();
+      } else if (tr.timerId === null) {
+        tr.timerId = setTimeout(() => {
+          tr.timerId = null;
+          this._flushMcp3008Send();
+        }, Math.max(1, Math.ceil(100 - elapsed)));
+      }
+    }
+
+    _initMcp3008() {
+      if (!this.mcp3008RowsEl) return;
+      this.mcp3008RowsEl.textContent = "";
+      this.mcp3008Sliders = {};
+      this.mcp3008Readouts = {};
+      this.mcp3008QuickBtns = [];
+      const clearAnyDrag = () => {
+        this._mcp3008ActiveDragCh = null;
+      };
+      window.addEventListener("pointerup", clearAnyDrag);
+      window.addEventListener("pointercancel", clearAnyDrag);
+      window.addEventListener("blur", clearAnyDrag);
+
+      for (let ch = 0; ch < 8; ch++) {
+        const key = `ch${ch}`;
+        const row = document.createElement("div");
+        row.className = "env-slider-row mcp3008-ch-row";
+        row.dataset.adcChRow = String(ch);
+
+        const head = document.createElement("div");
+        head.className = "env-slider-head";
+
+        const lbl = document.createElement("label");
+        lbl.className = "env-slider-label";
+        lbl.htmlFor = `mcp3008-ch${ch}-slider`;
+        lbl.textContent = `CH${ch}`;
+
+        const quickWrap = document.createElement("span");
+        quickWrap.className = "mcp3008-quick-btns";
+        for (const [qKey, qLabel, qTitle] of [
+          ["0", "0", "Đặt 0 mV (0 V)"],
+          ["half", "½", "Đặt một nửa VREF (½ VREF)"],
+          ["max", "Max", "Đặt bằng VREF (Max)"],
+        ]) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn btn-xxs mcp3008-quick-btn";
+          btn.dataset.adcQuick = qKey;
+          btn.dataset.adcCh = String(ch);
+          btn.textContent = qLabel;
+          btn.title = qTitle;
+          btn.disabled = !this._mcp3008FeatureSupported;
+          btn.addEventListener("click", () => {
+            const vref = this.mcp3008VrefMv;
+            const nextVal =
+              qKey === "0" ? 0 : qKey === "half" ? Math.round(vref / 2) : vref;
+            this.mcp3008State[key] = nextVal;
+            this._renderMcp3008Display({ updateSliders: true });
+            this._notifyVisual({ type: "mcp3008", ...this.mcp3008State });
+            this._scheduleMcp3008Send({ immediate: true });
+          });
+          quickWrap.appendChild(btn);
+          this.mcp3008QuickBtns.push(btn);
+        }
+
+        const ro = document.createElement("span");
+        ro.id = `mcp3008-ch${ch}-readout`;
+        ro.className = "env-slider-readout";
+        ro.textContent = "0 mV (mã 0)";
+        head.append(lbl, quickWrap, ro);
+
+        const sl = document.createElement("input");
+        sl.id = `mcp3008-ch${ch}-slider`;
+        sl.className = "env-slider";
+        sl.type = "range";
+        sl.min = "0";
+        sl.max = String(this.mcp3008VrefMv);
+        sl.step = "10";
+        sl.value = "0";
+        sl.dataset.adcCh = String(ch);
+        sl.disabled = !this._mcp3008FeatureSupported;
+        sl.setAttribute("aria-label", `Điện áp kênh CH${ch} MCP3008 (mV)`);
+
+        const endDrag = () => {
+          if (this._mcp3008ActiveDragCh === ch) this._mcp3008ActiveDragCh = null;
+        };
+        sl.addEventListener("pointerdown", () => {
+          this._mcp3008ActiveDragCh = ch;
+        });
+        sl.addEventListener("pointerup", endDrag);
+        sl.addEventListener("pointercancel", endDrag);
+        sl.addEventListener("input", () => {
+          const val = Math.max(0, Math.min(this.mcp3008VrefMv, Math.round(Number(sl.value) || 0)));
+          if (this.mcp3008State[key] === val) return;
+          this.mcp3008State[key] = val;
+          this._renderMcp3008Display({ updateSliders: false });
+          this._notifyVisual({ type: "mcp3008", ...this.mcp3008State });
+          this._scheduleMcp3008Send({ immediate: false });
+        });
+        sl.addEventListener("change", () => {
+          endDrag();
+          const val = Math.max(0, Math.min(this.mcp3008VrefMv, Math.round(Number(sl.value) || 0)));
+          this.mcp3008State[key] = val;
+          this._renderMcp3008Display({ updateSliders: false });
+          this._notifyVisual({ type: "mcp3008", ...this.mcp3008State });
+          this._scheduleMcp3008Send({ immediate: true });
+        });
+
+        row.append(head, sl);
+        this.mcp3008RowsEl.appendChild(row);
+        this.mcp3008Sliders[key] = sl;
+        this.mcp3008Readouts[key] = ro;
+      }
+      this._renderMcp3008Display({ updateSliders: true });
+    }
+
+    setMcp3008Vref(vrefMv, { clampAndSend = false } = {}) {
+      const next = Number.isFinite(Number(vrefMv)) ? Math.max(1000, Math.min(5500, Math.round(Number(vrefMv)))) : 3300;
+      const changed = next !== this.mcp3008VrefMv;
+      this.mcp3008VrefMv = next;
+      let clampedAny = false;
+      for (let ch = 0; ch < 8; ch++) {
+        const key = `ch${ch}`;
+        if (this.mcp3008State[key] > next) {
+          this.mcp3008State[key] = next;
+          clampedAny = true;
+        }
+      }
+      if (changed || clampedAny) {
+        this._renderMcp3008Display({ updateSliders: true });
+        this._notifyVisual({ type: "mcp3008", ...this.mcp3008State });
+      }
+      if (clampedAny && clampAndSend) {
+        this._scheduleMcp3008Send({ immediate: true });
+      }
+    }
+
+    setMcp3008Input(rec, { force = false, sparse = false } = {}) {
+      if (!rec || typeof rec !== "object") return;
+      const tr = this.mcp3008SendState;
+      if (force) this._mcp3008ActiveDragCh = null;
+      let updated = false;
+      for (let ch = 0; ch < 8; ch++) {
+        const key = `ch${ch}`;
+        if (rec[key] !== undefined && rec[key] !== null && Number.isFinite(Number(rec[key]))) {
+          if (force || this._mcp3008ActiveDragCh !== ch) {
+            const clamped = Math.max(0, Math.min(this.mcp3008VrefMv, Math.round(Number(rec[key]))));
+            if (this.mcp3008State[key] !== clamped) updated = true;
+            this.mcp3008State[key] = clamped;
+            tr[key] = clamped;
+          }
+        } else if (sparse && (force || this._mcp3008ActiveDragCh !== ch)) {
+          if (this.mcp3008State[key] !== 0) updated = true;
+          this.mcp3008State[key] = 0;
+          tr[key] = 0;
+        }
+      }
+      if (!updated && !force) return;
+      this._renderMcp3008Display({ updateSliders: true });
+      this._notifyVisual({ type: "mcp3008", ...this.mcp3008State });
+    }
+
     /**
      * Phase P3 (§35.6): Keep DS18B20 slider count and WS2812 LED count synced even while
      * the instance is in draft state (before pin is wired), so Inspector changes take effect immediately.
@@ -3721,11 +4111,12 @@
           this._bme280ActiveDragField !== null ||
           this._bh1750Dragging ||
           this._ads1115ActiveDragField !== null ||
-          this._ina219ActiveDragField !== null
+          this._ina219ActiveDragField !== null ||
+          this._mcp3008ActiveDragCh !== null
       );
     }
 
-    syncDraftP3({ dsSensors = null, wsCount = null } = {}) {
+    syncDraftP3({ dsSensors = null, wsCount = null, maxCount = null, mcpVrefMv = null } = {}) {
       if (dsSensors !== null && this._lastOneWireKey === null) {
         const nextN = Math.max(1, Math.min(4, Math.round(Number(dsSensors) || 1)));
         if (nextN !== this.ds18b20Sensors || this.ds18b20RowEls.length !== nextN) {
@@ -3744,6 +4135,17 @@
           this.ws2812Pixels = new Array(nextC).fill("000000");
           this._rebuildWs2812Grid(nextC);
         }
+      }
+      if (maxCount !== null && this._lastMax7219Key === null) {
+        const nextM = Math.max(1, Math.min(4, Math.round(Number(maxCount) || 1)));
+        if (nextM !== this.max7219Count || this.max7219PixelEls.length !== nextM) {
+          this.max7219Count = nextM;
+          this.max7219Mods = Array.from({ length: nextM }, () => ({ rows: "0000000000000000", intensity: 0 }));
+          this._rebuildMax7219Grid(nextM);
+        }
+      }
+      if (mcpVrefMv !== null) {
+        this.setMcp3008Vref(mcpVrefMv, { clampAndSend: false });
       }
     }
 
@@ -3911,6 +4313,9 @@
       }
       if (Array.isArray(snapshot.ds18b20)) {
         this.setDs18b20Input(snapshot.ds18b20);
+      }
+      if (snapshot.mcp3008 && typeof snapshot.mcp3008 === "object") {
+        this.setMcp3008Input(snapshot.mcp3008, { sparse: true });
       }
     }
 
@@ -4639,6 +5044,59 @@
         this._scheduleWs2812Render({ immediate: true });
       }
 
+      // Phase P4.0 (§42.8): MAX7219 & MCP3008 on SPI bus
+      const spi = wiring.spi && typeof wiring.spi === "object" ? wiring.spi : null;
+      const max7219Cfg = spi && spi.max7219 && typeof spi.max7219 === "object" ? spi.max7219 : null;
+      const hasMax7219 = Boolean(max7219Cfg && max7219Cfg.cs);
+      if (this.max7219ModuleEl) this.max7219ModuleEl.hidden = !hasMax7219;
+      if (hasMax7219) {
+        const nextCount = Math.max(1, Math.min(4, Math.round(Number(max7219Cfg.count) || 1)));
+        const nextMaxKey = `${profile?.id || ""}|${spi.bus || ""}|${spi.sck || ""}|${spi.mosi || ""}|${max7219Cfg.cs}|${nextCount}`;
+        if (nextMaxKey !== this._lastMax7219Key) {
+          this._lastMax7219Key = nextMaxKey;
+          this.max7219Count = nextCount;
+          this.max7219Mods = Array.from({ length: nextCount }, () => ({ rows: "0000000000000000", intensity: 0 }));
+          this.max7219LastTs = 0;
+          this._rebuildMax7219Grid(nextCount);
+        } else if (this.max7219PixelEls.length !== nextCount) {
+          this._rebuildMax7219Grid(nextCount);
+        }
+        if (this.max7219LabelEl) {
+          const csLbl = this._pinLabel(profile, max7219Cfg.cs);
+          const lbl = `${nextCount}× 8×8 · CS=${csLbl}`;
+          this.max7219LabelEl.textContent = lbl;
+          this.max7219LabelEl.title = lbl;
+        }
+      } else if (this._lastMax7219Key !== null) {
+        this._lastMax7219Key = null;
+        this.clearMax7219();
+      }
+
+      const mcp3008Cfg = spi && spi.mcp3008 && typeof spi.mcp3008 === "object" ? spi.mcp3008 : null;
+      const hasMcp3008 = Boolean(mcp3008Cfg && mcp3008Cfg.cs);
+      if (this.mcp3008ModuleEl) this.mcp3008ModuleEl.hidden = !hasMcp3008;
+      if (hasMcp3008) {
+        const defLogic = profile?.family === "avr" || Number(profile?.logic_v) >= 4.5 ? 5000 : 3300;
+        const vrefMv =
+          Number.isInteger(Number(mcp3008Cfg.vref_mv)) && Number(mcp3008Cfg.vref_mv) >= 1000 && Number(mcp3008Cfg.vref_mv) <= 5500
+            ? Number(mcp3008Cfg.vref_mv)
+            : defLogic;
+        const nextMcpKey = `${profile?.id || ""}|${spi.bus || ""}|${spi.sck || ""}|${spi.miso || ""}|${spi.mosi || ""}|${mcp3008Cfg.cs}`;
+        if (nextMcpKey !== this._lastMcp3008Key) {
+          this._lastMcp3008Key = nextMcpKey;
+        }
+        this.setMcp3008Vref(vrefMv, { clampAndSend: true });
+        if (this.mcp3008LabelEl) {
+          const csLbl = this._pinLabel(profile, mcp3008Cfg.cs);
+          const lbl = `SPI · CS=${csLbl} · VREF ${(vrefMv / 1000).toFixed(2)}V`;
+          this.mcp3008LabelEl.textContent = lbl;
+          this.mcp3008LabelEl.title = lbl;
+        }
+      } else if (this._lastMcp3008Key !== null) {
+        this._lastMcp3008Key = null;
+        this.setMcp3008Input({}, { force: true, sparse: true });
+      }
+
       if (this.phaseESectionEl) {
         this.phaseESectionEl.hidden = !(
           hasLcd ||
@@ -4659,7 +5117,9 @@
           hasAds1115 ||
           hasIna219 ||
           hasOneWire ||
-          hasWs2812
+          hasWs2812 ||
+          hasMax7219 ||
+          hasMcp3008
         );
       }
     }
@@ -4692,6 +5152,8 @@
         [this.ina219ModuleEl, "ina219"],
         [this.ds18b20ModuleEl, "ds18b20"],
         [this.ws2812ModuleEl, "ws2812"],
+        [this.max7219ModuleEl, "max7219"],
+        [this.mcp3008ModuleEl, "mcp3008"],
       ];
 
       if (!Array.isArray(features)) {
@@ -4706,6 +5168,14 @@
           if (sl) sl.disabled = false;
         }
         if (this.ws2812UnsupportedNoteEl) this.ws2812UnsupportedNoteEl.hidden = true;
+        if (this.max7219UnsupportedNoteEl) this.max7219UnsupportedNoteEl.hidden = true;
+        this._mcp3008FeatureSupported = true;
+        for (const sl of Object.values(this.mcp3008Sliders)) {
+          if (sl) sl.disabled = false;
+        }
+        for (const btn of this.mcp3008QuickBtns) {
+          if (btn) btn.disabled = false;
+        }
         if (this.tempSliderEl) this.tempSliderEl.disabled = false;
         if (this.dhtTempSlider) this.dhtTempSlider.disabled = false;
         if (this.dhtHumSlider) this.dhtHumSlider.disabled = false;
@@ -4798,9 +5268,22 @@
         this.ws2812UnsupportedNoteEl.hidden = wsOk;
         this.ws2812UnsupportedNoteEl.textContent = tip;
       }
+      const maxOk = featSet.has("max7219");
+      if (this.max7219UnsupportedNoteEl) {
+        this.max7219UnsupportedNoteEl.hidden = maxOk;
+        this.max7219UnsupportedNoteEl.textContent = tip;
+      }
+      const mcpOk = featSet.has("mcp3008");
+      this._mcp3008FeatureSupported = mcpOk;
+      for (const sl of Object.values(this.mcp3008Sliders)) {
+        if (sl) sl.disabled = !mcpOk;
+      }
+      for (const btn of this.mcp3008QuickBtns) {
+        if (btn) btn.disabled = !mcpOk;
+      }
     }
 
-    resetOutputs({ keepWs2812 = false } = {}) {
+    resetOutputs({ keepWs2812 = false, keepMax7219 = false } = {}) {
       for (let i = 0; i < LED_COUNT; i++) {
         this.ledSeen[i] = false;
         this.setGpio(i, 0, { markSeen: false });
@@ -4834,6 +5317,10 @@
       // Phase P3 (§35.3): compiling clears WS2812 to black; stopped preserves last frame
       if (!keepWs2812) {
         this.clearWs2812();
+      }
+      // Phase P4.0 (§42.5): compiling clears MAX7219 to black; stopped preserves last frame
+      if (!keepMax7219) {
+        this.clearMax7219();
       }
     }
 
@@ -5097,6 +5584,8 @@
       setSilkTitle(this.ina219ModuleEl, "i2c.ina219", "INA219");
       setSilkTitle(this.ds18b20ModuleEl, "onewire", "DS18B20 (1-Wire)");
       setSilkTitle(this.ws2812ModuleEl, "ws2812", "WS2812 (NeoPixel)");
+      setSilkTitle(this.max7219ModuleEl, "spi.max7219", "MAX7219 (8×8 SPI)");
+      setSilkTitle(this.mcp3008ModuleEl, "spi.mcp3008", "MCP3008 (ADC 10 bit)");
     }
 
     /**
@@ -5176,6 +5665,19 @@
           const mc = Number.isFinite(this.ds18b20Temps[i]) ? Math.round(this.ds18b20Temps[i]) : 25000;
           events.push({ type: "ds18b20", id: i, temp: mc });
         }
+      }
+      if (w.spi && typeof w.spi === "object" && w.spi.mcp3008 && typeof w.spi.mcp3008 === "object") {
+        const mcpPayload = { type: "mcp3008" };
+        let anyCh = false;
+        for (let ch = 0; ch < 8; ch++) {
+          const key = `ch${ch}`;
+          const val = Math.max(0, Math.min(5500, Math.round(Number(this.mcp3008State[key]) || 0)));
+          if (val > 0) {
+            mcpPayload[key] = val;
+            anyCh = true;
+          }
+        }
+        if (anyCh) events.push(mcpPayload);
       }
       return events;
     }

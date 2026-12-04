@@ -1,0 +1,71 @@
+# Báo cáo hoàn thành P4.0 — Gemini (`web-ui/`)
+
+- **Ngày:** 04/12/2026
+- **Hợp đồng đối chiếu:** `PROJECT_SPEC.md` mục 42 (CHỐT v2, 42.2, 42.3, 42.5, 42.8, 42.10) và `coordination/BRIEF_P4_0_GEMINI.md`.
+- **Ghi chú tiếp nối commit `74ae6d1`:** Đã kiểm tra phần commit trước trong `web-ui/projectStore.js` (danh mục `version: 9`, helper `parseSlot` / `formatPinFunction` / `findSpiBusForPins` / `computeMcp3008VrefMv` / serializer) và hoàn thiện đầy đủ toàn bộ các phần còn thiếu trên `web-ui/`.
+
+---
+
+## 1. Tệp đã sửa / tạo
+
+### Sửa đổi
+1. **`web-ui/projectStore.js`** *(tiếp nối `74ae6d1`)*
+   - Hoàn thiện xử lý `shape === "spi"` trong `_deriveSlotOrderFallback`, `_deriveConnectionsFallback`, `addInstance` (tự kế thừa chân SPI đang dùng ở chế độ 1 board), `_removeSlotFromVhal` (xóa khóa `spi` hoàn toàn khi không còn thiết bị SPI; giải phóng `miso` khi chỉ còn `max7219`), `_tryPromoteDraft`, `setInstancePinsBatch`, `setInstancePin`, `setInstanceProp`, và thêm `setSpiBus()`.
+   - Chuẩn hóa `getMcp3008VrefMv()` cho `5V`/`VBUS`/`3V3`; cập nhật `setWire()` và `removePowerWire()` để khi đổi/gỡ dây `vref` hoặc `vcc` của `mcp3008` tự đồng bộ `mcp3008.vref_mv` vào `vhal.json` (`affectsVhal: true`).
+2. **`web-ui/workbench2d.js`**
+   - Thêm hình 2D cho `max7219` (PCB xanh FC-16, 1–4 module 8×8 LED đỏ ghép ngang, module 0 bên trái, header 5 chân `VCC GND DIN CS CLK` bên trái, `DOUT` chỉ vẽ trang trí bên phải; thu nhỏ ô LED khi `count > 2` để 4 module đạt ~138 đơn vị SVG) và `mcp3008` (breakout DIP-16, hàng chân nguồn/SPI bên trái, `CH0..CH7` bên phải).
+   - Cập nhật `fitToContent()` dùng kích thước thẻ thật (`_instanceCardMetrics`).
+   - Bỏ qua chân `visual_only` khi nối dây và kiểm tra `pinDef.rails` cho chân nguồn (như `vref` chỉ nhận `3V3`/`5V`).
+   - Render và diff-update `.max7219-pixel[data-mod][data-row][data-col][data-on]` (bit D7 = cột trái, opacity `0.22 + 0.78 × intensity/15`), vòng đời `compiling` → đen, `stopped` → giữ ảnh.
+3. **`web-ui/parts3d.js`**
+   - Thêm `buildMax7219()` (~32 × 32 mm/module, 1–4 module ghép ngang, dựng toàn bộ `count × 64` LED bằng **một `THREE.InstancedMesh` duy nhất**, độ sáng theo công thức opacity `0.22 + 0.78 × intensity/15`, hỗ trợ mờ khi engine chưa hỗ trợ).
+   - Thêm `buildMcp3008()` (breakout xanh có IC DIP-16, 16 chân cắm, hàng chân nguồn/SPI và hàng `CH0..CH7`, nhãn cập nhật điện áp kênh).
+4. **`web-ui/scene3d.js`**
+   - Bổ sung trạng thái `max7219` và `mcp3008` vào `_createEmptyHwState()`, truyền `_count` / `_unsupported` khi dựng 3D `max7219`, xử lý sự kiện `max7219`, `mcp3008` và `reset` (`keepMax7219`).
+   - Thêm hook **`window.__vhalScene3d.matrixRows(instId)`** trả mảng `count` chuỗi 16 hex chữ thường (mặc định `"0000000000000000"`, sai id → `null`, đồng nhất 2D/3D), đồng thời hỗ trợ `partVisualState(instId)` cho `max7219` và `sensorValues(instId)` cho `mcp3008`.
+5. **`web-ui/index.html`**
+   - Thêm `#max7219-module` và `#mcp3008-module` trong Virtual Board (được gắn trực tiếp vào Inspector khi chọn linh kiện).
+   - Thêm `#bus-filter-device` (`Tất cả thiết bị`, `MAX7219`, `MCP3008`, `(không CS)`) và `id="bus-log-header"` cho Tab Bus.
+6. **`web-ui/board.js`**
+   - Hiện thực bảng live `MAX7219` (lưới `.max7219-pixel[data-mod][data-row][data-col][data-on]`, `setMax7219`, `clearMax7219`, `keepMax7219` trong `resetOutputs`) và `MCP3008` (8 thanh trượt `input[type="range"][data-adc-ch="0..7"]` bước 10 mV, miền `0..Vref`, 3 nút nhanh `button[data-adc-quick="0|half|max"][data-adc-ch]`, gửi trên `change` và giới hạn ≤ 1 tin/100 ms khi kéo, `setMcp3008Vref` kẹp thanh trượt và gửi lại khi Vref giảm, `setMcp3008Input(..., { sparse: true })` đưa mọi kênh vắng về 0 khi nhận `input_state.mcp3008 = {}`).
+   - Hỗ trợ `applyWiring`, `applyFeatureSupport` (`max7219`/`mcp3008`), `syncDraftP3`, `getCurrentSensorEvents`.
+7. **`web-ui/wiring.js`**
+   - Thêm biểu tượng thư viện cho `max7219` & `mcp3008`, tự động nối dây SPI trong `_autoWireDraft`, loại chân `visual_only` khỏi danh sách chân tín hiệu, hiển thị nhãn chân SPI qua `formatPinFunction(..., { preferredKind: "spi" })`, gắn `data-max7219-count` cho `<select>` prop `count`, tô đỏ lỗi `spi_pin_role` / `spi_bus_mismatch` / `spi_cs_shared` và ghi chú bus SPI dùng chung.
+8. **`web-ui/app.js`**
+   - Inspector: gắn `<select data-max7219-count>`, loại chân `visual_only`, thêm bộ chọn Bus SPI (cho board có nhiều bus trong `spis`), tô đỏ lỗi `spi_pin_role` / `spi_bus_mismatch` / `spi_cs_shared`, tôn trọng `pp.rails` ở mục Dây nguồn và gọi `board.setMcp3008Vref(..., { clampAndSend: true })` khi đổi lưới `vref`/`vcc` của MCP3008, gắn live controls của `max7219` & `mcp3008`.
+   - WS & vòng đời: xử lý tin `max7219`, `mcp3008`, `input_state.mcp3008`, giữ ảnh `max7219` khi `stopped`, xóa về đen khi `compiling` hoặc đổi board.
+   - Tab Bus: chế độ 7 cột (`Thời gian | Thiết bị | CS | TX hex | RX hex | Mode | Tần số`) cho bus `spi-*` (giữ nguyên 6 cột cho I2C/CAN/ESP-NOW); `to: null` hiện `(không CS)`; `len` hiện `… (N B)`; `dropped` cộng vào badge `#bus-dropped-badge`; `#bus-filter-device` chỉ hiện khi đang xem `spi-*`; bus `spi-*` chỉ xuất hiện sau `bus_log` đầu tiên; hoạt động thông suốt với `window.__vhalBus.buses()` và `items(id)`.
+9. **`web-ui/config.js`**
+   - Thêm chức năng `spi` vào `FUNC_LABELS`, `FUNC_SHORT`, `LEGEND_FUNCS`, mở rộng nhận diện tên bus SPI (`SPI*`, `VSPI`, `HSPI`, `FSPI`) và ghi chú cấu hình ngoại vi SPI.
+10. **`web-ui/partinfo.js`**
+    - Thêm thẻ thông tin F7 cho `max7219` và `mcp3008` (CS active-low, mode 0–3 và hỗ trợ mode 0/3 MSB-first, nối chuỗi `DOUT→DIN` với module 0 nhận từ cuối, Vref và công thức `round(1024 × Vin / Vref)`, ví dụ STM32 HAL & Arduino `SPI.h`, cảnh báo dòng/điện áp).
+11. **`web-ui/styles.css`**
+    - Thêm CSS bố cục 7 cột `.bus-log-header.is-spi-mode` / `.bus-log-row.is-spi-mode`, màu `.fn-spi` cho H2, giao diện `.max7219-grid` / `.max7219-pixel`, `.mcp3008-quick-btns`, và kiểu chân `.wb2d-inst-pin.is-visual-only` (dùng biến `--u-*`, tương thích 1366×768).
+
+### Tạo mới
+12. **`web-ui/tests/test_p4_0_spi.py`**
+    - Suite kiểm thử CDP đầy đủ 6 nhóm (`P4-1`..`P4-6`), theo khuôn `test_p3_onewire_neopixel.py` (chuột thật, `TEST_LOCK`, luôn in `SUMMARY`, tự dọn tiến trình & thư mục profile tạm).
+13. **`web-ui/REVIEW_P4_0_REPORT.md`** *(tệp báo cáo này)*.
+
+---
+
+## 2. Kiểm tra đã chạy và kết quả
+
+- **Kiểm cú pháp JS (`node --check`)** toàn bộ tệp `.js` trong `web-ui/` (`app.js`, `board.js`, `config.js`, `markdown.js`, `partinfo.js`, `parts3d.js`, `project.js`, `projectStore.js`, `scene3d.js`, `visualparts.js`, `wiring.js`, `workbench2d.js`, `zip.js`): **ĐẠT** (0 lỗi).
+- **Kiểm cú pháp Python (`python -m py_compile web-ui/tests/test_p4_0_spi.py`):** **ĐẠT** (`exit 0`).
+- **Test UI / CDP (`web-ui/tests/test_p4_0_spi.py` và các test hồi quy):** **Chưa chạy — cần Claude chạy** (tuân thủ quy tắc trong brief và `AGENTS.md` mục 5).
+
+---
+
+## 3. Điểm lệch khỏi brief / hợp đồng và lý do
+
+- Không có điểm lệch so với hợp đồng `PROJECT_SPEC.md` mục 42 (v2) hay `coordination/BRIEF_P4_0_GEMINI.md`.
+- Ghi chú thiết kế nhỏ:
+  - Ở `formatPinFunction(pin, { preferredKind: "spi" })`, nếu chân đang là CS của thiết bị SPI thì ưu tiên hiển thị `PB6 · CS · max7219`; với `preferredKind` mặc định (tooltip trên board 2D/3D), vai trò CS vẫn đứng đầu và ghép thêm vai trò khác (nếu có) bằng dấu ` / ` để không che mất thông tin I2C/UART trên cùng chân.
+  - Trên Inspector khi board có nhiều bus trong `profile.spis`, có thêm dropdown phụ **Bus SPI** giúp chọn nhanh bộ chân bus (trên ESP32 còn ghi trường `bus` tùy chọn khi chọn khác bộ chân mặc định) song song với các dropdown chân riêng `CLK`/`DIN`/`DOUT`/`CS`.
+
+---
+
+## 4. Lỗi thấy ở phần của agent khác (runtime / bridge)
+
+- Đã đọc kiểm tra `c-runtime/project/project.py` (danh mục `max7219`/`mcp3008`, `_resolve_spi`, `issues[].code`, cảnh báo H1 `mcp3008_vref_gt_vdd`) và `bridge/spi.py` (`validate_max7219`, `validate_spi_item`, `SPIState` chuyển `spi_log` → `bus_log` với bus `"spi-<node>-<port>"`): **không phát hiện lỗi hay mâu thuẫn hợp đồng** giữa runtime/bridge và UI.

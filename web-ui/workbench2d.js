@@ -158,6 +158,13 @@
       this._ws2812RafId = null;
       this._ws2812TimerId = null;
       this._ws2812Dirty = false;
+      // Phase P4.0 (§42.8): live state & diff cache for MAX7219 8x8 matrix (1..4 chained modules)
+      this.max7219ByNode = new Map();
+      this._max7219SvgNodes = new Map();
+      this._max7219LastFlushMs = 0;
+      this._max7219RafId = null;
+      this._max7219TimerId = null;
+      this._max7219Dirty = false;
       this.configStatusByNode = new Map();
       this._lastRadioFlashAt = 0;
 
@@ -399,7 +406,7 @@
 
     _isInstPinValidTarget(start, inst, part, pinDef) {
       if (!start) return false;
-      if (pinDef.probe) return false;
+      if (pinDef.probe || pinDef.visual_only) return false;
       if (start.kind === "instPin") {
         // Bidirectional P2c (§34.7): child component signal pin -> expander ext_pin
         if (!pinDef.ext_pin) return false;
@@ -432,7 +439,13 @@
       if (pinDef.ext_pin) return false;
       const lockedNode = inst && this.store?._isInstanceLockedToNode?.(inst) ? inst.node : null;
       if (lockedNode && lockedNode !== start.nodeId) return false;
-      if (pinDef.power) return Boolean(start.isRail);
+      if (pinDef.power) {
+        if (!start.isRail) return false;
+        if (Array.isArray(pinDef.rails) && pinDef.rails.length > 0) {
+          return pinDef.rails.includes(start.pinName);
+        }
+        return true;
+      }
       if (start.isRail) return false;
       const prof = this.store?.getNodeProfile?.(start.nodeId) || this.store?.profile;
       if (part?.shape === "i2c" && pinDef.bus && prof?.i2c_buses && Object.keys(prof.i2c_buses).length > 0) {
@@ -529,6 +542,13 @@
     }
 
     _handleInstPinClick(inst, part, pinDef) {
+      if (pinDef?.visual_only) {
+        this.cancelWiring();
+        this.store.selectInstance(inst.id);
+        window.__vhalStudio?.openRightDrawer?.("inspector");
+        this._setActionHint(`${inst.name || part.name}.${pinDef.label || pinDef.role}: chân nối chuỗi (chỉ vẽ trang trí, không nối vào MCU)`);
+        return;
+      }
       if (pinDef?.probe) {
         this.cancelWiring();
         this.store.selectInstance(inst.id);
@@ -868,10 +888,14 @@
       }
       for (const inst of insts) {
         const [x, y] = this._getInstanceWorldPos2D(inst);
-        minX = Math.min(minX, x - 65);
-        maxX = Math.max(maxX, x + 65);
-        minY = Math.min(minY, y - 45);
-        maxY = Math.max(maxY, y + 45);
+        const part = this.store?.getPartDef?.(inst.type);
+        const metrics = part ? this._instanceCardMetrics(part, inst) : { w: 86, h: 48 };
+        const hw = Math.max(65, metrics.w / 2 + 16);
+        const hh = Math.max(45, metrics.h / 2 + 16);
+        minX = Math.min(minX, x - hw);
+        maxX = Math.max(maxX, x + hw);
+        minY = Math.min(minY, y - hh);
+        maxY = Math.max(maxY, y + hh);
       }
       const pad = 35;
       const contentW = Math.max(480, maxX - minX + pad * 2);
@@ -1019,6 +1043,21 @@
       if (part?.type === "ds18b20") {
         return { w: 94, h: 54, twoCol: false };
       }
+      if (part?.type === "max7219") {
+        const count = Math.max(
+          1,
+          Math.min(4, Math.round(Number(inst ? this.store.getInstancePropValue(inst, "count") : 1) || 1))
+        );
+        // §42.8: shrink LED cells when count > 2 so 4 modules fit ~132-138 SVG units
+        const modSz = count > 2 ? 24 : 28;
+        const modGap = 2;
+        const w = Math.max(86, 22 + count * modSz + Math.max(0, count - 1) * modGap + 14);
+        const h = 68;
+        return { w, h, twoCol: false, max7219Count: count, modSz, modGap };
+      }
+      if (part?.type === "mcp3008") {
+        return { w: 112, h: 102, twoCol: false };
+      }
       const w = 86;
       const h = Math.max(44, 24 + Math.max(1, allPins.length) * 9);
       return { w, h, twoCol: false };
@@ -1028,6 +1067,49 @@
       const allPins = Array.isArray(part?.pins) ? part.pins : [];
       const { w, h, twoCol } = this._instanceCardMetrics(part, inst);
       const [x0] = this._getInstanceWorldPos2D(inst);
+      if (part?.type === "max7219") {
+        // §42.8: 5-pin header on left (VCC GND DIN CS CLK), decorative DOUT on right
+        const leftPins = allPins.filter((p) => !p.visual_only);
+        const rightPins = allPins.filter((p) => p.visual_only);
+        const out = leftPins.map((p, idx) => ({
+          pin: p,
+          lx: -w / 2,
+          ly: -h / 2 + 19 + idx * 9,
+          side: "left",
+        }));
+        rightPins.forEach((p, idx) => {
+          out.push({
+            pin: p,
+            lx: w / 2,
+            ly: idx * 9,
+            side: "right",
+          });
+        });
+        return out;
+      }
+      if (part?.type === "mcp3008") {
+        // §42.8: power + SPI header on left, analog probe channels CH0..CH7 on right
+        const leftPins = allPins.filter((p) => !p.probe);
+        const rightPins = allPins.filter((p) => p.probe);
+        const out = [];
+        leftPins.forEach((p, idx) => {
+          out.push({
+            pin: p,
+            lx: -w / 2,
+            ly: -h / 2 + 21 + idx * 9.5,
+            side: "left",
+          });
+        });
+        rightPins.forEach((p, idx) => {
+          out.push({
+            pin: p,
+            lx: w / 2,
+            ly: -h / 2 + 19 + idx * 9.2,
+            side: "right",
+          });
+        });
+        return out;
+      }
       if (!twoCol) {
         const pinSideLeft = x0 >= 0;
         const lx = pinSideLeft ? -w / 2 : w / 2;
@@ -1194,6 +1276,7 @@
       // 4. Draw instances
       this._ws2812SvgNodes.clear();
       this._ds18b20SvgLabels.clear();
+      this._max7219SvgNodes.clear();
       const instances = this.store.scene.instances || [];
       for (const inst of instances) {
         this._renderInstance(partsLayer, inst, issuesBySlot, unsupportedSet);
@@ -2263,6 +2346,141 @@
           lastRgb[i] = hex;
         }
         this._ws2812SvgNodes.set(inst.id, { cells, lastRgb, count, nodeId: nid });
+      } else if (inst.type === "max7219") {
+        // Phase P4.0 (§42.8): FC-16 green PCB + 1..4 horizontal 8x8 red LED matrix modules (mod 0 on left)
+        const nid = inst.node || this.store.getFirstNodeId?.() || "main";
+        const count = Math.max(1, Math.min(4, Math.round(Number(this.store.getInstancePropValue(inst, "count")) || 1)));
+        const modSz = count > 2 ? 24 : 28;
+        const modGap = 2;
+        const totalModW = count * modSz + Math.max(0, count - 1) * modGap;
+        const startX = -w / 2 + 22 + Math.max(0, (w - 36 - totalModW) / 2);
+        const startY = -modSz / 2 + 2;
+        const pad = 1.6;
+        const cellPitch = (modSz - pad * 2) / 8;
+        const cellSz = Math.max(1.5, cellPitch - 0.55);
+
+        // Green FC-16 PCB backdrop
+        g.appendChild(
+          svgEl("rect", {
+            x: (startX - 2.5).toFixed(2),
+            y: (startY - 2.5).toFixed(2),
+            width: (totalModW + 5).toFixed(2),
+            height: (modSz + 5).toFixed(2),
+            rx: 2,
+            fill: "#14532d",
+            stroke: "#4ade80",
+            "stroke-width": 0.85,
+          })
+        );
+
+        const st = this.max7219ByNode.get(nid);
+        const curMods = this._normalizeMax7219Mods(st?.mods || [], count);
+        const modCells = [];
+        const lastRows = new Array(count);
+        const lastIntensity = new Array(count);
+
+        for (let m = 0; m < count; m++) {
+          const mx = startX + m * (modSz + modGap);
+          g.appendChild(
+            svgEl("rect", {
+              x: mx.toFixed(2),
+              y: startY.toFixed(2),
+              width: modSz.toFixed(2),
+              height: modSz.toFixed(2),
+              rx: 1.2,
+              fill: "#0b1120",
+              stroke: "#334155",
+              "stroke-width": 0.65,
+            })
+          );
+          const rowsHex = curMods[m].rows;
+          const intensity = curMods[m].intensity;
+          const onOpacity = (0.22 + (0.78 * intensity) / 15).toFixed(3);
+          const cells = new Array(64);
+          for (let r = 0; r < 8; r++) {
+            const byteVal = parseInt(rowsHex.slice(r * 2, r * 2 + 2), 16) || 0;
+            for (let c = 0; c < 8; c++) {
+              // Bit D7 = left column (c = 0)
+              const on = Boolean((byteVal >> (7 - c)) & 1);
+              const px = mx + pad + c * cellPitch + (cellPitch - cellSz) / 2;
+              const py = startY + pad + r * cellPitch + (cellPitch - cellSz) / 2;
+              const cell = svgEl("rect", {
+                x: px.toFixed(2),
+                y: py.toFixed(2),
+                width: cellSz.toFixed(2),
+                height: cellSz.toFixed(2),
+                rx: (cellSz * 0.42).toFixed(2),
+                class: `max7219-pixel${on ? " is-lit" : ""}`,
+                "data-mod": String(m),
+                "data-row": String(r),
+                "data-col": String(c),
+                "data-on": on ? "1" : "0",
+                fill: on ? "#ef4444" : "#271519",
+                "fill-opacity": on ? onOpacity : "1",
+              });
+              g.appendChild(cell);
+              cells[r * 8 + c] = cell;
+            }
+          }
+          modCells.push(cells);
+          lastRows[m] = rowsHex;
+          lastIntensity[m] = intensity;
+        }
+        this._max7219SvgNodes.set(inst.id, { modCells, lastRows, lastIntensity, count, nodeId: nid });
+      } else if (inst.type === "mcp3008") {
+        // Phase P4.0 (§42.8): MCP3008 breakout PCB with DIP-16 IC package
+        g.appendChild(
+          svgEl("rect", {
+            x: -24,
+            y: -30,
+            width: 48,
+            height: 62,
+            rx: 2.5,
+            fill: "#1e3a8a",
+            stroke: "#60a5fa",
+            "stroke-width": 0.9,
+          })
+        );
+        // DIP-16 IC legs (8 left, 8 right)
+        for (let i = 0; i < 8; i++) {
+          const ly = -21 + i * 6.2;
+          g.appendChild(svgEl("rect", { x: -16, y: (ly - 1.1).toFixed(1), width: 4, height: 2.2, fill: "#cbd5e1" }));
+          g.appendChild(svgEl("rect", { x: 12, y: (ly - 1.1).toFixed(1), width: 4, height: 2.2, fill: "#cbd5e1" }));
+        }
+        // DIP-16 black plastic body + pin-1 notch
+        g.appendChild(
+          svgEl("rect", {
+            x: -12,
+            y: -24,
+            width: 24,
+            height: 50,
+            rx: 1.5,
+            fill: "#0f172a",
+            stroke: "#64748b",
+            "stroke-width": 0.75,
+          })
+        );
+        g.appendChild(svgEl("circle", { cx: 0, cy: -21, r: 2.4, fill: "#334155" }));
+        const icTxt = svgEl("text", {
+          x: 0,
+          y: 2,
+          "text-anchor": "middle",
+          fill: "#e2e8f0",
+          "font-size": "4.6",
+          "font-family": "ui-monospace, Consolas, monospace",
+        });
+        icTxt.textContent = "3008";
+        g.appendChild(icTxt);
+        const subIc = svgEl("text", {
+          x: 0,
+          y: 9,
+          "text-anchor": "middle",
+          fill: "#93c5fd",
+          "font-size": "3.8",
+          "font-family": "ui-monospace, Consolas, monospace",
+        });
+        subIc.textContent = "10b ADC";
+        g.appendChild(subIc);
       }
 
       const isTwoColCard = this._isExpanderPart(part);
@@ -2287,6 +2505,8 @@
         pca9685: "PCA9685",
         ds18b20: "DS18B20",
         ws2812: "WS2812",
+        max7219: "MAX7219",
+        mcp3008: "MCP3008",
       };
       const shortDefault = P1_SHORT_TITLES[inst.type] || null;
       const useShort =
@@ -2373,7 +2593,7 @@
 
       pinSlots.forEach(({ pin: p, lx: px, ly: py, side }) => {
         const extEndpoint = p.ext_pin ? this.store.getExtPinEndpoint?.(inst, p) || "" : "";
-        const val = p.power || p.probe || p.ext_pin ? "" : this.store.getInstancePinValue(inst, p.role);
+        const val = p.power || p.probe || p.ext_pin || p.visual_only ? "" : this.store.getInstancePinValue(inst, p.role);
         const extUsed = Boolean(extEndpoint && usedExtEndpoints.has(extEndpoint.toUpperCase()));
         const isSource =
           (this.wiringStart?.kind === "instPin" || this.wiringStart?.kind === "extPin") &&
@@ -2386,7 +2606,7 @@
         const pinCls = [
           "wb2d-inst-pin",
           p.ext_pin ? "is-ext-pin" : "",
-          p.probe ? "is-probe" : p.power ? "is-power" : val || extUsed ? "is-wired" : "",
+          p.visual_only ? "is-visual-only" : p.probe ? "is-probe" : p.power ? "is-power" : val || extUsed ? "is-wired" : "",
           isSource ? "is-wire-source" : "",
           isValid ? "is-wire-valid" : "",
           isDim ? "is-wire-dim" : "",
@@ -2456,7 +2676,7 @@
             : p.label && p.label.length <= 4
             ? p.label
             : p.role.toUpperCase();
-        pt.textContent = p.ext_pin
+        pt.textContent = p.ext_pin || p.visual_only
           ? pinDisp
           : p.probe
           ? pinDisp
@@ -2949,6 +3169,95 @@
       else runRaf();
     }
 
+    /* ---------- Phase P4.0 (§42.8): Live MAX7219 8x8 matrix 2D diff updates ---------- */
+    _normalizeMax7219Mods(modsInput, count = 1) {
+      const n = Math.max(1, Math.min(4, Math.round(Number(count) || 1)));
+      const arr = Array.isArray(modsInput) ? modsInput : [];
+      const out = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const m = arr[i];
+        const rawRows = typeof m?.rows === "string" ? m.rows.trim().toLowerCase() : "";
+        const rows = /^[0-9a-f]{16}$/.test(rawRows) ? rawRows : "0000000000000000";
+        const rawInt = Number(m?.intensity);
+        const intensity = Number.isInteger(rawInt) && rawInt >= 0 && rawInt <= 15 ? rawInt : 0;
+        out[i] = { rows, intensity };
+      }
+      return out;
+    }
+
+    getMax7219Rows(instId) {
+      const inst = this.store?.getInstance?.(instId);
+      if (!inst || inst.type !== "max7219") return null;
+      const count = Math.max(1, Math.min(4, Math.round(Number(this.store.getInstancePropValue(inst, "count")) || 1)));
+      const nid = inst.node || this.store.getFirstNodeId?.() || "main";
+      const st = this.max7219ByNode.get(nid);
+      return this._normalizeMax7219Mods(st?.mods || [], count).map((m) => m.rows);
+    }
+
+    _flushMax7219Diff() {
+      this._max7219Dirty = false;
+      this._max7219LastFlushMs = performance.now();
+      for (const entry of this._max7219SvgNodes.values()) {
+        const st = this.max7219ByNode.get(entry.nodeId);
+        const nextMods = this._normalizeMax7219Mods(st?.mods || [], entry.count);
+        for (let m = 0; m < entry.count; m++) {
+          const rowsHex = nextMods[m].rows;
+          const intensity = nextMods[m].intensity;
+          if (entry.lastRows[m] === rowsHex && entry.lastIntensity[m] === intensity) continue;
+          entry.lastRows[m] = rowsHex;
+          entry.lastIntensity[m] = intensity;
+          const cells = entry.modCells[m];
+          if (!cells) continue;
+          const onOpacity = (0.22 + (0.78 * intensity) / 15).toFixed(3);
+          for (let r = 0; r < 8; r++) {
+            const byteVal = parseInt(rowsHex.slice(r * 2, r * 2 + 2), 16) || 0;
+            for (let c = 0; c < 8; c++) {
+              const on = Boolean((byteVal >> (7 - c)) & 1);
+              const cell = cells[r * 8 + c];
+              if (!cell) continue;
+              cell.setAttribute("data-on", on ? "1" : "0");
+              cell.setAttribute("fill", on ? "#ef4444" : "#271519");
+              cell.setAttribute("fill-opacity", on ? onOpacity : "1");
+              cell.setAttribute("class", `max7219-pixel${on ? " is-lit" : ""}`);
+            }
+          }
+        }
+      }
+    }
+
+    _scheduleMax7219Diff({ immediate = false } = {}) {
+      if (immediate) {
+        if (this._max7219TimerId !== null) {
+          clearTimeout(this._max7219TimerId);
+          this._max7219TimerId = null;
+        }
+        if (this._max7219RafId !== null) {
+          cancelAnimationFrame(this._max7219RafId);
+          this._max7219RafId = null;
+        }
+        this._flushMax7219Diff();
+        return;
+      }
+      const now = performance.now();
+      const elapsed = now - this._max7219LastFlushMs;
+      if (elapsed >= 33 && this._max7219RafId === null && this._max7219TimerId === null) {
+        this._flushMax7219Diff();
+        return;
+      }
+      this._max7219Dirty = true;
+      if (this._max7219RafId !== null || this._max7219TimerId !== null) return;
+      const waitMs = Math.max(0, Math.ceil(33 - elapsed));
+      const runRaf = () => {
+        this._max7219TimerId = null;
+        this._max7219RafId = requestAnimationFrame(() => {
+          this._max7219RafId = null;
+          if (this._max7219Dirty) this._flushMax7219Diff();
+        });
+      };
+      if (waitMs > 0) this._max7219TimerId = setTimeout(runRaf, waitMs);
+      else runRaf();
+    }
+
     onHardwareState(ev) {
       if (!ev || typeof ev !== "object") return;
       const nid = ev.node || this.store?.getActiveNodeId?.() || this.store?.getFirstNodeId?.() || "main";
@@ -2960,11 +3269,20 @@
           : [];
         this.ws2812ByNode.set(nid, { pixels, ts: Number(ev.ts) || 0 });
         this._scheduleWs2812Diff({ immediate: false });
+      } else if (ev.type === "max7219") {
+        const mods = Array.isArray(ev.mods) ? ev.mods : [];
+        this.max7219ByNode.set(nid, { mods, ts: Number(ev.ts) || 0 });
+        this._scheduleMax7219Diff({ immediate: false });
       } else if (ev.type === "reset") {
         if (!ev.keepWs2812) {
           if (ev.all) this.ws2812ByNode.clear();
           else this.ws2812ByNode.delete(nid);
           this._scheduleWs2812Diff({ immediate: true });
+        }
+        if (!ev.keepMax7219) {
+          if (ev.all) this.max7219ByNode.clear();
+          else this.max7219ByNode.delete(nid);
+          this._scheduleMax7219Diff({ immediate: true });
         }
       } else if (ev.type === "ds18b20") {
         const cur = this.ds18b20ByNode.get(nid) || { temps: [25000], sensors: 1, selectedId: 0 };
