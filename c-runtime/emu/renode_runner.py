@@ -181,6 +181,27 @@ def rtc_addr(i):
     return next((i[k] for k in ("ds3231", "ds1307") if i and i.get(k) is not None), None)
 
 
+SPI_BASE = {1: (0x40013000, 2), 2: (0x40003800, 1), 3: (0x40003C00, 1)}   # SPIn -> (CR1, APB); F1/F4/L4/G0/G4
+
+
+def spi_info(board, w):
+    """P4.0: thông tin gắn VhalSPI theo đấu dây `spi` (None nếu không lắp / bus không hỗ trợ / H7 SPI v2)."""
+    sp = w.get("spi")
+    if not sp or FAMILY.get(board) == "h7":
+        return None
+    try:
+        num = int(str(sp.get("bus") or "")[3:])
+    except ValueError:
+        return None
+    if num not in SPI_BASE:
+        return None
+    m72, m38 = sp.get("max7219") or {}, sp.get("mcp3008") or {}
+    return {"node": f"spi{num}", "num": num, "bus": sp["bus"], "base": SPI_BASE[num][0], "apb": SPI_BASE[num][1],
+            "m72n": int(m72.get("count") or 1) if m72.get("cs") else 0,
+            "vref": int(m38.get("vref_mv") or 3300) if m38.get("cs") else 0,
+            "m72cs": m72.get("cs"), "m38cs": m38.get("cs")}
+
+
 def needs_custom_platform(w):
     """Pool chỉ có platform mặc định (thiết bị trên I2C1 @0x3C/0x48)."""
     i = w.get("i2c")
@@ -188,13 +209,19 @@ def needs_custom_platform(w):
         or i.get("ds3231") is not None or i.get("ds1307") is not None or i.get("lcd2004") is not None \
         or i.get("bme280") is not None or i.get("bh1750") is not None \
         or i.get("ads1115") is not None or i.get("ina219") is not None \
-        or i.get("mcp23017") is not None or i.get("pca9685") is not None       # P2a / P2b / P2c
+        or i.get("mcp23017") is not None or i.get("pca9685") is not None \
+        or bool(w.get("spi"))                                                   # P2a / P2b / P2c / P4.0
 
 
 def platform_text(board, w):
     """Platform .repl theo đấu dây: thiết bị I2C gắn đúng bus/địa chỉ, gỡ thiết bị bị tắt."""
     text = (HERE / "renode" / f"{board}.repl").read_text(encoding="utf-8")
     text = re.sub(r"^(lm75|oled|lcd|ds3231|bme280|bh1750|ads1115|ina219|mcp23017|pca9685): .*\n?", "", text, flags=re.M)
+    sp = spi_info(board, w)
+    if sp:                                     # P4.0 (42): VhalSPI gắn vào SPI của platform (vhal_spi.cs)
+        text += (f"\nspidev: Sensors.VhalSPI @ {sp['node']}\n    M72Count: {sp['m72n']}\n    M38Vref: {sp['vref']}\n"
+                 f"    Cr1Address: {sp['base']:#x}\n    BusName: \"{sp['bus']}\"\n    BusNumber: {sp['num']}\n"
+                 f"    M72Name: \"{sp['m72cs'] or ''}\"\n    M38Name: \"{sp['m38cs'] or ''}\"\n")
     i = w.get("i2c")
     if i:
         node = i2c_node(w)
@@ -304,7 +331,7 @@ class Monitor:
 def stage_files(board, work, w=None):
     """Chép platform/script sang thư mục ASCII (Renode + đường dẫn Unicode = rắc rối).
     w: đấu dây -> sinh platform riêng (bus/địa chỉ I2C khác mặc định)."""
-    for f in (f"renode/{board}.repl", "renode/vhal_renode.py", "renode/vhal_i2c.cs"):
+    for f in (f"renode/{board}.repl", "renode/vhal_renode.py", "renode/vhal_i2c.cs", "renode/vhal_spi.cs"):
         shutil.copy(HERE / f, Path(work) / Path(f).name)
     if w is not None:
         (Path(work) / f"{board}.repl").write_text(platform_text(board, w), encoding="utf-8")
@@ -356,6 +383,7 @@ def prepare(m, board, work):
     """Phần chậm, không phụ thuộc firmware (~15 s): pool làm trước, runner lạnh làm tại chỗ."""
     w = Path(work).as_posix()
     m.cmd(f"include @{w}/vhal_i2c.cs")          # LM75 + SSD1306 (C#, Renode tự biên dịch)
+    m.cmd(f"include @{w}/vhal_spi.cs")          # P4.0: MAX7219 + MCP3008 (VhalSPI)
     m.cmd(f'mach create "{MACHINE}"')
     m.cmd(f"machine LoadPlatformDescription @{w}/{board}.repl")
     m.cmd(f"cpu PerformanceInMips {MIPS}")
@@ -523,6 +551,9 @@ class Runner:
                     self.flush_uart()
                 continue
             self.flush_uart()
+            if ev["type"] == "_warn":                     # P4.0: cảnh báo [spi_*] của VhalSPI -> stderr (như native)
+                print(ev["text"], file=sys.stderr, flush=True)
+                continue
             if ev["type"] in ("_mcp", "_pca"):            # P2c
                 self.ext_event(ev, ts)
                 continue
@@ -631,6 +662,12 @@ class Runner:
             out = self.mon.cmd(f'python "vhal_uart(\'{uart_node(w)}\')"')
             if "VHE_OK" not in "\n".join(out):
                 raise RuntimeError("vhal_uart lỗi:\n" + "\n".join(out))
+        sp = spi_info(self.board, w)
+        if sp:                                          # P4.0 (42): CS MAX7219 / MCP3008 (hook GPIO -> VhalSPI)
+            cs = [pp(sp[k]) if sp[k] else "None" for k in ("m72cs", "m38cs")]
+            out = self.mon.cmd(f"python \"vhal_spi('sysbus.{sp['node']}.spidev', {sp['apb']}, {cs[0]}, {cs[1]})\"")
+            if "VHE_OK" not in "\n".join(out):
+                raise RuntimeError("vhal_spi lỗi:\n" + "\n".join(out))
         extra = os.environ.get("VHAL_RENODE_EXTRA")     # gỡ lỗi: thêm một lệnh monitor sau khi gắn chân
         if extra:
             print("[renode extra] " + " | ".join(self.mon.cmd(extra)), file=sys.stderr, flush=True)
@@ -741,6 +778,13 @@ class Runner:
                     m.cmd(f"sysbus.{node}.ds3231 SetTime {secs}")
                 self.flush_uart()
                 self.send({"type": "rtc", "time": msg["time"][:19], "ts": int(self.now_ms)})
+        elif t == "mcp3008":                   # P4.0 (42.5): ch0..ch7 mV 0..5500; một kênh sai -> bỏ cả tin
+            sp = spi_info(self.board, self.wiring)
+            vals = {k: msg[k] for k in (f"ch{i}" for i in range(8)) if k in msg}
+            if sp and sp["vref"] and vals and all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 5500
+                                                  for v in vals.values()):
+                for k, v in vals.items():
+                    m.cmd(f'python "vhal_mcp3008_set({int(k[2])}, {v})"')
         elif t == "ds18b20":                   # P3 (35.3): id < số cảm biến, −55..125 °C; sai -> bỏ
             i, v = msg.get("id"), msg.get("temp")
             n_ow = int((self.wiring.get("onewire") or {}).get("sensors") or 0)

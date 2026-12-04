@@ -1,0 +1,19 @@
+{
+  "board": "esp32_arduino",
+  "wiring": {
+    "leds": [],
+    "spi": {
+      "sck": "GPIO18",
+      "miso": "GPIO19",
+      "mosi": "GPIO23",
+      "max7219": {
+        "cs": "GPIO5",
+        "count": 1
+      },
+      "mcp3008": {
+        "cs": "GPIO4",
+        "vref_mv": 3300
+      }
+    }
+  }
+}

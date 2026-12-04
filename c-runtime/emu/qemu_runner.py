@@ -63,6 +63,23 @@ OFF_MEAS = OFF_ENV + 16               # mailbox v7 (P2b, 33.4): ADS1115 A0..A3 m
 OFF_MCP = OFF_MEAS + 24               # mailbox v8 (P2c, 34.5): mcp_drv, mcp_ext
 OFF_DS = OFF_MCP + 8                  # mailbox v9 (P3, 35.4): DS18B20 id 0..3 m°C
 OFF_WS_SEQ, OFF_WS_N, OFF_WS_GRB = OFF_DS + 16, OFF_DS + 20, OFF_DS + 24   # khung WS2812 (G R B mỗi LED)
+OFF_V10 = OFF_WS_GRB + 192            # mailbox v10 (P4.0, 42.4): SPI
+OFF_M38 = OFF_V10                     # host: MCP3008 ch0..7 mV
+OFF_M72_SEQ, OFF_M72_N, OFF_M72_ROWS, OFF_M72_INT = OFF_V10 + 32, OFF_V10 + 36, OFF_V10 + 40, OFF_V10 + 72
+OFF_SPI_WARN, OFF_SPL_HEAD = OFF_V10 + 76, OFF_V10 + 80
+OFF_SPL, SPL_N, SPL_SZ = OFF_V10 + 88, 32, 144    # mục: t_us, hz, dev, mode, lsb, bus, len, nlog, tx[64], rx[64]
+SPI_PORT = {1: "FSPI", 2: "HSPI", 3: "VSPI"}
+SPI_WARN = [(1, "spi_bus", "[spi_bus] code truyen tren SPI bus khac bus noi thiet bi (vhal.json): thiet bi khong nhan"),
+            (2, "spi_mode", "[spi_mode] SPI mode 1/2: max7219 lay mau o canh len SCK, can mode 0 (hoac 3) - khung bi bo qua"),
+            (4, "spi_mode", "[spi_mode] SPI mode 1/2: mcp3008 lay mau o canh len SCK, can mode 0 (hoac 3) - khung bi bo qua"),
+            (8, "spi_bit_order", "[spi_bit_order] max7219 nhan MSB truoc, code dat LSB first - khung bi bo qua"),
+            (16, "spi_bit_order", "[spi_bit_order] mcp3008 nhan MSB truoc, code dat LSB first - khung bi bo qua"),
+            (32, "spi_speed", "[spi_speed] SCK vuot toi da cua max7219 (10 MHz): mach that co the doc/ghi sai"),
+            (64, "spi_speed", "[spi_speed] SCK vuot toi da cua mcp3008: mach that co the doc/ghi sai"),
+            (128, "spi_cs_conflict", "[spi_cs_conflict] MAX7219 va MCP3008 cung duoc chon (CS cung thap): tren mach that "
+                                     "hai chip tranh duong MISO"),
+            (256, "spi_nss_hard", "[spi_nss_hard] CS phan cung (setHwCs / spiAttachSS) chua mo phong: keo CS bang "
+                                  "digitalWrite - thiet bi khong duoc chon")]
 KP_LAYOUT = "123A456B789C*0#D"
 UART0_INT_ENA = 0x3FF4000C
 UART_TX_INTS = (1 << 1) | (1 << 12) | (1 << 13) | (1 << 14)    # TXFIFO_EMPTY, TX_BRK_DONE/IDLE, TX_DONE
@@ -280,6 +297,14 @@ class Runner:
         ws = self.wiring.get("ws2812") or {}
         self.ws_count = ws.get("count") or 0 if ws.get("pin") else 0
         self.ws_seq, self.ws_last = 0, None
+        sp = self.wiring.get("spi") or {}            # P4.0 (42.4)
+        self.spi_port = sp.get("bus")
+        self.m72_count = (sp.get("max7219") or {}).get("count") or 0 if (sp.get("max7219") or {}).get("cs") else 0
+        self.has_m38 = bool((sp.get("mcp3008") or {}).get("cs"))
+        self.m38 = [0] * 8
+        self.m72_seq, self.m72_last = 0, None
+        self.spl_tail, self.spi_warned = 0, 0
+        self.spl_items, self.spl_drop, self.spl_flush_t, self.spl_win = [], 0, 0.0, (0.0, 0)
         self.kp_mask = 0
         self.work = Path(tempfile.mkdtemp(prefix="vhal-qemu-"))
         shutil.copy(image, self.work / "flash.bin")
@@ -416,6 +441,9 @@ class Runner:
         if self.version >= 6:                         # P2a: BME280 / BH1750
             for k in range(4):
                 q.writel(self.mb + OFF_ENV + 4 * k, self.env[k] & 0xFFFFFFFF)
+        if self.version >= 10 and self.has_m38:       # P4.0: MCP3008
+            for k in range(8):
+                q.writel(self.mb + OFF_M38 + 4 * k, self.m38[k])
         if self.version >= 9:                         # P3: DS18B20
             for k in range(4):
                 q.writel(self.mb + OFF_DS + 4 * k, self.ds[k] & 0xFFFFFFFF)
@@ -492,6 +520,16 @@ class Runner:
             if "sw" in vals and sw is not None:
                 self.levels[sw] = 0 if vals["sw"] else 1
             self.push_inputs()
+        elif t == "mcp3008":                             # P4.0 (42.5): ch0..ch7 mV 0..5500; một kênh sai -> bỏ cả tin
+            vals = {k: msg[k] for k in (f"ch{i}" for i in range(8)) if k in msg}
+            if not self.has_m38 or not vals or not all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 5500
+                                                       for v in vals.values()):
+                return
+            for k, v in vals.items():
+                self.m38[int(k[2])] = v
+            if self.version >= 10:
+                for i in range(8):
+                    self.qt.writel(self.mb + OFF_M38 + 4 * i, self.m38[i])
         elif t == "ds18b20":                             # P3 (35.3): id < số cảm biến, −55..125 °C; sai -> bỏ
             i, v = msg.get("id"), msg.get("temp")
             if not all(isinstance(x, int) and not isinstance(x, bool) for x in (i, v)) \
@@ -591,6 +629,65 @@ class Runner:
         self.tail = (self.tail + n) & 0xFFFFFFFF
         q.writel(self.mb + OFF_TAIL, self.tail)
 
+    def poll_spi(self, q, ts):
+        """P4.0 (42.4–42.5): ảnh MAX7219 (m72_seq), cảnh báo SPI (in một lần), vòng log SPI -> tin spi_log gom theo
+        thời gian thực: <= 10 tin/s, <= 200 mục/s, thừa thì đếm dropped."""
+        if self.m72_count:
+            seq = q.readl(self.mb + OFF_M72_SEQ)
+            if seq != self.m72_seq:
+                self.m72_seq = seq
+                n = self.m72_count
+                rows = q.read(self.mb + OFF_M72_ROWS, 8 * n)
+                inten = q.read(self.mb + OFF_M72_INT, n)
+                mods = [{"rows": rows[8 * k:8 * k + 8].hex(), "intensity": inten[k] & 15} for k in range(n)]
+                if mods != self.m72_last:
+                    self.m72_last = mods
+                    self.send({"type": "max7219", "mods": mods, "ts": ts})
+        warn = q.readl(self.mb + OFF_SPI_WARN)
+        for bit, _, text in SPI_WARN:
+            if warn & bit and not self.spi_warned & bit:
+                self.spi_warned |= bit
+                print(f"[vhal] WARN: {text}", file=sys.stderr, flush=True)
+        head = q.readl(self.mb + OFF_SPL_HEAD)
+        n = (head - self.spl_tail) & 0xFFFFFFFF
+        if n > SPL_N:                                  # agent đã đè mục chưa đọc
+            self.spl_drop += n - SPL_N
+            self.spl_tail = (head - SPL_N) & 0xFFFFFFFF
+            n = SPL_N
+        now = time.monotonic()
+        w0, wn = self.spl_win
+        if now - w0 >= 1.0:
+            w0, wn = now, 0
+        names = {0: None, 1: "max7219", 2: "mcp3008", 3: "max7219"}
+        sp = self.wiring.get("spi") or {}
+        css = {"max7219": (sp.get("max7219") or {}).get("cs"), "mcp3008": (sp.get("mcp3008") or {}).get("cs")}
+        for k in range(n):
+            idx = (self.spl_tail + k) % SPL_N
+            raw = q.read(self.mb + OFF_SPL + idx * SPL_SZ, SPL_SZ)
+            t_us, hz, dev, mode, lsb, bus, ln, nlog = struct.unpack_from("<IIBBBBHH", raw, 0)
+            if wn >= 200:
+                self.spl_drop += 1
+                continue
+            wn += 1
+            d = names.get(dev & 3)
+            it = {"t": self.ev_ms(t_us), "dev": d, "cs": css.get(d) if d else None,
+                  "tx": raw[16:16 + nlog].hex(), "rx": raw[80:80 + nlog].hex(), "mode": mode, "hz": hz}
+            if ln > nlog:
+                it["len"] = ln
+            if lsb:
+                it["lsb"] = True
+            if dev & 3 == 3:
+                it["selected"] = [{"dev": "max7219", "cs": css["max7219"]}, {"dev": "mcp3008", "cs": css["mcp3008"]}]
+            self.spl_items.append(it)
+            self.spl_bus = SPI_PORT.get(bus, self.spi_port or f"SPI{bus}")
+        self.spl_win = (w0, wn)
+        self.spl_tail = (self.spl_tail + n) & 0xFFFFFFFF
+        if (self.spl_items or self.spl_drop) and now - self.spl_flush_t >= 0.1:
+            self.spl_flush_t = now
+            self.send({"type": "spi_log", "bus": getattr(self, "spl_bus", None) or self.spi_port or "SPI",
+                       "items": self.spl_items, "dropped": self.spl_drop, "ts": ts})
+            self.spl_items, self.spl_drop = [], 0
+
     def poll_screens(self, ts=None, seqs=None):
         """OLED / LCD: agent tăng bộ đếm sau mỗi khung mới (~40 Hz)."""
         q = self.qt
@@ -621,6 +718,8 @@ class Runner:
                 if px != self.ws_last:
                     self.ws_last = px
                     self.send({"type": "ws2812", "pixels": px, "ts": ts})
+        if self.version >= 10 and (self.m72_count or self.has_m38):
+            self.poll_spi(q, ts)
         if self.version >= 4 and self.has_rtc:             # firmware vừa ghi giờ vào DS3231/DS1307
             seq, lo, hi = struct.unpack("<3I", q.read(self.mb + OFF_RTC_OUT, 12))
             if self.rtc_out_seq is None:

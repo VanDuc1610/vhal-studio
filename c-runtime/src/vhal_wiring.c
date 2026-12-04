@@ -68,6 +68,10 @@ static void clear(vhal_wiring_t *w)
     w->ow_pin = w->ws_pin = -1;
     w->ow_sensors = w->ws_count = 0;
     w->ow_pullup = 1;
+    w->spi_bus = w->spi_sck = w->spi_miso = w->spi_mosi = -1;
+    w->m72_cs = w->m38_cs = -1;
+    w->m72_count = 1;
+    w->m38_vref = 3300;
 }
 
 /* F6: "a,b,c/d,e,f" -> nhóm `per` số nguyên (có thể -1), tối đa `max` nhóm; trả số nhóm hoặc -1 */
@@ -221,6 +225,32 @@ static int apply(vhal_wiring_t *w, const char *key, const char *v)
     }
     if (!strcmp(key, "ser")) { w->serial = parse_one(v) < 0 ? 0 : parse_one(v); return 0; }
     if (!strcmp(key, "hx")) return parse_hx(w, v);
+    if (!strcmp(key, "spi")) {            /* P4.0: "1:5,6,7" = bus 1, SCK 5, MISO 6, MOSI 7 (-1 = không nối) */
+        const char *c = strchr(v, ':');
+        if (*v == '-' || c == NULL) return 0;
+        w->spi_bus = atoi(v);
+        if (sscanf(c + 1, "%d,%d,%d", &w->spi_sck, &w->spi_miso, &w->spi_mosi) != 3) return -1;
+        if ((c = strchr(c + 1, ':')) != NULL) {
+            size_t k = 0;
+            for (c++; *c && k < 7; c++) w->spi_name[k++] = *c;
+            w->spi_name[k] = 0;
+        }
+        return 0;
+    }
+    if (!strcmp(key, "m72") || !strcmp(key, "m38")) {   /* P4.0: m72=cs:count, m38=cs:vref_mv */
+        int pin = parse_one(v), a = -1;
+        const char *c = strchr(v, ':'), *c2 = NULL;
+        char *name = key[2] == '2' ? w->m72_name : w->m38_name;
+        if (c != NULL) { a = atoi(c + 1); c2 = strchr(c + 1, ':'); }
+        if (c2 != NULL) {
+            size_t k = 0;
+            for (c2++; *c2 && k < 7; c2++) name[k++] = *c2;
+            name[k] = 0;
+        }
+        if (key[2] == '2') { w->m72_cs = pin; w->m72_count = a < 1 ? 1 : a > 4 ? 4 : a; }
+        else { w->m38_cs = pin; w->m38_vref = a > 0 ? a : 3300; }
+        return 0;
+    }
     if (!strcmp(key, "seg")) {
         if (parse_list(v, tmp, 2, NULL) == 2) { w->seg_clk = tmp[0]; w->seg_dio = tmp[1]; }
         return 0;
@@ -354,6 +384,8 @@ int vhal_wiring_used(int pin)
         || pin == w->dht_pin || pin == w->sr04_trig || pin == w->sr04_echo
         || pin == w->mcp_inta || pin == w->mcp_intb
         || pin == w->ow_pin || pin == w->ws_pin
+        || (w->spi_bus >= 0 && (pin == w->spi_sck || pin == w->spi_miso || pin == w->spi_mosi))
+        || vhal_wiring_spi_cs(pin) >= 0
         || vhal_wiring_hx_sck(pin) >= 0 || vhal_wiring_hx_dt(pin) >= 0
         || vhal_wiring_f6_out(pin) >= 0 || vhal_wiring_f6_in(pin) >= 0;
 }
@@ -378,6 +410,15 @@ int vhal_wiring_f6_in(int pin)
     for (i = 0; i < w->nenc; i++) if (pin == w->enc[i].clk || pin == w->enc[i].dt || pin == w->enc[i].sw) return i;
     for (k = 0; k < 4; k++) if (pin == w->kp_row[k] || pin == w->kp_col[k]) return k;
     if ((i = vhal_wiring_joy_sw(pin)) >= 0) return i;      /* P1: SW joystick */
+    return -1;
+}
+
+int vhal_wiring_spi_cs(int pin)
+{
+    const vhal_wiring_t *w = vhal_wiring();
+    if (pin < 0 || w->spi_bus < 0) return -1;
+    if (pin == w->m72_cs) return 0;
+    if (pin == w->m38_cs) return 1;
     return -1;
 }
 

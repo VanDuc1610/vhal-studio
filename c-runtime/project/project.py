@@ -32,7 +32,8 @@ WIRING_KEYS = ("leds", "buttons", "adc", "buzzer", "seg7", "i2c", "dht", "servo"
                "motors", "steppers", "sr595", "encoders", "keypad",     # F6 (21.2): 5 khóa trước
                "can",                                                    # G3 (25.2): transceiver CAN
                "joysticks",                                              # P1 (31.3): joystick KY-023
-               "onewire", "ws2812")                                      # P3 (35.2): DS18B20 1-Wire, dải WS2812
+               "onewire", "ws2812",                                      # P3 (35.2): DS18B20 1-Wire, dải WS2812
+               "spi")                                                    # P4.0 (42.3): bus SPI + MAX7219 / MCP3008
 I2C_DEVICES = ("oled", "lm75", "lcd1602", "ds3231", "lcd2004", "ds1307",   # F5 (20.3): thêm lcd2004, ds1307
                "bme280", "bh1750",                                          # P2a (32.2)
                "ads1115", "ina219",                                         # P2b (33.2)
@@ -529,10 +530,12 @@ class _Check:
     def __init__(self):
         self.issues, self.connections = [], []
 
-    def add(self, level, message, slot=None, role=None, pin=None, field=None):
+    def add(self, level, message, slot=None, role=None, pin=None, field=None, code=None):
         it = {"level": level, "slot": slot, "role": role, "pin": pin, "message": message}
         if field is not None:
             it["field"] = field
+        if code is not None:            # P4.0 (42.3): mã lỗi tùy chọn (spi_pin_role, spi_bus_mismatch, spi_cs_shared)
+            it["code"] = code
         self.issues.append(it)
 
     def error(self, message, **kw):
@@ -917,6 +920,14 @@ def _resolve(profile, cfg_wiring, chk):
             take(p, "WS2812 DIN", "out", ["ws2812"], "pin")
             r["ws2812"] = {"pin": p, "count": n}
 
+    # P4.0 (42.3): một bus SPI mỗi node, MAX7219 / MCP3008 chọn bằng CS
+    v = src["spi"]
+    r["spi"] = None
+    if v not in (False, None):
+        v = obj(v, ("bus", "sck", "miso", "mosi") + SPI_DEVICES, "spi", None)
+        if v is not None:
+            _resolve_spi(profile, v, chk, norm, take, obj, r)
+
     # G3 (25.2): transceiver CAN nối chân CAN TX/RX của chip
     v = src["can"]
     r["can"] = []
@@ -997,6 +1008,144 @@ def _resolve(profile, cfg_wiring, chk):
     return r
 
 
+SPI_DEVICES = ("max7219", "mcp3008")
+SPI_ROLE_NAME = {"sck": "SCK", "miso": "MISO", "mosi": "MOSI"}
+# vai trò chân thiết bị nối vào vai trò bus: MAX7219 DIN/CLK; MCP3008 DIN/DOUT/CLK
+SPI_DEV_ROLES = {"max7219": {"clk": "sck", "din": "mosi"}, "mcp3008": {"clk": "sck", "dout": "miso", "din": "mosi"}}
+
+
+def spi_bus_number(profile, bus):
+    """Tên bus -> số ngoại vi cho VHAL_WIRING / shim (42.3): SPIn -> n; ESP32 FSPI 1, HSPI 2, VSPI 3; AVR SPI 0."""
+    if bus in ("FSPI", "HSPI", "VSPI"):
+        return {"FSPI": 1, "HSPI": 2, "VSPI": 3}[bus]
+    m = re.fullmatch(r"SPI(\d*)", bus or "")
+    return int(m.group(1)) if m and m.group(1) else 0
+
+
+def _resolve_spi(profile, v, chk, norm, take, obj, r):
+    spis = profile.get("spis") or {}
+    esp = profile["family"] == "esp32"
+    devs = {}
+    for k in SPI_DEVICES:
+        dv = v.get(k, False)
+        if dv in (False, None):
+            continue
+        keys = ("cs", "count") if k == "max7219" else ("cs", "vref_mv")
+        dv = obj(dv, keys, f"spi.{k}", f"spi.{k}")
+        if dv is None:
+            continue
+        slot = f"spi.{k}"
+        d = {"cs": None}
+        if k == "max7219":
+            n = dv.get("count", 1)
+            if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 4:
+                chk.error("max7219.count phải là 1, 2, 3 hoặc 4 (số module nối chuỗi)", slot=slot, field="count")
+                n = 1
+            d["count"] = n
+        else:
+            logic = 5000 if profile["family"] == "avr" else 3300
+            vr = dv.get("vref_mv", logic)
+            if isinstance(vr, bool) or not isinstance(vr, int) or not 1000 <= vr <= 5500:
+                chk.error("mcp3008.vref_mv phải là số nguyên 1000..5500 (điện áp chân VREF, mV)", slot=slot, field="vref_mv")
+                vr = logic
+            d["vref_mv"] = vr
+        devs[k] = (slot, d, dv.get("cs"))
+    if not devs:
+        return
+    slots = [s for s, _, _ in devs.values()]
+    if not spis:
+        for s in slots:
+            chk.error(f"{profile['name']} chưa có bus SPI trong dữ liệu board", slot=s)
+        return
+    need = {"sck": slots, "mosi": slots, "miso": [devs["mcp3008"][0]] if "mcp3008" in devs else []}
+    pins = {}
+    for role in ("sck", "mosi", "miso"):
+        raw = v.get(role)
+        if raw in (None, False):
+            if need[role]:
+                for s in need[role]:
+                    chk.error(f"spi.{role}: chưa nối chân {SPI_ROLE_NAME[role]}", slot=s, code="spi_pin_role",
+                              role=_spi_dev_role(s, role))
+            pins[role] = None
+            continue
+        p_ = norm(raw, f"spi.{role}", need[role] or slots, _spi_dev_role((need[role] or slots)[0], role))
+        if p_ is not None and ":" in p_:
+            for s in slots:
+                chk.error(f"spi.{role} phải nối chân MCU", slot=s, role=_spi_dev_role(s, role))
+            p_ = None
+        pins[role] = p_
+    # bus: STM32/AVR/Pico theo spis (vai trò cố định); ESP32 GPIO matrix: chân mặc định -> bus đó, khác -> bus mặc định
+    bus = None
+    given = [r_ for r_ in ("sck", "mosi", "miso") if pins[r_] is not None]
+    want = v.get("bus") if v.get("bus") not in (None, False) else None
+    if esp and want is not None:          # ESP32: ma trận GPIO -> bus ghi rõ thắng, chân nào cũng được
+        if want in spis:
+            bus = want
+        else:
+            for s in slots:
+                chk.error(f"spi.bus '{want}' không có trên {profile['name']} (chọn: {', '.join(spis)})", slot=s,
+                          field="bus", code="spi_bus_mismatch")
+    elif esp:
+        for name, b in spis.items():
+            if given and all(pins[r_] in b[r_] for r_ in given):
+                bus = name
+                break
+        bus = bus or next(iter(spis))
+    else:
+        bad = False
+        for r_ in given:
+            ok = [n for n, b in spis.items() if pins[r_] in b[r_]]
+            if not ok:
+                bad = True
+                hint = "; ".join(f"{n} {SPI_ROLE_NAME[r_]} {'/'.join(b[r_])}" for n, b in spis.items() if b[r_])
+                for s in (need[r_] or slots):
+                    chk.error(f"{pins[r_]} không phải chân {SPI_ROLE_NAME[r_]} của bus SPI nào (chọn: {hint})", slot=s,
+                              role=_spi_dev_role(s, r_), pin=pins[r_], code="spi_pin_role")
+        if not bad and given:
+            common = [n for n, b in spis.items() if all(pins[r_] in b[r_] for r_ in given)]
+            if common:
+                bus = common[0]
+            else:
+                msg = ("Chân SPI thuộc hai bus khác nhau: " +
+                       ", ".join(f"{SPI_ROLE_NAME[r_]} {pins[r_]}" for r_ in given) + " — mỗi node một bus SPI")
+                for s in slots:
+                    chk.error(msg, slot=s, code="spi_bus_mismatch")
+    if not esp and want is not None and bus is not None and want != bus:
+        for s in slots:
+            chk.error(f"spi.bus '{v.get('bus')}' khác bus suy từ chân ({bus})", slot=s, code="spi_bus_mismatch")
+    for r_ in ("sck", "mosi", "miso"):
+        if pins[r_] is not None:
+            take(pins[r_], f"{bus or 'SPI'} {SPI_ROLE_NAME[r_]}", "out" if r_ != "miso" else None,
+                 need[r_] or slots, _spi_dev_role((need[r_] or slots)[0], r_))
+    cs_seen = {}
+    for k, (slot, d, raw) in devs.items():
+        p_ = norm(raw, f"spi.{k}.cs", [slot], "cs")
+        if p_ is not None and ":" in p_:
+            chk.error(f"{k.upper()} CS phải nối chân MCU (không qua module mở rộng)", slot=slot, role="cs")
+            p_ = None
+        if p_ is None and raw in (None, False):
+            chk.error(f"{k.upper()}: chưa nối chân CS", slot=slot, role="cs")
+        if p_ is not None and p_ in cs_seen:
+            msg = f"MAX7219 và MCP3008 cùng nối CS {p_}: mỗi thiết bị SPI cần chân CS riêng"
+            chk.error(msg, slot=slot, role="cs", pin=p_, code="spi_cs_shared")
+            chk.error(msg, slot=cs_seen[p_], role="cs", pin=p_, code="spi_cs_shared")
+        elif p_ is not None:
+            cs_seen[p_] = slot
+            take(p_, f"{k.upper()} CS", "out", [slot], "cs")
+        d["cs"] = p_
+    r["spi"] = {"bus": bus, "sck": pins["sck"], "miso": pins["miso"], "mosi": pins["mosi"],
+                **{k: (devs[k][1] if k in devs else None) for k in SPI_DEVICES}}
+
+
+def _spi_dev_role(slot, bus_role):
+    """Vai trò bus (sck/mosi/miso) -> tên chân trong danh mục của thiết bị ở slot (clk/din/dout)."""
+    dev = (slot or "").split(".")[-1]
+    for name, br in SPI_DEV_ROLES.get(dev, {}).items():
+        if br == bus_role:
+            return name
+    return bus_role
+
+
 def resolve_wiring(profile, cfg_wiring=None):
     """-> (wiring đã phân giải, warnings). Lỗi -> ProjectError (lỗi đầu tiên)."""
     chk = _Check()
@@ -1061,7 +1210,7 @@ def ds18b20_rom(i):
 
 
 # --------------------------------------------------------------------------- danh mục linh kiện (16.2)
-PARTS_VERSION = 8          # F5 (20.2): 11; F6 (21.2): 5; P1 (31.2): 5; P2a (32.2): 2; P2b (33.2): 2; P2c (34.3): 2; P3: 2
+PARTS_VERSION = 9          # F5 (20.2): 11; F6 (21.2): 5; P1 (31.2): 5; P2a (32.2): 2; P2b (33.2): 2; P2c (34.3): 2; P3: 2
 
 
 def _pin(role, label, field=None, need=None, **kw):
@@ -1212,6 +1361,16 @@ def _build_parts():
         part("ws2812", "Dải LED RGB WS2812 (NeoPixel)", "ws2812", "single", "ws2812",
              [_pin("pin", "DIN", "pin", "out"), vcc5, gnd],
              [{"field": "count", "label": "Số LED", "type": "int", "min": 1, "max": 64, "default": 8}]),
+        # ---- P4.0 (42.3): thiết bị SPI, slot spi.<type>; SCK/MOSI/MISO theo bus (bus=True), CS chân GPIO riêng
+        part("max7219", "Ma trận LED 8×8 — MAX7219", "spi", "spi", "max7219",
+             [vcc5, gnd, _pin("din", "DIN", "mosi", "out", bus=True), _pin("cs", "CS", "cs", "out"),
+              _pin("clk", "CLK", "sck", "out", bus=True), _pin("dout", "DOUT", visual_only=True)],
+             [{"field": "count", "label": "Số module nối chuỗi", "type": "enum", "values": [1, 2, 3, 4], "default": 1}]),
+        part("mcp3008", "Bộ chuyển đổi ADC 10 bit SPI — MCP3008", "spi", "spi", "mcp3008",
+             [_pin("vcc", "VDD", power=True), _pin("vref", "VREF", power=True, rails=["3V3", "5V"]), gnd,
+              _pin("clk", "CLK", "sck", "out", bus=True), _pin("dout", "DOUT", "miso", "in", bus=True),
+              _pin("din", "DIN", "mosi", "out", bus=True), _pin("cs", "CS", "cs", "out")]
+             + [_pin(f"ch{k}", f"CH{k}", probe=True) for k in range(8)]),
     ]
 
 
@@ -1237,6 +1396,7 @@ _PART_CATEGORY = {
     "ads1115": "sensor", "ina219": "sensor",                                   # P2b (33.2)
     "mcp23017": "module", "pca9685": "module",                                 # P2c (34.3)
     "ds18b20": "sensor", "ws2812": "display",                                  # P3 (35.6)
+    "max7219": "display", "mcp3008": "sensor",                                 # P4.0 (42.3)
 }
 
 
@@ -1261,6 +1421,8 @@ def slot_of(part, slot):
         return bool(m) and int(m.group(1)) < part["max"]
     if part["shape"] == "i2c":
         return slot == f"i2c.{part['type']}"
+    if part["shape"] == "spi":                     # P4.0 (42.3)
+        return slot == f"spi.{part['type']}"
     return slot == part["key"]
 
 
@@ -2245,6 +2407,15 @@ def wiring_env(profile, w):
     ws = w.get("ws2812")
     if ws:
         parts.append(f"ws={pid(ws['pin'])}:{ws['count']}")
+    sp = w.get("spi")                     # P4.0 (42.3): spi=bus:sck,miso,mosi:TÊN; m72=cs:count:TÊN; m38=cs:vref:TÊN
+    if sp and sp.get("bus"):
+        pz1 = lambda n: pid(n) if n else "-1"  # noqa: E731
+        parts.append(f"spi={spi_bus_number(profile, sp['bus'])}:{pz1(sp['sck'])},{pz1(sp['miso'])},{pz1(sp['mosi'])}"
+                     f":{sp['bus']}")
+        if sp.get("max7219") and sp["max7219"]["cs"]:
+            parts.append(f"m72={pid(sp['max7219']['cs'])}:{sp['max7219']['count']}:{sp['max7219']['cs']}")
+        if sp.get("mcp3008") and sp["mcp3008"]["cs"]:
+            parts.append(f"m38={pid(sp['mcp3008']['cs'])}:{sp['mcp3008']['vref_mv']}:{sp['mcp3008']['cs']}")
     uarts = SERIAL_UARTS.get(profile["family"], {})
     if w.get("serial") in uarts and w["serial"] != "USART2":
         parts.append(f"ser={uarts[w['serial']]}")
@@ -2763,6 +2934,12 @@ ELEC = {
                   by={"pullup": {"False": {"pullup": []}}}),
     "ws2812": _e(vcc=(3.5, 5.3), idle=1, on=20, peak=60, vih={"pin": 0.7},
                  note="WS2812B: tới 60 mA/LED khi trắng sáng tối đa; DIN cần mức cao ≥ 0,7 × VDD"),
+    # P4.0 (42.3): dòng MAX7219 nhân theo count ở _node_power_model; VIH 3,5 V @5 V = 0,7 × VCC
+    "max7219": _e(vcc=(4.0, 5.5), idle=8, on=100, peak=330, vih={"din": 0.7, "clk": 0.7, "cs": 0.7},
+                  note="MAX7219 (ISET 10 kΩ): tới ~330 mA/module khi sáng hết, độ sáng tối đa; DIN/CLK/CS cần mức cao "
+                       "≥ 3,5 V khi VCC 5 V — MCU 3,3 V thường vẫn chạy nhưng không đảm bảo"),
+    "mcp3008": _e(vcc=(2.7, 5.5), idle=0.5, peak=0.5, out={"dout": "vcc"},
+                  note="MCP3008: DOUT ra mức VDD; VREF ≤ VDD; tần số SCK tối đa 3,6 MHz @5 V, 1,35 MHz @2,7 V"),
     "can_xcvr": _e(vcc=(3.0, 3.6), idle=10, on=17, peak=20, out={"rxd": "vcc"},
                    by={"chip": {"tja1050": {"vcc": [4.75, 5.25], "ma": {"idle": 10, "on": 70, "peak": 75},
                                             "vih": {"txd": 0.7}}}}),
@@ -2832,7 +3009,7 @@ def _vr(v):
 
 def _default_type(slot):
     key = slot.split(".")[0]
-    if key == "i2c":
+    if key in ("i2c", "spi"):                  # P4.0: spi.<type>
         return slot.split(".", 1)[1]
     first = {"leds": "led", "buttons": "button", "adc": "pot", "servo": "servo", "hx711": "hx711",
              "motors": "motor", "steppers": "stepper", "sr595": "sr595", "encoders": "encoder", "can": "can_xcvr",
@@ -2846,6 +3023,9 @@ def _slot_props(r, slot):
     v = (r or {}).get(key)
     if key == "i2c":
         return {}
+    if key == "spi":                           # P4.0: prop của thiết bị (count, vref_mv)
+        d = (v or {}).get(idx)
+        return d if isinstance(d, dict) else {}
     if isinstance(v, list):
         try:
             v = v[int(idx)]
@@ -2999,7 +3179,7 @@ def _node_power_model(node, profile, cfg, conns, r, scene, scene_ok, wired_keys,
             rail, assumed = (to, False) if to in ("3V3", "5V") else ("3V3", True)
         info = {"slot": slot, "type": type_, "name": pname, "rail": rail, "assumed": assumed, "ma": dict(el["ma"]),
                 "on": el["on"]}
-        mult = props.get("count") if type_ == "ws2812" else props.get("sensors") if type_ == "ds18b20" else None
+        mult = props.get("count") if type_ in ("ws2812", "max7219") else props.get("sensors") if type_ == "ds18b20" else None
         if isinstance(mult, int) and mult > 1:          # P3: dòng theo số LED / số cảm biến
             info["ma"] = {k: round(v * mult, 3) for k, v in info["ma"].items()}
         if type_ == "ds18b20" and code_pull_all is not None:   # P3 (35.2): dây 1-Wire cần kéo lên (chân vào hoặc OD)
@@ -3118,7 +3298,7 @@ def _node_power_model(node, profile, cfg, conns, r, scene, scene_ok, wired_keys,
             if k is None:
                 continue
             need = k * vmod if k <= 1 else k
-            if need > 3.3 + 1e-9:
+            if need > (5.0 if avr else 3.3) + 1e-9:     # P4.0: chân AVR xuất 5 V
                 if relay_or_rgb:
                     msg = (f"{pname} cấp {_fmt(vmod)} V kích mức thấp qua opto: mức cao 3,3 V của {c['pin']} "
                            "có thể không nhả relay (opto vẫn sáng)")
@@ -3130,6 +3310,14 @@ def _node_power_model(node, profile, cfg, conns, r, scene, scene_ok, wired_keys,
                 items.add("warning", "weak_high", node, msg, "ngõ vào CMOS cần mức cao theo tỉ lệ VCC của nó", fix,
                           slot=slot)
                 break
+        if type_ == "mcp3008" and inst and rv:          # P4.0 (42.3): VREF phải ≤ VDD
+            vto = wires.get((inst.get("id"), "vref"))
+            vv = rails[vto]["v"] if vto in ("3V3", "5V") and rails[vto]["powered"] else None
+            if vv and vv[1] > rv[1] + 0.05:
+                items.add("warning", "mcp3008_vref_gt_vdd", node,
+                          f"VREF của {pname} nối {vto} ({_vr(vv)}) cao hơn VDD ({rail}, {_vr(rv)})",
+                          "MCP3008 cần VREF ≤ VDD: vượt thì mã đọc sai và dòng vào chân VREF vượt thông số",
+                          "nối VREF cùng đường với VDD (hoặc thấp hơn)", slot=slot)
         if type_ == "rgb" and props.get("common_anode") and rail == "5V":
             items.add("warning", "weak_high", node, "LED RGB anode chung ở 5V: mức cao 3,3 V không tắt hẳn kênh",
                       "anode 5 V, chân 3,3 V vẫn còn chênh 1,7 V đủ làm LED sáng mờ",
@@ -3693,6 +3881,8 @@ _PART_TITLE = {
     "ds1307": "Đồng hồ thời gian thực — DS1307",
     "ds18b20": "Cảm biến nhiệt độ 1-Wire — DS18B20 (tối đa 4 trên một dây)",
     "ws2812": "Dải LED RGB nối tiếp — WS2812 / NeoPixel",
+    "max7219": "Ma trận LED 8×8 — MAX7219 (FC-16, nối chuỗi 1–4 module)",      # P4.0 (42.3)
+    "mcp3008": "Bộ chuyển đổi ADC 10 bit SPI — MCP3008",
     "servo": "Servo — SG90",
     "motor": "Động cơ DC + mạch cầu — L298N",
     "stepper": "Động cơ bước — 28BYJ-48 + ULN2003",
@@ -3738,6 +3928,8 @@ _PART_TAGS = {
     "ds1307": "dong ho, đồng hồ, rtc, clock, time",
     "ds18b20": "nhiet do, nhiệt độ, 1-wire, onewire, dallas, dau do, đầu dò, temperature, probe",
     "ws2812": "led day, led dây, dai led, dải led, neopixel, rgb, ws2812, led strip, pixel",
+    "max7219": "ma tran led, ma trận led, led matrix, 8x8, max7219, fc-16, spi, hien thi, hiển thị, display",
+    "mcp3008": "adc, adc 10 bit, chuyen doi, chuyển đổi, do dien ap, đo điện áp, mcp3008, analog, spi",
     "motor": "dong co, động cơ, motor, banh xe, bánh xe, xe, l298n",
     "stepper": "dong co buoc, động cơ bước, stepper, 28byj",
     "sr595": "mo rong, mở rộng, shift register, 74hc595, led",
@@ -3793,6 +3985,8 @@ _CP_GUESS = (
     (r"LINE", "line", "pin"), (r"OBST", "obstacle", "pin"),
     (r"ONE_?WIRE|DS18B?20|DALLAS", "ds18b20", "pin"),                      # P3 (35.6): trước LED
     (r"NEO_?PIXEL|WS2812|LED_?STRIP|STRIP|PIXEL", "ws2812", "pin"),
+    (r"MAX_?7219.*CS|MATRIX.*CS|^CS_?MAX|LOAD", "max7219", "cs"),            # P4.0 (42.3): trước LED
+    (r"MCP_?3008.*CS|ADC.*CS|^CS_?(MCP|ADC)", "mcp3008", "cs"),
     # P1 (31.5): trước REED/MAGNET và BTN/SW
     (r"JOY.*X|VRX|^JX$", "joystick", "x"), (r"JOY.*Y|VRY|^JY$", "joystick", "y"),
     (r"JOY.*(SW|BTN)", "joystick", "sw"), (r"HALL", "hall_a3144", "pin"),

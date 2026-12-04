@@ -1,0 +1,22 @@
+{
+  "board": "pico_sdk",
+  "wiring": {
+    "leds": [],
+    "buttons": [],
+    "buzzer": false,
+    "servo": [],
+    "spi": {
+      "sck": "GP18",
+      "miso": "GP16",
+      "mosi": "GP19",
+      "max7219": {
+        "cs": "GP17",
+        "count": 1
+      },
+      "mcp3008": {
+        "cs": "GP21",
+        "vref_mv": 3300
+      }
+    }
+  }
+}

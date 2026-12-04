@@ -728,21 +728,66 @@ int i2c_read_blocking_until(i2c_inst_t *b, uint8_t a, uint8_t *d, size_t n, bool
 /* SPI tối thiểu                                                             */
 /* ======================================================================= */
 
-struct spi_inst { int idx; uint baud; };
-static struct spi_inst s_spi[2] = { { 0, 1000000 }, { 1, 1000000 } };
+/* P4.0 (42.4): byte tới thiết bị SPI ảo đang chọn bằng CS (gpio_put), qua vhal_spi_xfer. Bus = 0/1. */
+struct spi_inst { int idx; uint baud; int mode, bits, slave; };
+static struct spi_inst s_spi[2] = { { 0, 1000000, 0, 8, 0 }, { 1, 1000000, 0, 8, 0 } };
 spi_inst_t *const vhal_rp2_spi0 = &s_spi[0];
 spi_inst_t *const vhal_rp2_spi1 = &s_spi[1];
 
-static void spi_warn(void) { warn_rp2("rp2:spi", "SPI: chua co thiet bi SPI ao o M4 (ghi bi bo qua, doc ra 0)"); }
-uint spi_init(spi_inst_t *s, uint baud) { rp2_boot(); if (s) s->baud = baud; return baud; }
+uint spi_set_baudrate(spi_inst_t *s, uint baud)
+{
+    /* thuật toán của SDK (hardware_spi): prescale chẵn 2..254, postdiv 1..256, lấy tần số <= baud gần nhất */
+    uint32_t in = clock_get_hz(clk_peri), pre, post;
+    if (s == NULL || baud == 0) return 0;
+    for (pre = 2; pre <= 254; pre += 2) if ((uint64_t)in < (uint64_t)(pre + 2) * 256u * baud) break;
+    if (pre > 254) pre = 254;
+    for (post = 256; post > 1; --post) if (in / (pre * (post - 1)) > baud) break;
+    s->baud = in / (pre * post);
+    return s->baud;
+}
+uint spi_init(spi_inst_t *s, uint baud) { rp2_boot(); if (s) { s->mode = 0; s->bits = 8; s->slave = 0; } return spi_set_baudrate(s, baud); }
 void spi_deinit(spi_inst_t *s) { (void)s; }
-uint spi_set_baudrate(spi_inst_t *s, uint baud) { if (s) s->baud = baud; return baud; }
-void spi_set_format(spi_inst_t *s, uint b, spi_cpol_t p, spi_cpha_t h, spi_order_t o) { (void)s; (void)b; (void)p; (void)h; (void)o; }
-void spi_set_slave(spi_inst_t *s, bool sl) { (void)s; (void)sl; }
-int spi_write_blocking(spi_inst_t *s, const uint8_t *src, size_t n) { (void)s; (void)src; spi_warn(); return (int)n; }
-int spi_read_blocking(spi_inst_t *s, uint8_t tx, uint8_t *dst, size_t n) { (void)s; (void)tx; spi_warn(); if (dst) memset(dst, 0, n); return (int)n; }
-int spi_write_read_blocking(spi_inst_t *s, const uint8_t *src, uint8_t *dst, size_t n) { (void)s; (void)src; spi_warn(); if (dst) memset(dst, 0, n); return (int)n; }
-int spi_write16_blocking(spi_inst_t *s, const uint16_t *src, size_t n) { (void)s; (void)src; spi_warn(); return (int)n; }
+uint spi_get_baudrate(const spi_inst_t *s) { return s ? s->baud : 0; }
+void spi_set_format(spi_inst_t *s, uint b, spi_cpol_t p, spi_cpha_t h, spi_order_t o)
+{
+    if (s == NULL) return;
+    s->bits = b > 8 ? 16 : 8;
+    s->mode = (p ? 2 : 0) | (h ? 1 : 0);
+    if (o != SPI_MSB_FIRST)
+        warn_rp2("rp2:spi_lsb", "spi_set_format: PL022 cua RP2040/RP2350 chi ho tro SPI_MSB_FIRST (SDK assert)");
+}
+void spi_set_slave(spi_inst_t *s, bool sl)
+{
+    if (s) s->slave = sl;
+    if (sl) warn_rp2("spi_slave", "[spi_slave] SPI che do slave chua mo phong o P4.0 - khong truyen");
+}
+static int spi_go(spi_inst_t *s, const uint8_t *tx, uint8_t txfill, uint8_t *rx, size_t n)
+{
+    uint8_t tb[64], rb[64];
+    size_t off = 0;
+    if (s == NULL) return 0;
+    if (s->slave) { if (rx) memset(rx, 0, n); return (int)n; }
+    while (off < n) {
+        size_t k, m = n - off > sizeof tb ? sizeof tb : n - off;
+        for (k = 0; k < m; k++) tb[k] = tx ? tx[off + k] : txfill;
+        vhal_spi_xfer(s->idx, tb, rb, m, s->mode, 0, s->baud);
+        if (rx) memcpy(rx + off, rb, m);
+        off += m;
+    }
+    return (int)n;
+}
+int spi_write_blocking(spi_inst_t *s, const uint8_t *src, size_t n) { return spi_go(s, src, 0, NULL, n); }
+int spi_read_blocking(spi_inst_t *s, uint8_t tx, uint8_t *dst, size_t n) { return spi_go(s, NULL, tx, dst, n); }
+int spi_write_read_blocking(spi_inst_t *s, const uint8_t *src, uint8_t *dst, size_t n) { return spi_go(s, src, 0, dst, n); }
+int spi_write16_blocking(spi_inst_t *s, const uint16_t *src, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n; i++) {                                  /* khung 16 bit: MSB trước */
+        uint8_t t[2] = { (uint8_t)(src[i] >> 8), (uint8_t)src[i] };
+        spi_go(s, t, 0, NULL, 2);
+    }
+    return (int)n;
+}
 
 /* ======================================================================= */
 /* gpio_set_function: gán chân cho UART / I2C / PWM                          */

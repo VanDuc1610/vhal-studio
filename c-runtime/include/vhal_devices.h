@@ -325,6 +325,32 @@ int vd_ws2812_pulse(vd_ws2812_t *w, uint32_t high_ns, uint32_t low_ns, int *nbyt
 /* Khung GRB (n LED) -> "rrggbb rrggbb ..." (out >= 7*n byte). */
 void vd_ws2812_format(const uint8_t *grb, int n, char *out);
 
+/* ---------------------------------------------------------------------- */
+/* P4.0 (PROJECT_SPEC 42.4): thiết bị SPI. Byte vào MSB trước, mode do nền SPI kiểm.                */
+/* ---------------------------------------------------------------------- */
+#define VD_MAX7219_MAX 4
+typedef struct {
+    int count;                          /* 1..4 module nối chuỗi */
+    uint16_t shift[VD_MAX7219_MAX];     /* thanh ghi dịch: shift[0] = module nối DIN của MCU */
+    struct {
+        uint8_t digit[8], decode, intensity, scan, on, test;
+    } m[VD_MAX7219_MAX];
+} vd_max7219_t;
+void vd_max7219_init(vd_max7219_t *d, int count);
+void vd_max7219_byte(vd_max7219_t *d, uint8_t b);    /* một byte MOSI trong lúc CS thấp */
+void vd_max7219_latch(vd_max7219_t *d);              /* cạnh lên CS */
+/* Ảnh 8 hàng của module k sau shutdown/test/scan/decode (bit 7 = cột trái). */
+void vd_max7219_rows(const vd_max7219_t *d, int k, uint8_t rows[8]);
+
+typedef struct {
+    int state;           /* 0 = chờ start bit, 1..4 = đọc SGL/D2/D1/D0, 5 = lấy mẫu, 6 = null bit, 7 = dữ liệu */
+    int sgl, ch, nout;   /* nout: số bit đã ra sau null bit */
+    uint16_t code;       /* kết quả 10 bit đã lấy mẫu */
+} vd_mcp3008_t;
+void vd_mcp3008_select(vd_mcp3008_t *d);
+/* Một byte: tx = MOSI; trả MISO. mv[8] = điện áp kênh, vref_mv > 0. */
+uint8_t vd_mcp3008_byte(vd_mcp3008_t *d, uint8_t tx, const int32_t mv[8], int32_t vref_mv);
+
 #ifdef __cplusplus
 }
 #endif

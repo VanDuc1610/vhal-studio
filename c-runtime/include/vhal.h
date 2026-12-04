@@ -130,6 +130,16 @@ void vhal_meas_read(int32_t out[6]);
 void vhal_ds18b20_temps(int32_t out[4]);
 /* P3 (35.4): gửi khung tới dải WS2812 (grb: 3 byte G R B mỗi LED, n LED). Phát {"type":"ws2812"} khi khung đổi. */
 void vhal_ws2812_show(const uint8_t *grb, int n);
+/* P4.0 (42.5): điện áp đặt cho MCP3008 ch0..ch7 (mV, mặc định 0). */
+void vhal_spi_adc_read(int32_t out[8]);
+/* P4.0 (42.4): SPI master tới thiết bị ảo. bus = số ngoại vi theo wiring (STM32 1..6, ESP32 2 HSPI / 3 VSPI,
+ * AVR 0, Pico 0..1); mode 0..3 (CPOL*2 + CPHA); hz = tần số SCK thật. tx NULL = gửi 0xFF; rx NULL = bỏ.
+ * Thiết bị được chọn bằng chân CS (GPIO do firmware lái, báo qua vhal_periph_pin_out). Trả 0. */
+int vhal_spi_xfer(int bus, const uint8_t *tx, uint8_t *rx, size_t n, int mode, int lsb_first, uint32_t hz);
+/* Nội bộ (vhal.c phát tin): ảnh MAX7219 (8 byte mỗi module) và một mục spi_log. */
+void vhal__max7219_emit(const uint8_t *rows, const uint8_t *intensity, int count);
+void vhal__spi_log(int bus, const char *dev, const char *cs, const char *dev2, const char *cs2,
+                   const uint8_t *tx, const uint8_t *rx, size_t n, int mode, int lsb, uint32_t hz);
 
 /* Buzzer: phát tần số hz (0 = tắt, tối đa 20000). */
 void vhal_tone(uint32_t hz);

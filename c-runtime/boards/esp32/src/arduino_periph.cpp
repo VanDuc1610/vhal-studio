@@ -386,5 +386,5 @@ size_t TwoWire::request(uint8_t address, size_t quantity, bool sendStop)
 }
 
 /* SPI (E1.3): đối tượng toàn cục như core thật; chưa có thiết bị SPI ảo */
-SPIClass SPI(0);
+SPIClass SPI;                    /* P4.0: bus mặc định theo họ chip (SPI.h) */
 volatile uint32_t vhal_esp32_port_regs[4];

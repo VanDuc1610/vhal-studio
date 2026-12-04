@@ -1,0 +1,20 @@
+{
+  "board": "uno_r3",
+  "wiring": {
+    "leds": [],
+    "servo": [],
+    "spi": {
+      "sck": "D13",
+      "miso": "D12",
+      "mosi": "D11",
+      "max7219": {
+        "cs": "D10",
+        "count": 1
+      },
+      "mcp3008": {
+        "cs": "D9",
+        "vref_mv": 5000
+      }
+    }
+  }
+}

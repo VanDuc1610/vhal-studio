@@ -32,6 +32,7 @@ __weak void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c) { UNUSED(hi2c); }
 __weak void HAL_SPI_MspInit(SPI_HandleTypeDef *hspi) { UNUSED(hspi); }
 __weak void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi) { UNUSED(hspi); }
 __weak void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi) { UNUSED(hspi); }
+__weak void HAL_SPI_RxCpltCallback(SPI_HandleTypeDef *hspi) { UNUSED(hspi); }
 
 /* ---- IRQ handler: để trống (shim tự phát callback) ---------------------- */
 void HAL_UART_IRQHandler(UART_HandleTypeDef *huart) { UNUSED(huart); }
@@ -51,7 +52,7 @@ HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma)
 HAL_StatusTypeDef HAL_DMA_DeInit(DMA_HandleTypeDef *hdma) { return hdma ? HAL_OK : HAL_ERROR; }
 
 /* ---- callback hoãn: chạy ở ngữ cảnh ngắt sau delay_us -------------------- */
-enum { CB_UART_TX, CB_I2C_MTX, CB_I2C_MRX, CB_I2C_MEMTX, CB_I2C_MEMRX, CB_I2C_ERR, CB_SPI_TX, CB_SPI_TXRX };
+enum { CB_UART_TX, CB_I2C_MTX, CB_I2C_MRX, CB_I2C_MEMTX, CB_I2C_MEMRX, CB_I2C_ERR, CB_SPI_TX, CB_SPI_TXRX, CB_SPI_RX };
 typedef struct { vhal_ptimer_t *t; int kind; void *h; volatile int busy; } deferred_t;
 static deferred_t s_def[8];
 
@@ -70,6 +71,7 @@ static void deferred_fire(void *arg)
     case CB_I2C_ERR:   HAL_I2C_ErrorCallback(h); break;
     case CB_SPI_TX:    HAL_SPI_TxCpltCallback(h); break;
     case CB_SPI_TXRX:  HAL_SPI_TxRxCpltCallback(h); break;
+    case CB_SPI_RX:    HAL_SPI_RxCpltCallback(h); break;
     default: break;
     }
 }
@@ -337,11 +339,54 @@ HAL_StatusTypeDef HAL_I2C_Mem_Read_DMA(I2C_HandleTypeDef *hi2c, uint16_t a, uint
     return HAL_OK;
 }
 
-/* ---- SPI: chưa có thiết bị SPI ảo; truyền bị bỏ, nhận ra 0xFF (MISO kéo lên) ---- */
-static void spi_note(SPI_HandleTypeDef *hspi)
+/* ---- SPI (P4.0, PROJECT_SPEC 42.4): byte tới thiết bị ảo đang được chọn bằng CS (GPIO) ---- */
+static int spi_bus_of(const SPI_HandleTypeDef *hspi)
 {
-    UNUSED(hspi);
-    vhal_warn_once("stm32:spi", "SPI chua co thiet bi ao nao: du lieu gui di bi bo qua, doc vao luon la 0xFF");
+    return (int)(hspi->Instance - vhal_stm32_spi) + 1;          /* SPI1 = 1 ... SPI4 = 4 */
+}
+
+static uint32_t spi_hz(const SPI_HandleTypeDef *hspi)
+{
+    int bus = spi_bus_of(hspi);
+    uint32_t pclk = (bus == 1 || bus == 4) ? HAL_RCC_GetPCLK2Freq() : HAL_RCC_GetPCLK1Freq();
+#if defined(VHAL_STM32G0)
+    pclk = HAL_RCC_GetPCLK1Freq();                                /* G0: một APB */
+#endif
+    return pclk >> (((hspi->Init.BaudRatePrescaler >> 3) & 7u) + 1u);
+}
+
+static HAL_StatusTypeDef spi_do(SPI_HandleTypeDef *hspi, const uint8_t *tx, uint8_t *rx, uint16_t Size)
+{
+    uint8_t tb[256], rb[256];
+    int mode, w16;
+    size_t nbytes, off = 0;
+    if (hspi == NULL || Size == 0 || hspi->Instance == NULL) return HAL_ERROR;
+    if (hspi->State == 0) return HAL_ERROR;                        /* chưa HAL_SPI_Init */
+    if (hspi->Init.Mode != SPI_MODE_MASTER) {
+        vhal_warn_once("spi_slave", "[spi_slave] SPI che do slave chua mo phong o P4.0 - khong truyen");
+        if (rx) memset(rx, 0xFF, Size);
+        vhal_api_cost();
+        return HAL_OK;
+    }
+    if (hspi->Init.NSS == SPI_NSS_HARD_OUTPUT)
+        vhal_warn_once("spi_nss_hard", "[spi_nss_hard] NSS phan cung chua mo phong: hay dung SPI_NSS_SOFT va keo CS bang "
+                       "HAL_GPIO_WritePin - thiet bi khong duoc chon");
+    mode = (hspi->Init.CLKPolarity == SPI_POLARITY_HIGH ? 2 : 0) | (hspi->Init.CLKPhase == SPI_PHASE_2EDGE ? 1 : 0);
+    w16 = hspi->Init.DataSize == SPI_DATASIZE_16BIT;
+    nbytes = (size_t)Size * (w16 ? 2u : 1u);
+    while (off < nbytes) {                                         /* khối 256 byte: thiết bị không phân biệt */
+        size_t k, n = nbytes - off > sizeof tb ? sizeof tb : nbytes - off;
+        for (k = 0; k < n; k++) {
+            size_t j = off + k;
+            /* 16 bit: khung MSB trước -> byte cao của halfword (little-endian trong RAM) đi trước */
+            size_t src = w16 ? (j ^ 1u) : j;
+            tb[k] = tx ? tx[src] : 0xFFu;
+        }
+        vhal_spi_xfer(spi_bus_of(hspi), tb, rb, n, mode, hspi->Init.FirstBit == SPI_FIRSTBIT_LSB, spi_hz(hspi));
+        if (rx) for (k = 0; k < n; k++) rx[w16 ? ((off + k) ^ 1u) : off + k] = rb[k];
+        off += n;
+    }
+    return HAL_OK;
 }
 
 HAL_StatusTypeDef HAL_SPI_Init(SPI_HandleTypeDef *hspi)
@@ -352,39 +397,50 @@ HAL_StatusTypeDef HAL_SPI_Init(SPI_HandleTypeDef *hspi)
     hspi->State = 1;
     return HAL_OK;
 }
-HAL_StatusTypeDef HAL_SPI_DeInit(SPI_HandleTypeDef *hspi) { return hspi ? HAL_OK : HAL_ERROR; }
+HAL_StatusTypeDef HAL_SPI_DeInit(SPI_HandleTypeDef *hspi)
+{
+    if (hspi == NULL) return HAL_ERROR;
+    hspi->State = 0;
+    return HAL_OK;
+}
 
 HAL_StatusTypeDef HAL_SPI_Transmit(SPI_HandleTypeDef *hspi, const uint8_t *pData, uint16_t Size, uint32_t Timeout)
 {
     UNUSED(Timeout);
-    if (hspi == NULL || pData == NULL || Size == 0) return HAL_ERROR;
-    spi_note(hspi);
-    vhal_api_cost();
-    return HAL_OK;
+    if (pData == NULL) return HAL_ERROR;
+    return spi_do(hspi, pData, NULL, Size);
 }
 HAL_StatusTypeDef HAL_SPI_Receive(SPI_HandleTypeDef *hspi, uint8_t *pData, uint16_t Size, uint32_t Timeout)
 {
     UNUSED(Timeout);
-    if (hspi == NULL || pData == NULL || Size == 0) return HAL_ERROR;
-    spi_note(hspi);
-    memset(pData, 0xFF, Size);
-    vhal_api_cost();
-    return HAL_OK;
+    if (pData == NULL) return HAL_ERROR;
+    return spi_do(hspi, NULL, pData, Size);                         /* master nhận: gửi 0xFF giả */
 }
 HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef *hspi, const uint8_t *tx, uint8_t *rx, uint16_t Size, uint32_t Timeout)
 {
     UNUSED(Timeout);
-    if (hspi == NULL || tx == NULL || rx == NULL || Size == 0) return HAL_ERROR;
-    spi_note(hspi);
-    memset(rx, 0xFF, Size);
-    vhal_api_cost();
-    return HAL_OK;
+    if (tx == NULL || rx == NULL) return HAL_ERROR;
+    return spi_do(hspi, tx, rx, Size);
 }
 HAL_StatusTypeDef HAL_SPI_Transmit_IT(SPI_HandleTypeDef *hspi, const uint8_t *pData, uint16_t Size)
 {
     HAL_StatusTypeDef r = HAL_SPI_Transmit(hspi, pData, Size, HAL_MAX_DELAY);
     if (r == HAL_OK) defer(CB_SPI_TX, hspi, 1u + Size / 2u);
     return r;
+}
+HAL_StatusTypeDef HAL_SPI_Receive_IT(SPI_HandleTypeDef *hspi, uint8_t *pData, uint16_t Size)
+{
+    HAL_StatusTypeDef r = HAL_SPI_Receive(hspi, pData, Size, HAL_MAX_DELAY);
+    if (r == HAL_OK) defer(CB_SPI_RX, hspi, 1u + Size / 2u);
+    return r;
+}
+HAL_StatusTypeDef HAL_SPI_Receive_DMA(SPI_HandleTypeDef *hspi, uint8_t *pData, uint16_t Size)
+{
+    return HAL_SPI_Receive_IT(hspi, pData, Size);
+}
+HAL_StatusTypeDef HAL_SPI_TransmitReceive_IT(SPI_HandleTypeDef *hspi, const uint8_t *tx, uint8_t *rx, uint16_t Size)
+{
+    return HAL_SPI_TransmitReceive_DMA(hspi, tx, rx, Size);
 }
 HAL_StatusTypeDef HAL_SPI_Transmit_DMA(SPI_HandleTypeDef *hspi, const uint8_t *pData, uint16_t Size)
 {

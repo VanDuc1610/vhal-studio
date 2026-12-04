@@ -1114,10 +1114,11 @@ def t_f1():
     report("F1 parts: max lấy từ LIMITS (hx711 2, led 8), single/i2c max 1",
            by["hx711"]["max"] == project.LIMITS["hx711"] == 2 and by["led"]["max"] == 8
            and by["dht"]["max"] == by["lcd1602"]["max"] == 1, {t: p["max"] for t, p in by.items()})
-    # mọi feature của part phải là tên emulator công bố (trừ "can": G3 chỉ Mô phỏng nhanh) — không khóa cứng danh sách
+    # mọi feature của part phải là tên emulator công bố (trừ "can": G3 chỉ Mô phỏng nhanh; P4.0 max7219/mcp3008 chỉ có
+    # ở emulator đã có mô hình SPI — 42.1: engine thiếu mô hình thì không công bố) — không khóa cứng danh sách
     sys.path.insert(0, str(project.CRUNTIME / "emu"))
     import api as emu_api
-    known = set(emu_api.FEATURES["renode"]) | set(emu_api.FEATURES["qemu"]) | {"can"}
+    known = set(emu_api.FEATURES["renode"]) | set(emu_api.FEATURES["qemu"]) | {"can", "max7219", "mcp3008"}
     got = {p["feature"] for p in cat["parts"]}
     report("F1 parts: feature là tên trong api.engines().features", got <= known and {"gpio", "btn", "adc", "can"} <= got,
            sorted(got - known))
@@ -3619,8 +3620,8 @@ def t_p3():
     by = {p["type"]: p for p in cat["parts"]}
     d, s = by.get("ds18b20") or {}, by.get("ws2812") or {}
     props = lambda p: {x["field"]: (x["type"], x.get("min"), x.get("max"), x.get("default")) for x in p.get("props", [])}  # noqa: E731
-    report("P3 danh mục v8: 44 part; ds18b20 (onewire, sensors 1..4, pullup) + ws2812 (count 1..64 mặc định 8), không ext",
-           cat["version"] == 8 and len(cat["parts"]) == 44 and d.get("key") == "onewire" and d.get("shape") == "single"
+    report("P3 danh mục ≥ v8: ≥ 44 part; ds18b20 (onewire, sensors 1..4, pullup) + ws2812 (count 1..64 mặc định 8), không ext",
+           cat["version"] >= 8 and len(cat["parts"]) >= 44 and d.get("key") == "onewire" and d.get("shape") == "single"
            and s.get("key") == "ws2812" and s.get("shape") == "single" and d.get("max") == 1 and s.get("max") == 1
            and props(d) == {"sensors": ("int", 1, 4, 1), "pullup": ("bool", None, None, True)}
            and props(s) == {"count": ("int", 1, 64, 8)} and not d.get("ext") and not s.get("ext")
@@ -3788,7 +3789,7 @@ def t_m1():
            "caps chỉ token kỹ thuật",
            len(pins) == 72 and not ({"PA2", "PA3", "PA11", "PA12", "PA13", "PA14", "PC14", "PC15"} & set(pins))
            and {"PD12", "PD13", "PD14", "PD15", "PA0", "PA5", "PA6", "PA7", "PE3", "PB6", "PB9", "PD4"} <= onb
-           and tokens <= {"gpio", "pwm", "adc", "dac"} and "TIM4_CH1" in pins["PD12"]["funcs"]
+           and tokens <= {"gpio", "pwm", "adc", "dac", "spi"} and "TIM4_CH1" in pins["PD12"]["funcs"]
            and "ADC123_IN11" in pins["PC1"]["funcs"], (len(pins), sorted(onb)[:6], tokens))
     leds = [x.get("color") for x in d["leds"]]
     parts = {p["name"]: p for p in d["layout"]["parts"]}
@@ -3942,8 +3943,8 @@ def t_m3():
                for lab in ("lab01_blink", "lab02_button", "lab03_adc_pwm") for b in M3_IDS)
            and project.lab_wiring(lab3, "uno_r3")["leds"][0] == "D10" and project.lab_wiring(lab3, "mega2560_r3") is None,
            project.lab_wiring(lab3, "nano_v3"))
-    ex = {b: sorted(p.name for p in (project.CRUNTIME / "examples" / b).iterdir()) for b in M3_IDS}
-    report("M3 ví dụ: 4 mỗi id (01_blink_serial, 02_button_pwm_adc, 03_i2c_lcd_lm75, 04_int16)",
+    ex = {b: sorted(p.name for p in (project.CRUNTIME / "examples" / b).iterdir() if p.is_file()) for b in M3_IDS}
+    report("M3 ví dụ: 4 tệp mỗi id (01_blink_serial, 02_button_pwm_adc, 03_i2c_lcd_lm75, 04_int16; thư mục dự án P4.0+ không tính)",
            all(v == ["01_blink_serial.ino", "02_button_pwm_adc.ino", "03_i2c_lcd_lm75.ino", "04_int16.ino"]
                for v in ex.values()), ex)
     # H1 (38.5): chân AVR chịu 5 V -> module 5 V xuất mức 5 V vào chân không bị overvolt_pin
@@ -4697,6 +4698,240 @@ def t_m6_h5_native():
            ([x["code"] for x in r["issues"]], logb[-800:], re.findall(r"PWR_REGULATOR\w+|ADC_CHANNEL_\d+", txt)))
 
 
+P4_EX = ("nucleo_f446re", "esp32_arduino", "esp32_idf", "uno_r3", "pico_sdk")
+
+
+def _p4_ex(board):
+    return load_dir(project.CRUNTIME / "examples" / board / "17_p4_spi_matrix_adc")
+
+
+def t_p4_0():
+    """P4.0 (42.2–42.3): spis/caps/pin_choices, danh mục v9, đấu dây SPI (mọi họ), lỗi có code, wiring_env, H1."""
+    bs = project.boards()
+    f446, esp, s3, uno, mega, pico = (bs[b] for b in ("nucleo_f446re", "esp32_arduino", "esp32s3_idf", "uno_r3",
+                                                       "mega2560_r3", "pico_sdk"))
+    caps = {p["name"]: p["caps"] for p in f446["pins"]}
+    report("P4.0 boards.json: spis F446 SPI1..3, ESP32 VSPI+HSPI, S3 HSPI rỗng, Uno/Mega, Pico SPI0/1; caps 'spi'; mọi board có spis",
+           f446["spis"]["SPI1"] == {"sck": ["PA5", "PB3"], "miso": ["PA6", "PB4"], "mosi": ["PA7", "PB5"]}
+           and list(f446["spis"]) == ["SPI1", "SPI2", "SPI3"]
+           and list(esp["spis"]) == ["VSPI", "HSPI"]
+           and esp["spis"]["VSPI"] == {"sck": ["GPIO18"], "miso": ["GPIO19"], "mosi": ["GPIO23"]}
+           and s3["spis"]["HSPI"] == {"sck": [], "miso": [], "mosi": []}
+           and uno["spis"] == {"SPI": {"sck": ["D13"], "miso": ["D12"], "mosi": ["D11"]}}
+           and mega["spis"] == {"SPI": {"sck": ["D52"], "miso": ["D50"], "mosi": ["D51"]}}
+           and "GP18" in pico["spis"]["SPI0"]["sck"] and "GP16" in pico["spis"]["SPI0"]["miso"]
+           and all("spi" in caps[p] for p in ("PA5", "PA6", "PA7", "PB13")) and "spi" not in caps["PC0"]
+           and all(b.get("spis") for k, b in bs.items() if k != "generic"),
+           (f446.get("spis"), esp.get("spis"), [k for k, b in bs.items() if k != "generic" and not b.get("spis")]))
+    pc = project.pin_choices("nucleo_f446re")["pins"]
+    spi_of = lambda p: next(c for c in pc[p] if c["func"] == "spi")  # noqa: E731
+    report("P4.0 H2 pin_choices: PA7 spi SPI1_MOSI ok; PC0 spi không ok + gợi ý chân SPI gần nhất",
+           spi_of("PA7") == {"func": "spi", "signal": "SPI1_MOSI", "ok": True}
+           and not spi_of("PC0")["ok"] and "SPI" in spi_of("PC0")["why"], (spi_of("PA7"), spi_of("PC0")))
+    cat = project.parts()
+    by = {p["type"]: p for p in cat["parts"]}
+    m, a = by.get("max7219") or {}, by.get("mcp3008") or {}
+    roles = lambda p: {x["role"]: x for x in p.get("pins", [])}  # noqa: E731
+    report("P4.0 danh mục v9: max7219 (spi, count enum 1..4 mặc định 1, dout visual_only) + mcp3008 (vref, dout miso, ch0..7)",
+           cat["version"] == 9 and m.get("key") == "spi" and m.get("shape") == "spi" and a.get("shape") == "spi"
+           and m.get("props") == [{"field": "count", "label": "Số module nối chuỗi", "type": "enum", "values": [1, 2, 3, 4],
+                                   "default": 1}]
+           and roles(m)["dout"].get("visual_only") is True and "field" not in roles(m)["dout"]
+           and roles(m)["din"]["field"] == "mosi" and roles(m)["clk"]["field"] == "sck" and roles(m)["cs"]["field"] == "cs"
+           and roles(a)["dout"]["field"] == "miso" and roles(a)["vref"].get("rails") == ["3V3", "5V"]
+           and all(f"ch{i}" in roles(a) for i in range(8)) and m.get("category") == "display" and a.get("category") == "sensor"
+           and "elec" in m and "elec" in a and m.get("max") == 1 and a.get("max") == 1,
+           (cat["version"], m.get("props"), list(roles(a))))
+
+    def w(spi, **kw):
+        base = {"leds": [], "buttons": [], "adc": False, "buzzer": False, "seg7": False, "dht": False,
+                "hcsr04": False, "rgb": False, "servo": [], "spi": spi}
+        base.update(kw)
+        return base
+
+    def chk(board, spi, **kw):
+        r = project.check_wiring(board, w(spi, **kw))
+        env = project.wiring_env(project.board_profile(board), r["wiring"])["VHAL_WIRING"]
+        return r, [x for x in env.split(";") if x.split("=")[0] in ("spi", "m72", "m38")]
+
+    full = {"sck": "PA5", "miso": "PA6", "mosi": "PA7", "max7219": {"cs": "PB6", "count": 4}, "mcp3008": {"cs": "PB5"}}
+    r, env = chk("nucleo_f446re", full)
+    report("P4.0 check_wiring F446: SPI1 PA5/PA6/PA7 + MAX7219 ×4 PB6 + MCP3008 PB5 (vref mặc định 3300); env spi/m72/m38",
+           r["ok"] and r["wiring"]["spi"] == {"bus": "SPI1", "sck": "PA5", "miso": "PA6", "mosi": "PA7",
+                                              "max7219": {"cs": "PB6", "count": 4},
+                                              "mcp3008": {"cs": "PB5", "vref_mv": 3300}}
+           and env == ["spi=1:5,6,7:SPI1", "m72=22:4:PB6", "m38=21:3300:PB5"], (r["issues"], r["wiring"].get("spi"), env))
+    r0, env0 = chk("nucleo_f446re", False)
+    rm, envm = chk("nucleo_f446re", {"sck": "PB13", "mosi": "PB15", "max7219": {"cs": "PB1", "count": 2}})
+    report("P4.0: không lắp -> spi = None, không env; chỉ MAX7219 -> MISO tùy chọn (null), SPI2, env miso -1",
+           r0["ok"] and r0["wiring"]["spi"] is None and env0 == []
+           and rm["ok"] and rm["wiring"]["spi"]["bus"] == "SPI2" and rm["wiring"]["spi"]["miso"] is None
+           and rm["wiring"]["spi"]["mcp3008"] is None and envm[0] == "spi=2:29,-1,31:SPI2", (r0["issues"], rm["issues"], envm))
+    fam = [("esp32_arduino", {"sck": "GPIO18", "miso": "GPIO19", "mosi": "GPIO23", "max7219": {"cs": "GPIO5"},
+                              "mcp3008": {"cs": "GPIO4"}}, "spi=3:18,19,23:VSPI"),
+           ("esp32_arduino", {"bus": "HSPI", "sck": "GPIO26", "mosi": "GPIO27", "max7219": {"cs": "GPIO25"}},
+            "spi=2:26,-1,27:HSPI"),
+           ("esp32_idf", {"sck": "GPIO14", "miso": "GPIO12", "mosi": "GPIO13", "mcp3008": {"cs": "GPIO15"}},
+            "spi=2:14,12,13:HSPI"),
+           ("esp32s3_idf", {"bus": "HSPI", "sck": "GPIO4", "mosi": "GPIO5", "max7219": {"cs": "GPIO6"}}, "spi=2:4,-1,5:HSPI"),
+           ("esp32c3_arduino", {"sck": "GPIO4", "miso": "GPIO5", "mosi": "GPIO6", "mcp3008": {"cs": "GPIO7"}},
+            "spi=1:4,5,6:FSPI", {"i2c": False}),
+           ("uno_r3", {"sck": "D13", "miso": "D12", "mosi": "D11", "mcp3008": {"cs": "D9"}}, "spi=0:13,12,11:SPI"),
+           ("pico_sdk", {"sck": "GP10", "miso": "GP12", "mosi": "GP11", "max7219": {"cs": "GP13"}}, "spi=1:10,12,11:SPI1"),
+           ("nucleo_h743zi2", {"sck": "PA5", "miso": "PA6", "mosi": "PB5", "max7219": {"cs": "PD14"}}, "spi=1:5,6,21:SPI1")]
+    bad = []
+    for b, s, want, *kw in fam:
+        r, env = chk(b, s, seg7=False, hcsr04=False, dht=False, **(kw[0] if kw else {}))
+        if not r["ok"] or not env or env[0] != want:
+            bad.append((b, env, [i["message"] for i in r["issues"] if i["level"] == "error"]))
+    r, _ = chk("uno_r3", {"sck": "D13", "miso": "D12", "mosi": "D11", "mcp3008": {"cs": "D9"}})
+    report("P4.0 check_wiring mọi họ: ESP32 VSPI mặc định / HSPI ghi rõ (ma trận GPIO) / S3 HSPI / C3 FSPI, Uno (vref 5000), "
+           "Pico SPI1, H743 SPI1",
+           not bad and r["wiring"]["spi"]["mcp3008"]["vref_mv"] == 5000, bad)
+
+    def errs(board, spi, **kw):
+        r = project.check_wiring(board, w(spi, **kw))
+        return [(i.get("code"), i["slot"], i.get("role")) for i in r["issues"] if i["level"] == "error"], r
+
+    cases = [
+        ("DIN vào PB15 (SPI2) khi SCK PA5", "nucleo_f446re",
+         {"sck": "PA5", "mosi": "PB15", "max7219": {"cs": "PB6"}}, ("spi_bus_mismatch", "spi.max7219", None)),
+        ("DOUT MCP3008 vào PC0", "nucleo_f446re",
+         {"sck": "PA5", "miso": "PC0", "mosi": "PA7", "mcp3008": {"cs": "PB5"}}, ("spi_pin_role", "spi.mcp3008", "dout")),
+        ("thiếu MISO khi có MCP3008", "nucleo_f446re",
+         {"sck": "PA5", "mosi": "PA7", "mcp3008": {"cs": "PB5"}}, ("spi_pin_role", "spi.mcp3008", "dout")),
+        ("thiếu SCK", "uno_r3", {"mosi": "D11", "max7219": {"cs": "D10"}}, ("spi_pin_role", "spi.max7219", "clk")),
+        ("CS chung", "nucleo_f446re", dict(full, mcp3008={"cs": "PB6"}), ("spi_cs_shared", "spi.mcp3008", "cs")),
+        ("bus ghi khác chân", "nucleo_f446re", dict(full, bus="SPI2"), ("spi_bus_mismatch", "spi.max7219", None)),
+        ("ESP32 bus lạ FSPI", "esp32_arduino", {"bus": "FSPI", "sck": "GPIO18", "mosi": "GPIO23", "max7219": {"cs": "GPIO5"}},
+         ("spi_bus_mismatch", "spi.max7219", None)),
+    ]
+    bad = []
+    for what, b, s, want in cases:
+        e, _ = errs(b, s)
+        if want not in e:
+            bad.append((what, e))
+    e, _ = errs("nucleo_f446re", dict(full, mcp3008={"cs": "PB6"}))
+    both = {x[1] for x in e if x[0] == "spi_cs_shared"} == {"spi.max7219", "spi.mcp3008"}
+    msgs = [(what, [i["message"] for i in project.check_wiring("nucleo_f446re", w(s))["issues"] if i["level"] == "error"])
+            for what, s in [("count 5", dict(full, max7219={"cs": "PB6", "count": 5})),
+                            ("count chuỗi", dict(full, max7219={"cs": "PB6", "count": "2"})),
+                            ("vref 6000", dict(full, mcp3008={"cs": "PB5", "vref_mv": 6000})),
+                            ("CS trùng SCK", dict(full, mcp3008={"cs": "PA5"})),
+                            ("CS trên MCP23017", dict(full, max7219={"cs": "MCP0:GPA0"})),
+                            ("khóa lạ", dict(full, bogus=1))]]
+    report("P4.0 lỗi đấu dây có code: spi_pin_role (role din/clk/dout), spi_bus_mismatch, spi_cs_shared (cả hai slot); "
+           "count/vref sai miền, CS trùng chân bus, CS qua chân mở rộng, khóa lạ",
+           not bad and both and all(m_ for _, m_ in msgs), (bad, e, [x for x in msgs if not x[1]]))
+    elec = {}
+    for b in P4_EX:
+        an = project.analyze(_p4_ex(b))
+        elec[b] = (an["errors"], [(i["level"], i["code"]) for i in (an.get("electrical") or {}).get("items", [])
+                                  if i["level"] in ("danger", "warning")])
+    report("P4.0 ví dụ 17 (5 board): analyze không lỗi; H1 chỉ weak_high (MAX7219 5 V lái bởi chân 3,3 V), Uno không cảnh báo",
+           all(v == ([], [("warning", "weak_high")]) for b, v in elec.items() if b != "uno_r3") and elec["uno_r3"] == ([], []),
+           elec)
+
+    def h1(board, vdd, vref):
+        fs = _p4_ex(board)
+        sc = json.loads(fs["scene.json"])
+        for x in sc["wires"]:
+            if x["inst"] == "adc" and x["role"] in ("vcc", "vref"):
+                x["to"] = vdd if x["role"] == "vcc" else vref
+        an = project.analyze(dict(fs, **{"scene.json": json.dumps(sc)}))
+        return [(i["level"], i["code"]) for i in an["electrical"]["items"] if i["code"] in ("overvolt_pin", "mcp3008_vref_gt_vdd")]
+    got = {(b, v, r_): h1(b, v, r_) for b, v, r_ in (("esp32_idf", "5V", "5V"), ("nucleo_f446re", "5V", "5V"),
+                                                     ("pico_sdk", "3V3", "5V"), ("uno_r3", "5V", "5V"))}
+    report("P4.0 H1: MCP3008 VDD 5 V -> DOUT vào GPIO19 danger, vào PA6 (FT) info; VREF 5V > VDD 3V3 -> mcp3008_vref_gt_vdd; Uno không báo",
+           got == {("esp32_idf", "5V", "5V"): [("danger", "overvolt_pin")],
+                   ("nucleo_f446re", "5V", "5V"): [("info", "overvolt_pin")],
+                   ("pico_sdk", "3V3", "5V"): [("warning", "mcp3008_vref_gt_vdd")],
+                   ("uno_r3", "5V", "5V"): []}, got)
+    rails = (project.analyze(dict(_p4_ex("nucleo_f446re"), **{"vhal.json": _p4_ex("nucleo_f446re")["vhal.json"].replace(
+        '"count": 1', '"count": 4')})).get("electrical") or {}).get("rails") or []
+    mx = [(rl["rail"], p["ma"]["peak"]) for rl in rails for p in rl["parts"] if p["type"] == "max7219"]
+    report("P4.0 H1: dòng MAX7219 nhân theo count (4 × 330 mA đỉnh trên 5V)", mx == [("5V", 1320)], mx)
+
+
+_P4_SCRIPT = [(0.4, {"type": "mcp3008", "ch0": 1650, "ch1": 3300}), (0.6, {"type": "mcp3008", "ch0": 3300}), (0.5, None)]
+
+
+def _p4_obs(ev):
+    rows = [e["mods"][0]["rows"] for e in ev if e.get("type") == "max7219"]
+    inten = [e["mods"][0]["intensity"] for e in ev if e.get("type") == "max7219"]
+    items = [i for e in ev if e.get("type") == "spi_log" for i in e["items"]]
+    return rows, inten, items
+
+
+def t_p4_0_native():
+    """P4.0 (42.4–42.6): ví dụ 17 ở native trên 5 board (HAL, Arduino ESP32/AVR, IDF, Pico SDK) + bài sai."""
+    import os
+    if not os.environ.get("VHAL_CC"):
+        print("[SKIP] P4.0 native: chưa đặt VHAL_CC")
+        return
+    port = {"nucleo_f446re": ("SPI1", "PB6", "PB5"), "esp32_arduino": ("VSPI", "GPIO5", "GPIO4"),
+            "esp32_idf": ("VSPI", "GPIO5", "GPIO4"), "uno_r3": ("SPI", "D10", "D9"), "pico_sdk": ("SPI0", "GP17", "GP21")}
+    for b in P4_EX:
+        ok, uart, ev, err = _p2a_run(b, _p4_ex(b), _P4_SCRIPT)
+        lines = _p2a_lines(uart)
+        rows, inten, items = _p4_obs(ev)
+        avr = b == "uno_r3"
+        want = (["CH0=0 (0.00V)", "CH0=338 (1.65V)", "CH0=676 (3.30V)"] if avr
+                else ["CH0=0 (0.00V)", "CH0=512 (1.65V)", "CH0=1023 (3.29V)"])
+        bar = "c0c0c0c0c0c0c0c0" if avr else "f0f0f0f0f0f0f0f0"     # Uno: 338 × 9 / 1024 = 2 cột
+        bus, cs72, cs38 = port[b]
+        devs = {(i["dev"], i["cs"]) for i in items}
+        report(f"P4.0 native {b}: CH0 theo tin mcp3008 (Vref {'5' if avr else '3,3'} V), ảnh thanh mức {bar}, độ sáng theo CH1, "
+               f"spi_log bus {bus} mode 0 với CS {cs72}/{cs38}, không cảnh báo",
+               ok and all(x in lines for x in want) and bar in rows and rows[-1] == ("f8f8f8f8f8f8f8f8" if avr else "ffffffffffffffff")
+               and inten[-1] == (10 if avr else 15) and {i["mode"] for i in items} == {0}
+               and devs == {("max7219", cs72), ("mcp3008", cs38)} and all(e.get("bus") == bus for e in ev if e.get("type") == "spi_log")
+               and "[vhal] WARN" not in err,
+               (uart[-400:] if not ok else lines[-4:], rows[-3:], inten[-2:], devs, err[-300:]))
+    f4 = _p4_ex("nucleo_f446re")
+    quiet = [(0.4, {"type": "mcp3008", "ch0": 1650, "ch1": 3300}), (0.5, None)]
+
+    def bad(a, b_, board="nucleo_f446re", fs=None, key="main.c"):
+        fs = fs or f4
+        assert a in fs[key], a
+        out = dict(fs, **{key: fs[key].replace(a, b_)})
+        ok, uart, ev, err = _p2a_run(board, out, quiet)
+        return ok, _p2a_lines(uart), _p4_obs(ev), err
+
+    ok, lines, (rows, _, items), err = bad("  HAL_GPIO_WritePin(CS_PORT, CS_MAX7219, GPIO_PIN_RESET);\n", "  /* quên kéo CS */\n")
+    report("P4.0 bài sai: quên kéo CS MAX7219 -> ma trận không đổi (không có ảnh), log có giao dịch dev null; ADC vẫn đúng",
+           ok and not rows and any(i["dev"] is None and i["cs"] is None for i in items) and "CH0=512 (1.65V)" in lines,
+           (rows, lines[-2:]))
+    ok, lines, (rows, _, items), err = bad("hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;", "hspi1.Init.CLKPhase = SPI_PHASE_2EDGE;")
+    report("P4.0 bài sai: mode 1 -> [spi_mode] một lần mỗi chip, khung bị bỏ (CH0=1023, ma trận tối); log vẫn ghi thiết bị CS chọn",
+           ok and err.count("[spi_mode]") == 2 and "CH0=1023 (3.29V)" in lines and "f0f0f0f0f0f0f0f0" not in rows
+           and {i["mode"] for i in items} == {1} and {i["dev"] for i in items} == {"max7219", "mcp3008"},
+           (lines[-2:], rows[-2:], err[-300:]))
+    ok, lines, (rows, _, items), err = bad("  max7219_write(0x0C, 0x01);                           /* thoát shutdown */\n", "")
+    report("P4.0 bài sai: quên 0x0C01 (thoát shutdown) -> ảnh tối dù CH0=512",
+           ok and "CH0=512 (1.65V)" in lines and rows and set(rows) == {"0000000000000000"}, (lines[-2:], rows[-3:]))
+    ok, lines, (rows, _, items), err = bad("{ 0x01, (uint8_t)(0x80 | (ch << 4)), 0x00 }", "{ 0x00, (uint8_t)(ch << 4), 0x00 }")
+    report("P4.0 bài sai: MCP3008 thiếu start bit -> DOUT Hi-Z đọc 1 -> CH0=1023", ok and "CH0=1023 (3.29V)" in lines
+           and "CH0=512 (1.65V)" not in lines, lines[-3:])
+    a = _p4_ex("esp32_arduino")
+    ino = "17_p4_spi_matrix_adc.ino"
+    cfg = "SPISettings spiCfg(1000000, MSBFIRST, SPI_MODE0);"
+    ok, lines, (rows, _, items), err = bad(cfg, "SPISettings spiCfg(1000000, LSBFIRST, SPI_MODE0);", "esp32_arduino", a, ino)
+    report("P4.0 bài sai ESP32: LSBFIRST -> [spi_bit_order], khung bị bỏ, log có lsb:true",
+           ok and err.count("[spi_bit_order]") == 2 and "CH0=1023 (3.29V)" in lines and all(i.get("lsb") is True for i in items),
+           (lines[-2:], err[-300:]))
+    ok, lines, (rows, _, items), err = bad(cfg, "SPISettings spiCfg(10000000, MSBFIRST, SPI_MODE0);", "esp32_arduino", a, ino)
+    report("P4.0 bài sai ESP32: SCK 10 MHz -> [spi_speed] cho MCP3008 (tối đa ≈ 1,94 MHz @3,3 V), dữ liệu vẫn đúng",
+           ok and err.count("[spi_speed]") == 1 and "mcp3008" in err and "CH0=512 (1.65V)" in lines
+           and "f0f0f0f0f0f0f0f0" in rows, (lines[-2:], err[-300:]))
+    ok, lines, (rows, _, items), err = bad("SPI.beginTransaction(spiCfg);\n  digitalWrite(CS_MAX7219, LOW);",
+                                           "SPIClass hspi(HSPI);\n  hspi.beginTransaction(spiCfg);\n  digitalWrite(CS_MAX7219, LOW);",
+                                           "esp32_arduino", dict(a, **{ino: a[ino].replace(
+                                               "  SPI.transfer(reg);\n  SPI.transfer(val);", "  hspi.transfer(reg);\n  hspi.transfer(val);")}), ino)
+    report("P4.0 bài sai ESP32: ghi MAX7219 qua HSPI trong khi đấu VSPI -> [spi_bus], ma trận không nhận",
+           ok and err.count("[spi_bus]") == 1 and set(rows) <= {"0000000000000000"}, (rows[-2:], err[-300:]))
+
+
 if __name__ == "__main__":
     for t in (t_cubemx, t_arduino, t_pio_idf, t_wiring, t_e4, t_paths, t_wiring_c_sync, t_f1, t_f2_layout, t_f3_scene,
               t_f4_scene, t_f5, t_f6, t_f7, t_g1, t_g2, t_native_cubemx, t_native_sketch, t_g1_native,
@@ -4704,7 +4939,7 @@ if __name__ == "__main__":
               t_h2, t_h2_native, t_p1, t_p1_native, t_p2a, t_p2a_native, t_p2b, t_p2b_native, t_p2_libs_native, t_p2c, t_p2c_native, t_p2c_models,
               t_p3, t_p3_native, t_p3_models, t_m1, t_m2, t_m3, t_m3_import, t_m3_avrcheck, t_m3_native,
               t_m4, t_m4_import, t_m4_native, t_m5, t_m5_import, t_m5_native, t_m6, t_m6_import,
-              t_m6_native, t_m6_h5, t_m6_h5_import, t_m6_h5_native, t_code_compat):
+              t_m6_native, t_m6_h5, t_m6_h5_import, t_m6_h5_native, t_p4_0, t_p4_0_native, t_code_compat):
         t()
     print(f"\n{sum(results)}/{len(results)} passed")
     sys.exit(0 if all(results) else 1)

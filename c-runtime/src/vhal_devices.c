@@ -1978,3 +1978,108 @@ void vd_ws2812_format(const uint8_t *grb, int n, char *out)
     }
     *p = 0;
 }
+
+/* ======================================================================= */
+/* P4.0 (42.4): MAX7219 (datasheet Maxim 19-4452)                           */
+/* ======================================================================= */
+
+void vd_max7219_init(vd_max7219_t *d, int count)
+{
+    memset(d, 0, sizeof *d);
+    d->count = count < 1 ? 1 : count > VD_MAX7219_MAX ? VD_MAX7219_MAX : count;
+}
+
+void vd_max7219_byte(vd_max7219_t *d, uint8_t b)
+{
+    int k, bit;
+    for (bit = 7; bit >= 0; bit--) {        /* dịch từng bit: DOUT của module k vào DIN của module k+1 */
+        unsigned in = (b >> bit) & 1u;
+        for (k = 0; k < d->count; k++) {
+            unsigned out = (d->shift[k] >> 15) & 1u;
+            d->shift[k] = (uint16_t)((d->shift[k] << 1) | in);
+            in = out;
+        }
+    }
+}
+
+void vd_max7219_latch(vd_max7219_t *d)
+{
+    int k;
+    for (k = 0; k < d->count; k++) {
+        unsigned addr = (d->shift[k] >> 8) & 0x0Fu, v = d->shift[k] & 0xFFu;
+        if (addr >= 1 && addr <= 8) d->m[k].digit[addr - 1] = (uint8_t)v;
+        else if (addr == 0x9) d->m[k].decode = (uint8_t)v;
+        else if (addr == 0xA) d->m[k].intensity = (uint8_t)(v & 0x0F);
+        else if (addr == 0xB) d->m[k].scan = (uint8_t)(v & 0x07);
+        else if (addr == 0xC) d->m[k].on = (uint8_t)(v & 1u);
+        else if (addr == 0xF) d->m[k].test = (uint8_t)(v & 1u);
+    }
+}
+
+/* Code B (bảng 5): 0-9, '-', E, H, L, P, trống -> đoạn D6..D0 = A..G; D7 = DP giữ từ dữ liệu */
+static const uint8_t k_codeb[16] = { 0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70,
+                                      0x7F, 0x7B, 0x01, 0x4F, 0x37, 0x0E, 0x67, 0x00 };
+
+void vd_max7219_rows(const vd_max7219_t *d, int k, uint8_t rows[8])
+{
+    int r;
+    if (k < 0 || k >= d->count) { memset(rows, 0, 8); return; }
+    for (r = 0; r < 8; r++) {
+        uint8_t v = d->m[k].digit[r];
+        if (d->m[k].decode & (1u << r)) v = (uint8_t)((v & 0x80u) | k_codeb[v & 0x0Fu]);
+        if (d->m[k].test) v = 0xFF;
+        else if (!d->m[k].on || r > d->m[k].scan) v = 0;
+        rows[r] = v;
+    }
+}
+
+/* ======================================================================= */
+/* P4.0 (42.4): MCP3008 (Microchip DS21295, hình 5-1)                       */
+/* ======================================================================= */
+
+void vd_mcp3008_select(vd_mcp3008_t *d)
+{
+    memset(d, 0, sizeof *d);
+}
+
+static uint16_t mcp_sample(const vd_mcp3008_t *d, const int32_t mv[8], int32_t vref)
+{
+    int32_t v;
+    long long c;
+    if (d->sgl) v = mv[d->ch & 7];
+    else {                                   /* vi sai: D0 chọn cặp IN+/IN- (bảng 5-2) */
+        int p = d->ch & 6;
+        v = (d->ch & 1) ? mv[p + 1] - mv[p] : mv[p] - mv[p + 1];
+    }
+    if (v <= 0 || vref <= 0) return 0;
+    c = ((long long)v * 1024 + vref / 2) / vref;
+    return (uint16_t)(c > 1023 ? 1023 : c);
+}
+
+uint8_t vd_mcp3008_byte(vd_mcp3008_t *d, uint8_t tx, const int32_t mv[8], int32_t vref_mv)
+{
+    uint8_t rx = 0;
+    int bit;
+    for (bit = 7; bit >= 0; bit--) {
+        unsigned in = (tx >> bit) & 1u, out = 1u;     /* DOUT ở Hi-Z trước khi có dữ liệu: đọc 1 (kéo lên) */
+        switch (d->state) {
+        case 0: if (in) d->state = 1; break;
+        case 1: d->sgl = (int)in; d->ch = 0; d->state = 2; break;
+        case 2: case 3: case 4:
+            d->ch = (d->ch << 1) | (int)in;
+            d->state++;
+            if (d->state == 5) d->code = mcp_sample(d, mv, vref_mv);
+            break;
+        case 5: d->state = 6; break;                               /* chu kỳ lấy mẫu: DOUT Hi-Z */
+        case 6: out = 0; d->state = 7; d->nout = 0; break;         /* null bit */
+        default:
+            if (d->nout < 10) out = (d->code >> (9 - d->nout)) & 1u;             /* MSB trước */
+            else if (d->nout < 19) out = (d->code >> (d->nout - 9)) & 1u;       /* LSB trước (B1..B9) */
+            else out = 0;
+            d->nout++;
+            break;
+        }
+        rx = (uint8_t)((rx << 1) | out);
+    }
+    return rx;
+}
