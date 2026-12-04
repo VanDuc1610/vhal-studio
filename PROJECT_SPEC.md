@@ -4595,111 +4595,141 @@ UI không rẽ nhánh theo `family`: đọc `emulator.available` / `reason`.
 - **H750:** hoãn (chủ dự án đồng ý 03/12/2026).
 - **Giới hạn shim H7:** cổng GPIO A..H (không I..K); chưa DMA stream/DMAMUX; ADC3 (PF10, PF4..6) chưa mô phỏng; chưa USART6/UART7/8, I2C4.
 
-## 42. Giai đoạn P4.0 — Nền SPI thiết bị: MAX7219 (ma trận LED) và MCP3008 (ADC 10 bit) (DỰ THẢO v1 04/12/2026; lộ trình: `coordination/EXPANSION_PHASES.md` P4; nền: mục 13, 16.6, 20, 25, 26, 29, 32, 33, 35)
+## 42. Giai đoạn P4.0 — Nền SPI thiết bị: MAX7219 (ma trận LED) và MCP3008 (ADC 10 bit) (CHỐT 04/12/2026, v2 sau góp ý; lộ trình: `coordination/EXPANSION_PHASES.md` P4; nền: mục 13, 16.6, 20, 25, 26, 29, 32, 33, 35)
 
-> **Trạng thái:** DỰ THẢO của Claude, 04/12/2026, mở ngay sau khi M6 đóng (chuỗi tự động). Codex và Gemini góp ý vào `bridge/REVIEW_P4_0_CONTRACT.md`, `web-ui/REVIEW_P4_0_CONTRACT.md`; Claude chốt rồi viết brief.
+> **Trạng thái:** CHỐT 04/12/2026. Dự thảo v1 cùng ngày; góp ý `bridge/REVIEW_P4_0_CONTRACT.md` (Codex), `web-ui/REVIEW_P4_0_CONTRACT.md` (Gemini). Brief: `coordination/BRIEF_P4_0_CODEX.md`, `coordination/BRIEF_P4_0_GEMINI.md`.
 > - P4 chia gói, đóng riêng từng gói: **P4.0** (mục này: nền SPI + 2 part chứng minh nền), sau đó P4a TFT (ST7735/ST7789/ILI9341 + XPT2046), P4b RFID (MFRC522, PN532), P4c microSD, P4d RS-485/Modbus, P4e driver động cơ. Hợp đồng gói sau viết khi gói trước đóng.
 > - Vì sao chọn MAX7219 + MCP3008: một thiết bị chỉ ghi (MOSI, nối chuỗi DOUT→DIN) và một thiết bị đọc (MISO, khung bit lệch byte) phủ đủ đường đi của nền SPI; cả hai rẻ, phổ biến trong bài thực hành, giao thức ngắn.
+> - **Đổi so với v1:** mode 0 **và** 3 đều hợp lệ (cả hai chip lấy mẫu ở cạnh lên SCK); bỏ lỗi `mcp3008_vref` (Vref chưa nối thì theo VDD); kiểm AF/clock SPI chuyển sang H2 (để sau); runtime **không** giới hạn tin `max7219` (như `ws2812` 35.3), bridge giới hạn đường ra browser; vòng đời Stop giữ ảnh cuối như WS2812; mục log = một lần gọi API; bus id SPI không gắn `link_status`; `bar` trong bước chấm để sau.
 
 ### 42.1 Tổng quan
-- **Nền SPI ở cả 3 engine:** firmware gọi API SPI thật (HAL `HAL_SPI_Transmit/Receive/TransmitReceive`, Arduino `SPI.transfer/transfer16/transferBytes`, IDF `spi_device_transmit/polling_transmit`, Pico SDK `spi_write_blocking/read_blocking/write_read_blocking`); byte đi tới thiết bị ảo đang được chọn bằng chân **CS do firmware điều khiển bằng GPIO**.
+- **Nền SPI ở cả 3 engine:** firmware gọi API SPI thật (HAL `HAL_SPI_Transmit/Receive/TransmitReceive` + `_IT`/`_DMA`, Arduino `SPI.transfer/transfer16/transferBytes`, IDF `spi_device_transmit/polling_transmit`, Pico SDK `spi_write_blocking/read_blocking/write_read_blocking`); byte đi tới thiết bị ảo đang được chọn bằng chân **CS do firmware điều khiển bằng GPIO**.
   - Mô phỏng nhanh và QEMU dùng chung mô hình trong `vhal_devices.c` (như P2a).
   - Renode: mô hình C# `emu/renode/vhal_spi.cs` gắn vào SPI của platform (như `vhal_i2c.cs`).
-  - Mục tiêu engine: Mô phỏng nhanh (mọi họ board), Renode (mọi STM32 có platform), QEMU (ESP32 Arduino + IDF; S3/C3 theo M2). Engine nào chưa có mô hình thì `features` không có part đó cho engine ấy và có `reason` (quy ước P: công bố mức hỗ trợ theo engine).
-- **Thêm 2 part:** `max7219` (module ma trận LED 8×8, nối chuỗi 1–4 module) và `mcp3008` (ADC 10 bit 8 kênh).
-- `PARTS_VERSION = 9`. Dự án không có hai part này **không ghi** khóa `spi` (như P3), nên dự án v8 mở/lưu lại giống hệt từng byte.
+  - Mục tiêu engine: Mô phỏng nhanh (mọi họ board), Renode (STM32 có platform), QEMU (ESP32 Arduino + IDF). Engine chưa có mô hình thì `features` của engine đó không có part và có `reason` (quy ước P: công bố mức hỗ trợ theo engine, không giấu).
+- **Thêm 2 part:** `max7219` (module ma trận LED 8×8 kiểu FC-16, nối chuỗi 1–4 module) và `mcp3008` (ADC 10 bit 8 kênh).
+- `PARTS_VERSION = 9`. Dự án không có hai part này **không ghi** khóa `spi` (như `F6_OMIT_WHEN_EMPTY_KEYS`, không ghi `"spi": false`), nên dự án v8 mở/lưu lại giống hệt từng byte. Runtime chuẩn hóa dự án cũng bỏ khóa `spi` rỗng.
 - **Tab Bus** hiện giao dịch SPI trong một node (42.5).
-- **Không làm ở P4.0:** NSS phần cứng (`SPI_NSS_HARD_OUTPUT`) — cảnh báo `[spi_nss_hard]`, thiết bị không được chọn; SPI giữa hai board (G3 đã hoãn, giữ hoãn); DMA SPI ngoài HAL `_DMA` gọi được như `_IT` (hoàn tất ngay, gọi callback); QSPI/OCTOSPI; chế độ slave của MCU; 9 bit/16 bit `DataSize` ngoài `SPI_DATASIZE_8BIT` và `16BIT` (16 bit gửi MSB byte trước như chip thật khi `FirstBit = MSB`).
+- **Không làm ở P4.0:** NSS phần cứng (`SPI_NSS_HARD_OUTPUT`) — cảnh báo `[spi_nss_hard]`, thiết bị không được chọn; MCU làm SPI slave (`[spi_slave]`); SPI giữa hai board (G3 hoãn, giữ hoãn); QSPI/OCTOSPI; hai bus SPI có thiết bị trong một node; kiểm AF/clock SPI trong H2 config_report (P4.0 chỉ thêm token `spi` vào `caps`); thư viện Arduino LedControl/MD_MAX72XX/Adafruit_MCP3008 (chưa có offline, tải cần chủ dự án duyệt).
+- `_IT`/`_DMA` của HAL hoàn tất ngay rồi gọi callback sau thời gian truyền. `DataSize` 8 và 16 bit; 16 bit gửi byte cao trước khi `FirstBit = MSB` (như chip thật).
 
 ### 42.2 Dữ liệu board (runtime sinh, bridge/UI đọc `/api/boards`)
-- Trường mới **tùy chọn** `spis`, cùng kiểu `i2cs` (25.3):
+- Trường mới **tùy chọn** `spis`, cùng kiểu `i2cs` (25.3), mỗi vai trò là **danh sách** chân:
   - STM32 (vai trò cố định theo AF): F446 `{"SPI1": {"sck": ["PA5", "PB3"], "miso": ["PA6", "PB4"], "mosi": ["PA7", "PB5"]}, "SPI2": {...}, "SPI3": {...}}` — chỉ chân ra header của board.
-  - ESP32: `{"VSPI": {"sck": ["GPIO18"], "miso": ["GPIO19"], "mosi": ["GPIO23"]}, "HSPI": {"sck": ["GPIO14"], "miso": ["GPIO12"], "mosi": ["GPIO13"]}}`; chân do code chọn (`SPI.begin(sck, miso, mosi)`, `spi_bus_config_t`) thì wiring ghi chân (`[]` như I2C ESP32 = chân tùy ý qua GPIO matrix). S3/C3: `FSPI` (+ `HSPI` trên S3) theo chân mặc định core.
+  - ESP32: `{"VSPI": {"sck": ["GPIO18"], "miso": ["GPIO19"], "mosi": ["GPIO23"]}, "HSPI": {"sck": ["GPIO14"], "miso": ["GPIO12"], "mosi": ["GPIO13"]}}` (chân mặc định của core). S3: `FSPI` (GPIO12/13/11) + `HSPI` với danh sách rỗng (chỉ qua ma trận GPIO, như `I2C1` của ESP32 trong `i2cs`). C3: `FSPI` (GPIO4/5/6).
+  - Số bus trong `VHAL_WIRING`/shim: STM32 `SPIn` → n; ESP32 `FSPI` 1, `HSPI` 2, `VSPI` 3 (Arduino: đối tượng `SPI` mặc định là VSPI trên ESP32, FSPI trên S3/C3; IDF: ESP32 `SPI2_HOST` = HSPI, `SPI3_HOST` = VSPI; S3/C3 `SPI2_HOST` = FSPI, `SPI3_HOST` = HSPI); AVR `SPI` 0; Pico `SPI0`/`SPI1` → 0/1.
   - AVR: `{"SPI": {"sck": ["D13"], "miso": ["D12"], "mosi": ["D11"]}}` (Mega: D52/D50/D51). Pico: `SPI0`/`SPI1` theo bảng chức năng RP2040/RP2350.
-- `pins[].caps` thêm token `spi` (H2 29: chức năng chân thêm `spi`; `spi` không đổi cách tính các chức năng cũ).
-- Bridge chuyển nguyên `spis` (như `i2cs`, `cans`). UI **không** hard-code chân SPI.
+- `pins[].caps` thêm token `spi` ở mọi chân có trong `spis` (thêm vào cuối mảng, không đổi token cũ).
+- H2 (29.3): danh sách chức năng thêm `spi` (sau `can`); `pin_choices` có mục `{"func": "spi", "signal": "SPI1_SCK" | "SPI1_MISO" | "SPI1_MOSI", "ok": true}` theo `spis`, chân khác `ok: false` kèm `why` gợi ý chân gần nhất. ESP32 giống UART/I2C: `pin_choices` chỉ đánh dấu chân mặc định, còn kiểm cấu hình (`_func_ok`) chấp nhận mọi GPIO xuất được (ma trận GPIO). Không đổi cách tính chức năng cũ.
+- Bridge chuyển nguyên `spis` (như `i2cs`, `cans`); thiếu thì giữ nguyên trạng, không tự thêm `{}`. UI **không** hard-code chân SPI.
 
 ### 42.3 Danh mục `version` 9 và đấu dây
 
-| type | `title` | key | Chân | Thuộc tính | `feature` |
+| type | `title` | `shape` / key | Chân | Thuộc tính | `feature` |
 | --- | --- | --- | --- | --- | --- |
-| `max7219` | Ma trận LED 8×8 — MAX7219 | `spi` (`spi.max7219`) | `vcc`, `gnd`, `din`, `cs`, `clk` (đầu vào); `dout` (ra module kế, chỉ vẽ) | `count`: 1 (mặc định) … 4 module nối chuỗi (kiểu FC-16) | `"max7219"` |
-| `mcp3008` | Bộ chuyển đổi ADC 10 bit SPI — MCP3008 | `spi` (`spi.mcp3008`) | `vdd`, `vref`, `gnd`, `clk`, `dout`, `din`, `cs`, `ch0`–`ch7` (ngõ vào analog, nối tới "nguồn đo" ảo trên bảng Thuộc tính như ADS1115, không nối chân MCU) | — | `"mcp3008"` |
+| `max7219` | Ma trận LED 8×8 — MAX7219 | `"spi"`, `spi.max7219`, `max: 1` | `vcc`, `gnd`, `din`, `cs`, `clk`; `dout` **chỉ vẽ** (`visual_only: true`, không có trong dropdown chân MCU) | `count`: `type: "enum"`, `values: [1, 2, 3, 4]`, mặc định 1 (module nối chuỗi kiểu FC-16) | `"max7219"` |
+| `mcp3008` | Bộ chuyển đổi ADC 10 bit SPI — MCP3008 | `"spi"`, `spi.mcp3008`, `max: 1` | `vdd` (`role: "vcc"`, nhãn `VDD`, `power: true`), `vref` (`power: true`, `rails: ["3V3", "5V"]`), `gnd`, `clk`, `dout`, `din`, `cs`; `ch0`–`ch7` (ngõ vào analog, nối tới "nguồn đo" ảo trên bảng Thuộc tính như ADS1115, không nối chân MCU) | — | `"mcp3008"` |
 
-- **Trường chung:** `category` `"display"` (MAX7219) / `"sensor"` (MCP3008), `group` theo F7, `popular: false`; `tags` có dấu, không dấu, tiếng Anh, mã module (`fc-16`, `max7219`, `mcp3008`).
+- **Trường chung:** `category` `"display"` (MAX7219) / `"sensor"` (MCP3008), `group` theo F7, `popular: false`; `tags` có dấu, không dấu, tiếng Anh, mã module (`fc-16`, `max7219`, `mcp3008`). Chân `cs` chỉ nhận chân MCU (không qua `MCP0:*`/`PCA0:*`, `ext` rỗng như `ws2812`).
 - **`vhal.json`:**
   ```json
-  "spi": {"bus": "SPI1",
+  "spi": {"sck": "PA5", "miso": "PA6", "mosi": "PA7",
           "max7219": {"cs": "PB6", "count": 1},
-          "mcp3008": {"cs": "PB5"}}
+          "mcp3008": {"cs": "PB5", "vref_mv": 3300}}
   ```
-  - STM32/AVR/Pico: `bus` suy từ chân SCK/MOSI/MISO đã nối theo `spis` (như I2C 16.x: chân đầu tiên chọn bus, chân sau phải khớp bus). ESP32: thêm `"sck"`, `"miso"`, `"mosi"` thay cho `bus` khi code chọn chân (như `sda`/`scl`).
-  - `cs`: một chân GPIO ra bất kỳ (không thuộc SCK/MISO/MOSI của bus, không trùng linh kiện khác). Hai thiết bị cùng `cs` → lỗi đấu dây ở cả hai slot (`spi_cs_shared`).
-  - Mỗi node tối đa **một bus SPI có thiết bị** và mỗi loại một thiết bị (slot `spi.<type>`, như I2C). Hai bus SPI trong một node: để sau.
-  - Nối sai vai trò (DIN vào MISO, DOUT của MCP3008 vào MOSI, CLK không phải SCK) → lỗi đấu dây `spi_pin_role` kèm gợi ý chân đúng. MAX7219 không cần MISO; `dout` của MAX7219 nối vào MCU là lỗi `spi_pin_role`.
+  - **Mọi họ board ghi chân** `sck`, `mosi` (bắt buộc khi có thiết bị) và `miso` (bắt buộc khi có MCP3008; **tùy chọn** khi node chỉ có MAX7219). `bus` **tùy chọn**:
+    - STM32/AVR/Pico: bus suy từ chân theo `spis` (vai trò cố định); có ghi `bus` thì phải khớp, khác → `spi_bus_mismatch`.
+    - ESP32 (ma trận GPIO): có `bus` (phải là khóa của `spis`) thì bus đó thắng, chân nào cũng được; không có thì lấy bus mà mọi chân đã nối đều là chân mặc định của nó, không khớp bus nào thì lấy bus đầu của `spis` (ESP32: VSPI; S3/C3: FSPI). UI nên ghi `bus` khi người dùng chọn bus khác bộ chân mặc định.
+  - `mcp3008.vref_mv` tùy chọn, nguyên 1000..5500: **UI ghi** theo lưới mà chân `vref` nối tới (rồi `vdd`, rồi mức logic board); vắng thì runtime dùng mức logic board (AVR 5000, còn lại 3300). Đổi Vref = đổi `vref_mv` trong `vhal.json` (runtime đọc ở lần Run sau).
+  - `cs`: một chân GPIO bất kỳ (không thuộc SCK/MISO/MOSI của bus, không trùng linh kiện khác).
+  - Mỗi node tối đa **một bus SPI có thiết bị** và mỗi loại một thiết bị.
+- **Wiring đã resolve** (runtime → bridge, `project.wiring`): `"spi": {"bus": "SPI1", "sck": "PA5", "miso": "PA6" | null, "mosi": "PA7", "max7219": {"cs": "PB6", "count": 1} | null, "mcp3008": {"cs": "PB5", "vref_mv": 3300} | null}`; không có thiết bị thì `"spi": null` (như `onewire`/`ws2812` 35.2).
+- **Vref:** xem `vref_mv` ở trên. Không có lỗi `mcp3008_vref`. Lưới `vref` cao hơn lưới `vcc` (VDD) trong `scene.json` → cảnh báo H1 `mcp3008_vref_gt_vdd`.
+- **Lỗi đấu dây** (`issues[]`, `level: "error"`). Mục `issues[]` thêm trường **tùy chọn** `code` (chỉ có ở các lỗi dưới; lỗi cũ không có `code`):
+  - `spi_pin_role` — `slot: "spi.max7219"|"spi.mcp3008"`, `role` = tên chân trong danh mục (`din`, `clk`, `dout`): DIN/CLK không vào MOSI/SCK của cùng bus, DOUT MCP3008 không vào MISO; kèm gợi ý chân đúng theo `spis`.
+  - `spi_bus_mismatch` — chân của hai thiết bị thuộc hai bus khác nhau (một node một bus).
+  - `spi_cs_shared` — hai thiết bị cùng `cs`: báo ở **cả hai** slot, `role: "cs"`.
 - **`elec` (mục 26):**
-  - `max7219` (module có điện trở ISET 10 kΩ): VCC 4,0–5,5 V; dòng `≈ 8 + 320 × intensity_frac` mA mỗi module khi sáng hết (H1 lấy số LED đang sáng và độ sáng từ trạng thái chạy nếu có, không có thì dùng trường hợp xấu nhất 330 mA/module). Mức logic vào: `VIH ≥ 3,5 V` khi VCC 5 V → cấp 5 V mà MCU 3,3 V lái DIN/CLK/CS thì H1 **cảnh báo** `logic_level` ("MAX7219 cần mức cao ≥ 3,5 V; 3,3 V thường vẫn chạy nhưng không đảm bảo"), không chặn.
-  - `mcp3008`: VDD 2,7–5,5 V, ≈ 0,5 mA; `vref` ≤ VDD; DOUT ra mức VDD → VDD 5 V trên board 3,3 V (ESP32, H7, Pico) bị cảnh báo quá áp chân MISO như kéo lên I2C 5 V.
+  - `max7219` (module có ISET 10 kΩ): VCC 4,0–5,5 V; dòng ≈ 8 mA + 40 mA × (số hàng sáng / 8) × (intensity+1)/16 mỗi module, trường hợp xấu nhất 330 mA/module khi chưa có trạng thái chạy. Mức logic vào `VIH ≥ 3,5 V` khi VCC 5 V → MCU 3,3 V lái DIN/CLK/CS thì H1 **cảnh báo** theo luật có sẵn `weak_high` (mục 26: "cần mức cao ≥ 3,5 V; chân 3,3 V … ở sát ngưỡng"), không chặn. Board AVR (chân ra 5 V) không bị cảnh báo này.
+  - `mcp3008`: VDD 2,7–5,5 V, ≈ 0,5 mA; DOUT ra mức VDD → VDD 5 V vào chân MISO theo luật có sẵn `overvolt_pin` (mục 26): `danger` khi chân không chịu 5 V (ESP32, Pico, H7 chân thường), `info` khi chân STM32 FT; AVR không báo.
 
 ### 42.4 Mô hình thiết bị (Claude)
-- **Nền chung (`vhal_spi_*` trong runtime):**
-  - Shim gọi `vhal_spi_xfer(bus, tx, rx, n, mode, hz)`; runtime đưa byte tới mọi thiết bị trên bus có chân `cs` **đang mức thấp** (đọc trạng thái GPIO ảo). Không thiết bị nào được chọn → MISO đọc `0xFF` (đường kéo lên), giao dịch vẫn ghi vào log với `dev: null`.
-  - **Khung giao dịch** = các byte từ lúc CS xuống đến lúc CS lên. Thiết bị nhận sự kiện `select`, từng byte, `deselect` (MAX7219 chốt dữ liệu ở cạnh lên CS).
-  - Hai thiết bị cùng được chọn → cảnh báo một lần `[spi_cs_conflict]`, cả hai nhận MOSI, MISO = AND hai đầu ra ("trên mạch thật hai chip tranh đường MISO").
-  - **Mode và tốc độ:** shim báo CPOL/CPHA, thứ tự bit và tần số SCK thật (từ prescaler × PCLK của H2 ở STM32; `SPISettings` ở Arduino; `clock_speed_hz` ở IDF; `spi_set_baudrate` trả tần số thật ở Pico). Mode không khớp thiết bị → thiết bị **bỏ qua** khung, cảnh báo một lần `[spi_mode] SPI1 mode 3: MAX7219 cần mode 0`. LSB-first với hai thiết bị này → cũng bỏ qua + `[spi_bit_order]`. Vượt tần số tối đa → cảnh báo một lần `[spi_speed]`, dữ liệu vẫn đi (hành vi chip thật không xác định; H1 không chặn).
-  - Thời gian truyền tính theo đồng hồ ảo: `n × 8 / hz` (HAL blocking trả sau khoảng đó; `_IT`/`_DMA` gọi callback sau khoảng đó).
-  - Tham số STM32 sai như HAL thật: SPI chưa `HAL_SPI_Init` → `HAL_ERROR`; chưa bật clock (`__HAL_RCC_SPIx_CLK_ENABLE`) → không truyền + `[spi_clock_off]`; chân SCK/MOSI/MISO chưa cấu hình AF đúng (`GPIO_AFx_SPIy`) → `[spi_af]` và byte không ra (như UART/I2C của H2).
+- **Nền chung (`vhal_spi_xfer` trong runtime):**
+  - Shim gọi `vhal_spi_xfer(bus, tx, rx, n, mode, lsb_first, hz)`; runtime đưa byte tới mọi thiết bị trên bus có chân `cs` **đang mức thấp** (mức GPIO do firmware lái, báo qua đường chân thường). Không thiết bị nào được chọn → MISO đọc `0xFF` (kéo lên), giao dịch vẫn vào log với `dev: null`.
+  - **Khung thiết bị** = các byte từ lúc CS xuống đến lúc CS lên (có thể qua nhiều lần gọi API). MAX7219 chốt ở cạnh lên CS; MCP3008 bắt đầu khung mới ở cạnh xuống CS.
+  - Code truyền trên bus khác bus có thiết bị → thiết bị không nhận, cảnh báo một lần `[spi_bus]`.
+  - Hai thiết bị cùng được chọn → cảnh báo một lần `[spi_cs_conflict]`, cả hai nhận MOSI, MISO = AND hai đầu ra.
+  - **Mode và tốc độ:** shim báo CPOL/CPHA, thứ tự bit, tần số SCK thật (STM32: PCLK theo bus / prescaler; Arduino `SPISettings`; IDF `clock_speed_hz`; Pico `spi_set_baudrate` trả tần số thật). Mode 1/2 → thiết bị **bỏ qua** khung, cảnh báo một lần `[spi_mode]`. LSB-first → bỏ qua + `[spi_bit_order]`. Vượt tần số tối đa → cảnh báo một lần `[spi_speed]`, dữ liệu vẫn đi.
+  - Thời gian truyền theo đồng hồ ảo: `n × 8 / hz` µs mỗi lần gọi.
+  - HAL STM32: chưa `HAL_SPI_Init` → `HAL_ERROR`.
 - **MAX7219** (datasheet Maxim 19-4452):
   - Từ 16 bit, MSB trước: D11–D8 địa chỉ, D7–D0 dữ liệu. `0x0` no-op, `0x1–0x8` digit 0–7, `0x9` decode mode, `0xA` intensity (0–15), `0xB` scan limit (0–7), `0xC` shutdown (0 = tắt, 1 = chạy), `0xF` display test (1 = sáng hết).
-  - Bật nguồn: shutdown, display test tắt, decode 0, intensity 0, scan limit 0, digit = 0 (giống datasheet: "các thanh ghi điều khiển reset, màn hình tắt, ở shutdown").
-  - **Nối chuỗi:** chuỗi `count` module là một thanh ghi dịch `16 × count` bit, giữ qua các khung. Cạnh lên CS → mỗi module chốt 16 bit đang nằm trong nó. Module 0 = module nối DIN của MCU, nhận **từ cuối cùng** được gửi. Khung ngắn hơn `16 × count` bit thì module xa chốt dữ liệu cũ còn trong thanh ghi dịch (đúng hành vi chip).
-  - **Ảnh hiển thị:** runtime tính sẵn 8 byte mỗi module sau khi áp shutdown (tắt hết), display test (sáng hết), scan limit (hàng > limit tắt), decode mode (Code B → bit đoạn của bảng 5 datasheet). Hàng `r` = digit `r`, từ trên xuống; bit D7 = cột trái (kiểu FC-16 phổ biến; thư viện có thể xoay, UI không xoay).
-  - **Tin ra (firmware → browser):** `{"type": "max7219", "mods": [{"rows": "3c42a59981a5423c", "intensity": 8}], "ts": 120}` — `rows` 16 ký tự hex (8 hàng); có trong tin khi ảnh hoặc intensity đổi; gom ≤ 30 tin/giây (như `ws2812` 35.x).
+  - Bật nguồn: shutdown, display test tắt, decode 0, intensity 0, scan limit 0, digit = 0.
+  - **Nối chuỗi:** chuỗi `count` module là thanh ghi dịch `16 × count` bit, giữ qua các khung. Cạnh lên CS → mỗi module chốt 16 bit đang nằm trong nó. Module 0 = module nối DIN của MCU, nhận **từ cuối cùng** được gửi. Khung ngắn hơn `16 × count` bit thì module xa chốt dữ liệu cũ còn trong thanh ghi dịch (đúng hành vi chip).
+  - **Ảnh hiển thị:** runtime tính sẵn 8 byte mỗi module sau khi áp shutdown (tắt hết), display test (sáng hết), scan limit (hàng > limit tắt), decode mode (Code B → đoạn A..G ở D6..D0, DP ở D7). Hàng `r` = digit `r`, từ trên xuống; bit D7 = cột trái. Ví dụ "4 cột trái sáng" = `f0f0f0f0f0f0f0f0`.
+  - **Tin ra (firmware → browser):** `{"type": "max7219", "mods": [{"rows": "3c42a59981a5423c", "intensity": 8}], "ts": 120}`.
+    - `mods` dài đúng `count`; `rows` đúng 16 hex chữ thường; `intensity` 0..15; `ts` ms đồng hồ mô phỏng.
+    - **Runtime:** phát mỗi lần ảnh hoặc intensity của chuỗi đổi (sau mỗi lần chốt), **không** giới hạn tần suất (như `ws2812` 35.3, để bộ chấm thấy mọi ảnh).
 - **MCP3008** (datasheet Microchip DS21295):
-  - Khung bit: bỏ qua bit 0 trước **start bit**; sau start: `SGL/DIFF`, `D2 D1 D0`; một chu kỳ lấy mẫu; DOUT ra null bit `0` rồi 10 bit MSB trước; clock tiếp thì ra lại LSB trước (datasheet hình 5-1). Làm theo bit nên mọi cách căn byte (kiểu 3 byte `0x01, 0x80|ch<<4, 0x00` hoặc kiểu 24 bit lệch) đều đọc đúng.
-  - Giá trị: `round(1024 × Vin / Vref)`, kẹp 0..1023; vi sai `Vin = IN+ − IN−`, âm → 0. `Vref` = điện áp lưới mà chân `vref` nối tới (3,3 V/5 V của board, lấy từ H1); `vref` chưa nối → lỗi đấu dây `mcp3008_vref`.
+  - Khung bit: bỏ qua bit 0 trước **start bit**; sau start: `SGL/DIFF`, `D2 D1 D0`; một chu kỳ lấy mẫu (DOUT Hi-Z, đọc 1); null bit `0`; 10 bit MSB trước; clock tiếp thì ra lại B1..B9 LSB trước, rồi 0 (hình 5-1). Làm theo bit nên mọi cách căn byte đều đọc đúng: kiểu 3 byte `0x01, 0x80|ch<<4, 0x00` → `((r[1]&3)<<8)|r[2]`.
+  - Giá trị: `round(1024 × Vin / Vref)`, kẹp 0..1023; vi sai `Vin = IN+ − IN−` (bảng 5-2), âm → 0.
   - Tần số tối đa theo VDD: 3,6 MHz ở 5 V, 1,35 MHz ở 2,7 V, nội suy tuyến tính (3,3 V ≈ 1,94 MHz) → vượt thì `[spi_speed]`.
 
 ### 42.5 Tin vào, bus log và giữ trạng thái
-- **Tin vào:** `{"type": "mcp3008", "ch0"?..."ch7"?: mV (0..5500)}`. Luật kiểm như 32.4 (số nguyên, không bool, một trường sai bỏ cả tin, vắng thì giữ). Giá trị đầu: mọi kênh 0 mV. Tin có `node` (G1).
-- **Bus log SPI (runtime → bridge):** `{"type": "spi_log", "bus": "SPI1", "items": [{"t": 1234, "dev": "max7219", "cs": "PB6", "tx": "0c01", "rx": "ffff", "mode": 0, "hz": 1000000}], "dropped": 0}`; gom ≤ 10 lần/giây, ≤ 200 mục/giây, `tx`/`rx` cắt ở 64 byte (thêm `"len"` khi bị cắt).
+- **Tin vào:** `{"type": "mcp3008", "node"?: "...", "ch0"?..."ch7"?: mV (0..5500)}`.
+  - Luật kiểm như 32.4: có ít nhất một kênh; số nguyên thật (không bool/float/chuỗi); một kênh sai bỏ cả tin; kênh vắng giữ; trường lạ bị bỏ qua (không làm tin sai). Giá trị đầu: mọi kênh 0 mV.
+  - Không lắp MCP3008 (theo wiring đã resolve) → bỏ tin, không cache/pending (như DS18B20 35.3).
+- **Bus log SPI (runtime → bridge, stdout sự kiện):**
+  ```json
+  {"type": "spi_log", "bus": "SPI1",
+   "items": [{"t": 1234, "dev": "max7219", "cs": "PB6", "tx": "0c01", "rx": "ffff", "mode": 0, "hz": 1000000}],
+   "dropped": 0, "ts": 1300}
+  ```
+  - **Một mục = một lần gọi API SPI** (không phải một khung CS). `t` = ms đồng hồ mô phỏng.
+  - `dev`/`cs` = `null` khi không thiết bị nào được chọn. Hai thiết bị cùng chọn: `dev`/`cs` của thiết bị đầu và thêm `"selected": [{"dev": "max7219", "cs": "PB6"}, {"dev": "mcp3008", "cs": "PB5"}]`.
+  - `tx`/`rx` cắt ở 64 byte (128 ký tự hex); khi cắt thêm `"len"` = tổng byte. `"lsb": true` chỉ có khi code đặt LSB-first.
+  - `bus` = tên port thật (`SPI1`, `VSPI`, `HSPI`, `FSPI`, `SPI`, `SPI0`…), runtime lấy từ wiring đã resolve hoặc từ số ngoại vi code dùng.
+  - **Runtime gom theo thời gian thực monotonic:** ≤ 10 tin/giây, ≤ 200 mục/giây/bus; thừa thì bỏ và đếm `dropped` = số **mục** bỏ kể từ tin trước. Tin chỉ có `dropped > 0` (items rỗng) vẫn phát. Phát đợt cuối ở lần `delay`/ngủ kế tiếp của firmware.
 - **Bridge:**
-  - đổi `spi_log` thành `bus_log` chung 25.4: `{"type": "bus_log", "bus": "spi-<node>-SPI1", "items": [{"t", "from": "<node>", "to": "max7219", "cs", "hex": "<tx>", "rx", "mode", "hz"}]}`, cùng giới hạn tốc độ;
-  - cache `mcp3008` từng kênh, phát lại sau `ready` lần đầu, `input_state.mcp3008 = {ch0..}` (chỉ trường đã đặt); đổi đấu dây làm mất MCP3008 thì xóa cache (ngoại lệ 16.6);
-  - tin `max7219` chuyển thẳng tới UI; không cache (như `ws2812`).
-- **Bước chấm:** `{"mcp3008": {"ch0"?...}}` (đặt điện áp) và kiểm `{"max7219": {"mod": 0, "rows": "..."}}` (so ảnh module); kiểm như tin WS. Mỗi test bắt đầu từ mặc định.
+  - Đổi `spi_log` thành `bus_log` (25.4) với ánh xạ: `bus` → `"spi-<node>-<port>"` (node lấy từ runner sở hữu stdout, không tin trường runtime); thêm `from: <node>`; `dev` → `to` (giữ `null`); `tx` → `hex`; giữ `rx`, `cs`, `mode`, `hz`, `len`, `lsb`, `selected`, `dropped`; `t` giữ ms mô phỏng (khác I2C/CAN dùng thời gian thực — ghi rõ cho UI).
+  - Bus SPI **không** gắn `link_status.bus.id` (không có dây liên board); id ổn định trong một Run; hủy buffer cũ khi Run mới/xóa node.
+  - Kiểm schema: mục sai bị bỏ (giữ thứ tự mục hợp lệ, cảnh báo có giới hạn); trần bảo vệ theo `(node, port, thế hệ Run)` cùng mức 200 mục/giây; mục bridge bỏ cộng vào `dropped` đúng một lần. Sự kiện log là lịch sử, không gộp kiểu "giữ mới nhất".
+  - **MCP3008:** cache thưa từng kênh (gồm cả 0 đặt rõ), phát lại sau `ready` lần đầu trước `sync` dưới khóa input; `input_state.mcp3008 = {ch0..}` chỉ kênh đã đặt (`{}` = chưa đặt). Danh tính cache = `(board, bus, sck, miso, mosi, mcp3008.cs)`; đổi bất kỳ hoặc bỏ part → xóa cả 8 kênh + pending, broadcast `input_state`. Đổi `count` MAX7219 hoặc đổi Vref không xóa (mV là nguồn đo vật lý).
+  - **MAX7219:** theo đường ảnh WS2812 (35.3): kiểm khung (`mods` dài đúng `count` của wiring, `rows` 16 hex chữ thường, `intensity` nguyên 0..15, `ts` nguyên ≥ 0; khung sai bỏ nguyên, giữ khung hợp lệ trước); giới hạn **30 khung/giây theo thời gian thực** ở đường ra browser với timer khung cuối; snapshot khung hợp lệ mới nhất (có `node`) sau `status` khi kết nối lại.
+  - **Vòng đời MAX7219** (như dải WS2812): Run mới → bridge đặt ảnh đen đúng `count` và phát; Stop giữ ảnh cuối, hủy khung chờ; đổi board/bus/CS/count hoặc bỏ part → xóa ảnh cũ, hủy timer. UI: `compiling` → đen; `stopped` → giữ.
+- **Bước chấm:** `{"initial": {"mcp3008": {"ch0": 1650}}, "steps": [{"mcp3008": {"ch1": 825}}, {"expect": {"max7219": {"mod": 0, "rows": "f0f0f0f0f0f0f0f0"}}}]}`.
+  - Input dùng chung validator với WS; mỗi test là process riêng, các kênh bắt đầu 0, không lấy cache UI.
+  - `expect.max7219`: `mod` nguyên 0-based `< count`; `rows` 16 hex, so chính xác 8 byte của ảnh **mới nhất** từ đường runtime (trước giới hạn browser). Chưa có ảnh nào → chưa đạt (kể cả mong ảnh đen). `intensity` chưa chấm ở P4.0. Dạng `bar` để sau.
+  - Bài cần `max7219`/`mcp3008` mà engine thiếu feature → báo không hỗ trợ, không chấm sai.
 - `features` thêm `"max7219"`, `"mcp3008"`, `"spi_log"`.
 
 ### 42.6 Ví dụ, bài sai và kiểm (Claude)
 - **Ví dụ `17_p4_spi_matrix_adc`** + `scene.json` cho `nucleo_f446re` (HAL), `esp32_arduino` (`SPI.h`), `esp32_idf` (`spi_master`), `uno_r3` (`SPI.h`), `pico_sdk`:
   - đọc MCP3008 kênh 0 mỗi 100 ms, in `CH0=512 (1.65V)`;
-  - vẽ thanh mức 0–8 cột trên MAX7219 theo giá trị; intensity theo kênh 1.
-- **Bài sai** (sinh bằng thay chuỗi trong `check_project`): quên kéo CS xuống (ma trận không đổi, log `dev: null`); mode 3 (`[spi_mode]`); quên gửi `0x0C01` thoát shutdown (ma trận tối); gửi MCP3008 thiếu start bit (đọc 0).
-- **Thư viện Arduino** (LedControl, MD_MAX72XX, Adafruit_MCP3008): **chưa có offline** — tải cần chủ dự án duyệt. Ví dụ P4.0 dùng `SPI.h` trực tiếp để sinh viên thấy giao thức.
-- **Kiểm:** `check_project` thêm `t_p4_0` (danh mục/đấu dây/lỗi), `t_p4_0_native` (ví dụ + bài sai mọi họ); `check_emu --only p4_0`: Renode F446 (+ G0/H7 nếu chạy được), QEMU ESP32 Arduino + IDF.
+  - vẽ thanh mức trên MAX7219: `k = (code × 9) / 1024` cột (0..8) sáng từ **trái**, mọi hàng, intensity theo kênh 1 (`code1 >> 6`). Vref = 3300 mV, `ch0 = 1650` → 512 → 4 cột → ảnh `f0f0f0f0f0f0f0f0`.
+- **Bài sai** (sinh bằng thay chuỗi trong `check_project`): quên kéo CS MAX7219 xuống (ma trận không đổi, log `dev: null`); mode 1 (`[spi_mode]`); quên gửi `0x0C01` thoát shutdown (ảnh tối); gửi MCP3008 thiếu start bit (đọc 1023 do DOUT Hi-Z = 1, in `CH0=1023`).
+- **Kiểm:** unit test `test_vhal.c` (`max7219_mcp3008`); `check_project` thêm `t_p4_0` (danh mục/đấu dây/lỗi), `t_p4_0_native` (ví dụ + bài sai mọi họ); `check_emu --only p4_0`: Renode F446, QEMU ESP32 Arduino + IDF.
 
 ### 42.7 Bridge (Codex)
-- Allowlist + `validate_input` cho `mcp3008` (42.5); chuyển theo `node`; `spi_log → bus_log`; cache/phát lại/`input_state`/xóa cache; bước chấm 42.5; chuyển nguyên `spis` trong `/api/boards`.
-- **Test** `bridge/tests/test_phase_p4_0.py`: kiểm trường; Run → Stop → Run giữ kênh; đổi đấu dây xóa cache; nhiều node (bus id có tên node); `bus_log` giới hạn tốc độ; bước chấm; dự án v8 không đổi byte; ca native (`skipif` khi runtime chưa có): ví dụ `17_p4_spi_matrix_adc` F446, gửi `ch0=1650` thì Serial `CH0=512` và nhận tin `max7219` có 4 cột sáng.
+- Allowlist + `validate_input` cho `mcp3008`; chuyển theo `node`; `spi_log → bus_log`; cache/phát lại/`input_state`/xóa cache; MAX7219 kiểm khung/giới hạn/snapshot/vòng đời; bước chấm 42.5; chuyển nguyên `spis` trong `/api/boards`.
+- **Test** `bridge/tests/test_phase_p4_0.py`: kiểm trường MCP3008 (biên 0/5500, bool/float/âm/quá trần, tin rỗng, cập nhật từng phần, 0 đặt rõ được phát lại trước `sync`, input lúc Stop, nhiều node, đổi danh tính xóa cache, đổi `count` MAX7219 không xóa); log (hai node cùng port khác id, không chọn thiết bị, `selected`, giữ `len/rx/dropped`, tin chỉ có `dropped`, hex sai, trần, Run mới không phát log cũ, I2C/CAN không đổi); MAX7219 (count 1/4, khung sai, ảnh cuối sau burst, snapshot khi kết nối lại, Run/Stop); chấm (`initial`, `mod` ngoài `count`, chưa có ảnh ≠ ảnh đen, engine thiếu feature); dự án v8 không đổi byte; ca native (`skipif` khi runtime chưa có): ví dụ `17_p4_spi_matrix_adc` F446, gửi `ch0=1650` thì Serial có `CH0=512` và nhận `max7219` với `rows` `f0f0f0f0f0f0f0f0`.
 
 ### 42.8 UI (Gemini)
-- **Hình 2D/3D:** module MAX7219 FC-16 (PCB xanh, ma trận 8×8 LED đỏ, header 5 chân mỗi đầu; `count` 1–4 module ghép ngang, DIN ở trái); MCP3008 DIP-16 trên mạch nhỏ (chân theo danh mục).
-- **Hiển thị ma trận:** vẽ `rows` của tin `max7219` (bit D7 = cột trái, module 0 bên trái), độ sáng theo `intensity` (0–15 → độ đục); Stop → tắt hết.
-- **Bảng Thuộc tính:** MAX7219 chọn `count`; MCP3008 8 thanh trượt mV (0..Vref, bước 10 mV) có nút nhanh 0 / ½ Vref / Vref; gửi khi `change` và trong lúc kéo ≤ 1 tin/100 ms; không lưu vào dự án (như 31.8).
-- **Đấu dây:** bảng thuộc tính dây ghi vai trò theo `spis` (`PA7 · SPI1 MOSI`); chân CS ghi `CS · max7219`; lỗi `spi_pin_role`/`spi_cs_shared`/`mcp3008_vref` hiện như lỗi I2C.
-- **Tab Bus:** chọn bus `spi-<node>-<bus>`; cột thời gian, thiết bị, CS, TX hex, RX hex, mode, tần số; lọc theo thiết bị.
-- **Thẻ thông tin:** CS là gì, mode 0–3, nối chuỗi DOUT→DIN, Vref của ADC.
-- **Hook:** `matrixRows(instId)` trả mảng chuỗi hex theo module; DOM `input[data-adc-ch="0..7"]`, `select[data-max7219-count]`.
-- **Bố cục:** U1a 1366×768, biến màu `--u-*`. **Test** `web-ui/tests/test_p4_0_spi.py` (CDP, chuột thật, TEST_LOCK, luôn in `SUMMARY`, xóa profile tạm).
+- **Hình 2D/3D:**
+  - MAX7219 FC-16: PCB xanh, ma trận 8×8 LED đỏ, header 5 chân trái (`VCC GND DIN CS CLK`), `DOUT` vẽ trang trí bên phải; `count` 1–4 module ghép **ngang một hàng**, module 0 bên trái. 2D thu nhỏ ô LED khi `count > 2` (4 module ≈ 132–138 đơn vị SVG); `fitToContent()` dùng bề rộng thẻ thật. 3D đúng tỷ lệ (~32 × 32 mm/module), LED dựng bằng một `InstancedMesh`.
+  - MCP3008: breakout có IC DIP-16, hàng chân nguồn/SPI và hàng `CH0..CH7`.
+- **Hiển thị ma trận:** vẽ `rows` (bit D7 = cột trái, module 0 bên trái). Bit = 1: `opacity = 0.22 + 0.78 × intensity/15` (intensity 0 vẫn thấy mờ); bit = 0 màu tắt. Vòng đời theo 42.5 (compiling → đen, stopped → giữ).
+- **Bảng Thuộc tính:** MAX7219 chọn `count` bằng `<select data-max7219-count>`; MCP3008 8 thanh trượt mV `0..Vref` bước 10 mV, mỗi kênh có nút nhanh 0 / ½ / Max (`button[data-adc-quick="0|half|max"][data-adc-ch]`); gửi khi `change` và trong lúc kéo ≤ 1 tin/100 ms; không lưu vào dự án (như 31.8). Vref đổi nhỏ hơn giá trị đang đặt → kẹp thanh trượt về Vref và gửi lại. Nhận `input_state.mcp3008 = {}` → về 0.
+- **Đấu dây:** `formatPinFunction()` đọc `spis` (`PA7 · SPI1 MOSI`); chân CS ghi `PB6 · CS · max7219`; tô đỏ theo `issues[].slot/role` (`spi_pin_role`, `spi_bus_mismatch`, `spi_cs_shared`).
+- **Tab Bus:** bus `spi-*` dùng chế độ 7 cột (`Thời gian | Thiết bị | CS | TX hex | RX hex | Mode | Tần số`), 6 cột cũ của I2C/CAN/ESP-NOW giữ nguyên; `to: null` hiện "(không CS)"; `len` hiện `… (N B)`; `dropped` vào badge; thêm `#bus-filter-device` (chỉ hiện khi xem `spi-*`). Bus SPI xuất hiện trong bộ chọn khi có `bus_log` đầu tiên (không liệt kê trước).
+- **H2 (`config.js`):** thêm `spi` vào nhãn/chú giải chức năng chân và màu `.fn-spi`.
+- **Thẻ thông tin:** CS (active-low), mode 0–3 (hai chip nhận mode 0 hoặc 3, MSB trước), nối chuỗi DOUT→DIN (module 0 nhận từ cuối cùng), Vref và công thức `round(1024 × Vin / Vref)`.
+- **Hook:** `window.__vhalScene3d.matrixRows(instId)` → mảng `count` chuỗi 16 hex (mặc định `"0000000000000000"`, sai id → `null`, đồng nhất 2D/3D); `window.__vhalBus.buses()`/`items(id)` có bus `spi-*`; DOM `input[type="range"][data-adc-ch="0..7"]`, `.max7219-pixel[data-mod][data-row][data-col][data-on]`.
+- **Bố cục:** U1a 1366×768, biến màu `--u-*`, song ngữ VN + EN tooltip. **Test** `web-ui/tests/test_p4_0_spi.py` (CDP, chuột thật, TEST_LOCK, luôn in `SUMMARY`, xóa profile tạm).
 
 ### 42.9 Tiêu chí đóng P4.0
-1. HAL, Arduino `SPI.h`, IDF `spi_master`, Pico SDK đọc MCP3008 đúng và vẽ MAX7219 đúng ở Mô phỏng nhanh; Renode (F446) và QEMU (ESP32 Arduino + IDF) chạy được ví dụ 17 (engine nào không đạt thì công bố `reason`, không giấu).
+1. HAL, Arduino `SPI.h`, IDF `spi_master`, Pico SDK đọc MCP3008 đúng và vẽ MAX7219 đúng ở Mô phỏng nhanh; Renode (F446) và QEMU (ESP32 Arduino + IDF) chạy được ví dụ 17 (engine nào không đạt thì công bố `reason`).
 2. CS, mode, thứ tự bit, nối chuỗi 4 module, khung lệch byte của MCP3008 đúng như 42.4; bài sai báo đúng cảnh báo.
-3. Lỗi đấu dây `spi_pin_role`, `spi_cs_shared`, `mcp3008_vref` báo ở UI; H1 cảnh báo mức logic MAX7219 và MISO 5 V.
+3. Lỗi đấu dây `spi_pin_role`, `spi_bus_mismatch`, `spi_cs_shared` báo ở UI; H1 cảnh báo mức logic MAX7219 và MISO 5 V.
 4. Stop/Run giữ kênh ADC; lưu/mở và Undo/Redo giữ đấu dây và `count`; dự án v8 mở/lưu giống hệt từng byte.
 5. Tab Bus hiện giao dịch SPI; `p4_0_accept_final.py` chạy bằng chuột thật; hồi quy toàn bộ xanh.
-
-### 42.10 Câu hỏi mở cho góp ý
-- Q1 (Codex): `spi_log` đi qua cùng kênh stdout sự kiện như `ws2812` có ổn với bộ gom hiện có, hay nên để runtime tự gom và bridge chỉ đổi tên?
-- Q2 (Gemini): ghép 4 module FC-16 ngang có vừa bàn mạch 1366×768 ở 2D không, hay cần thu nhỏ khi `count` > 2?
-- Q3 (cả hai): bước chấm so ảnh MAX7219 bằng chuỗi hex có đủ thân thiện cho lab, hay cần thêm dạng "cột sáng" (`{"bar": 4}`)?
