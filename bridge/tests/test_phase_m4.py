@@ -189,7 +189,7 @@ def test_real_boards_and_labs_api_preserve_runtime_metadata():
         assert 'M4b' in info['reason']
         assert {lab['id'] for lab in labs if board in lab['boards']} == set(LABS)
         assert all(lab['starters'][board].strip() for lab in labs if board in lab['boards'])
-        items = [e for e in examples if e['board'] == board]
+        items = [e for e in examples if e['board'] == board and not e['name'].startswith('17_p4_')]  # P4.0 them vi du 17
         assert len(items) == 3 and {e['name'][:2] for e in items} == {'01', '02', '03'}
 
 

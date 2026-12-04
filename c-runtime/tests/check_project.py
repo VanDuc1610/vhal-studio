@@ -4013,6 +4013,8 @@ def t_m3_avrcheck():
            and any(x["code"] == "avr_compile" for x in rw["diagnostics"]), rw["diagnostics"][:2])
     for b in M3_IDS:
         for ex in sorted((project.CRUNTIME / "examples" / b).iterdir()):
+            if ex.is_dir():                    # P4.0: thư mục scene.json/vhal.json cạnh tệp .ino
+                continue
             rr = project.avr_check(b, {"firmware.ino": ex.read_text(encoding="utf-8")})
             want = "warn" if ex.name == "04_int16.ino" else "ok"
             report(f"M3 avr_check ví dụ {b}/{ex.name}: {want}",

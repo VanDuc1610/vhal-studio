@@ -488,7 +488,8 @@ def test_real_manifest_examples_and_engine_reason(board):
     profile = get_board(load_manifest(), board)
     assert profile['family'] == 'avr' and profile['logic_v'] == 5
     assert profile['fqbn'] and profile['specs']['adc_bits'] == 10
-    assert len([e for e in list_examples(ROOT) if e['board'] == board]) == 4
+    # P4.0 (spec 42.6) them vi du 17_p4_spi_matrix_adc cho uno_r3: dem rieng cac vi du M3
+    assert len([e for e in list_examples(ROOT) if e['board'] == board and not e['name'].startswith('17_p4_')]) == 4
     backend = EmulatorBackend()
     assert backend.validate(board, 'native') is None
     info = backend.engines()[board]

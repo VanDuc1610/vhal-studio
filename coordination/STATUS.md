@@ -197,6 +197,19 @@
   - **Claude sửa nhỏ ở `bridge/` (chặn đường, ghi theo AGENTS 1):** `bridge/tests/test_phase_e4.py` chấp nhận trường `board` trong `vhal.json` (runtime 41.10 luôn ghi `board`).
   - **M6 ĐÓNG 2026-12-04.** Tag git `phase-m6`.
 - **P4 mở 2026-12-04** (P4.0 nền SPI: MAX7219 + MCP3008; PROJECT_SPEC 42 v2 đã chốt sau góp ý Codex/Gemini).
+  - Runtime (Claude): native + QEMU ESP32 (mailbox v10) + Renode `VhalSPI` (F1/F4/L4/G0/G4; H7 chưa, `features` không có part SPI). `check_emu --only p4_0` 3/3.
+  - Bridge (Codex, af22d09): `test_phase_p4_0` 164 đạt.
+  - UI (Gemini): hết quota giữa chừng 04/12 (phần dở commit 74ae6d1), làm tiếp 04–05/12 khi quota mở lại; 2 vòng sửa (`P4_0_FAILS_GEMINI_R1/R2.md`: thanh trượt MCP3008 mất bước khi giữ phím, Tạm dừng Tab Bus vẫn vẽ thêm dòng).
+  - **Claude sửa nhỏ ngoài phần mình (chặn đường):**
+    - `web-ui/app.js`, `wiring.js`: gọi `formatPinFunction` sai thứ tự tham số.
+    - `web-ui/projectStore.js`: kiểu `can`/`i2c` không ghép vai trò SPI (giữ như trước P4.0; M5-6 trượt).
+    - `web-ui/tests/test_p4_0_spi.py` P4-7: trần số tin tính theo thời gian giữ phím thật.
+    - `bridge/tests/test_phase_m3.py`, `test_phase_m4.py`: đếm ví dụ không tính `17_p4_` (P4.0 thêm ví dụ cho Uno/Pico).
+    - `check_project`: bỏ qua thư mục `scene/vhal` cạnh tệp `.ino` của AVR.
+  - **Nghiệm thu:** `p4_0_accept_final.py` 9/9 bằng chuột/phím thật (k1–k7: ADC → `CH0=512` + ảnh `f0…`, Tab Bus SPI 7 cột, Stop/Run giữ kênh, count 1→4 + Ctrl+Z, zip giữ đấu dây + dự án không SPI không có khóa `spi`, ESP32 Max → `CH0=1023`, giữ phím trên thanh trượt).
+  - **Hồi quy toàn bộ (04–05/12):** `check_project` 759/759; `pytest bridge/tests` 1843 đạt + 1 skip (2 ca đếm ví dụ đã sửa, chạy lại 146 đạt); mọi `*_accept_final` đạt; mọi test `web-ui/` đạt (P3-3, M3-3 trượt một lần, chạy lại đạt).
+    - Còn lại: F4 fps SwiftShader 19–22, lỗi chập chờn đã biết.
+  - **P4.0 ĐÓNG 2026-12-05.** Tag git `phase-p4.0`. Gói kế: P4a (TFT ST7735/ST7789/ILI9341 + XPT2046), cần viết hợp đồng mới.
   - Runtime trên nhánh `p4-runtime`:
     - native mọi họ board xong (`t_p4_0` 10/10, `t_p4_0_native` 12/12);
     - QEMU ESP32 (mailbox v10) và Renode F446 (`VhalSPI`, `vhal_spi.cs`) đã viết, đang kiểm.

@@ -2510,9 +2510,9 @@
         preferredKind === "spi"
           ? (csRoles.length > 0 ? csRoles : spiRoles.length > 0 ? spiRoles : [...uartRoles, ...i2cRoles, ...canRoles])
           : preferredKind === "i2c"
-          ? [...i2cRoles, ...uartRoles, ...spiRoles, ...canRoles, ...csRoles]
+          ? [...i2cRoles, ...uartRoles, ...canRoles]
           : preferredKind === "can"
-          ? [...canRoles, ...i2cRoles, ...uartRoles, ...spiRoles, ...csRoles]
+          ? [...canRoles, ...i2cRoles, ...uartRoles]
           : [...csRoles, ...uartRoles, ...i2cRoles, ...spiRoles, ...canRoles];
       if (orderedRoles.length > 0) {
         return `${pin} · ${orderedRoles.join(" / ")}`;
