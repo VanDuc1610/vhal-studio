@@ -359,8 +359,8 @@ async def run_suite():
                 fn_check = await p.js("""(() => {
                     const store = window.__vhalScene3d._instance.store;
                     return {
-                        pa7: store.formatPinFunction('PA7', { preferredKind: 'spi' }),
-                        pb6: store.formatPinFunction('PB6', { preferredKind: 'spi' }),
+                        pa7: store.formatPinFunction(null, 'PA7', null, 'spi'),
+                        pb6: store.formatPinFunction(null, 'PB6', null, 'spi'),
                     };
                 })()""")
                 assert "SPI1 MOSI" in fn_check["pa7"], f"formatPinFunction(PA7) bad: {fn_check}"

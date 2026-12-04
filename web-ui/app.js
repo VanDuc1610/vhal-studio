@@ -10879,7 +10879,7 @@ int main(void)
               const isSpiPart = part?.shape === "spi";
               const formatPinOptText = (p) => {
                 if (isSpiPart && typeof store.formatPinFunction === "function") {
-                  const fnTxt = store.formatPinFunction(p.name, { nodeId: instNodeId, preferredKind: "spi" });
+                  const fnTxt = store.formatPinFunction(instNodeId, p.name, null, "spi");
                   return p.onboard ? `${fnTxt} (trên board có ${p.onboard})` : fnTxt;
                 }
                 const base = p.label || p.name;

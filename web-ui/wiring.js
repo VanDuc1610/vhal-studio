@@ -1319,7 +1319,7 @@
         const opt = document.createElement("option");
         opt.value = p.name;
         if (isSpiPart && typeof this.store.formatPinFunction === "function") {
-          const fnText = this.store.formatPinFunction(p.name, { nodeId: instNode, preferredKind: "spi" });
+          const fnText = this.store.formatPinFunction(instNode, p.name, null, "spi");
           const onboardTag = p.onboard ? ` · trên board có ${p.onboard}` : "";
           opt.textContent = `${fnText}${onboardTag}`;
         } else {
