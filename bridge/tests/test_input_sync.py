@@ -30,7 +30,7 @@ from bridge.tests.test_server import ScriptProgram, receive_next, receive_until
 def input_state(weight=None, rtc=None):
     return {"buttons": [0] * slot_limit("buttons"), "adcs": [0] * slot_limit("adc"), "temp_mc": None,
             "joysticks": {}, "bme280": {}, "bh1750": {}, "ads1115": {}, "ina219": {},
-            "dht": None, "distance": None, "ds18b20": [],
+            "dht": None, "distance": None, "ds18b20": [], "mcp3008": {},
             "weight": weight or {"0": 0, "1": 0}, "rtc": rtc}
 
 

@@ -15,6 +15,7 @@ from .emulator import EMULATOR_SLOTS, LeaseProxy
 from .process_control import ProcessTree, spawn_options, stop_async
 from .sensors import parse_rtc_time
 from .projects import slot_limit
+from .spi import SPIState, spi_identity, spi_part
 
 EventSink = Callable[[dict], Awaitable[None]]
 LINE_LIMIT = 1024 * 1024
@@ -60,6 +61,12 @@ def validate_input(event: dict, wiring=None) -> dict | None:
     def integer(key, low, high):
         return type(event.get(key)) is int and low <= event[key] <= high
     kind = event.get("type")
+    if kind == "mcp3008":
+        fields = [f"ch{i}" for i in range(8) if f"ch{i}" in event]
+        if (fields and all(integer(key, 0, 5500) for key in fields)
+                and (wiring is None or spi_part(wiring, kind))):
+            return {"type": kind, **{key: event[key] for key in fields}}
+        return None
     if kind == "ds18b20":
         count = 4 if wiring is None else part_count(wiring, "onewire", "sensors", 4)
         if integer("id", 0, count - 1) and integer("temp", -55000, 125000):
@@ -170,9 +177,10 @@ class _ThreadProcess:
         self.child.stderr.close()
 
 
-class Runner:
-    def __init__(self, broadcast: EventSink, *, ready_timeout: float = 3, monotonic=None):   # Run native: 3 s; chấm bài 10 s; emulator 60 s
+class Runner(SPIState):
+    def __init__(self, broadcast: EventSink, *, ready_timeout: float = 3, monotonic=None, node="main"):   # Run native: 3 s; chấm bài 10 s; emulator 60 s
         self.broadcast = broadcast
+        self._init_spi(node)
         self.process = None
         self._monitor: asyncio.Task | None = None
         self._lock = asyncio.Lock()
@@ -216,8 +224,8 @@ class Runner:
         return {"type": "status", "state": self.state, "message": self.message}
 
     def output_events(self):
-        return ([deepcopy(self.ws2812)] if self.ws2812 is not None else []) + [
-            deepcopy(self.outputs[key]) for key in sorted(self.outputs)]
+        images = [deepcopy(event) for event in (self.max7219, self.ws2812) if event is not None]
+        return images + [deepcopy(self.outputs[key]) for key in sorted(self.outputs)]
 
     def _cancel_ws2812(self):
         self._ws_generation += 1
@@ -285,6 +293,7 @@ class Runner:
                 "temp_mc": self.temp_mc, "dht": deepcopy(self.dht),
                 "distance": deepcopy(self.distance),
                 "ds18b20": list(self.ds18b20),
+                "mcp3008": dict(self.mcp3008),
                 **deepcopy(self.i2c_sensors),
                 "weight": {str(ch): self.weights.get(ch, 0) for ch in range(slot_limit("hx711"))},
                 "rtc": self._rtc_time()}
@@ -307,6 +316,13 @@ class Runner:
                 protected[name, index] = deepcopy(value[index] if index is not None else value)
             old, new = self._input_wiring or {}, wiring or {}
             changed_board = self._input_board is not None and self._input_board != board
+            reset_adc = ((changed_board and bool(spi_part(old, "mcp3008") or spi_part(new, "mcp3008")))
+                         or spi_identity(old, "mcp3008") != spi_identity(new, "mcp3008"))
+            if reset_adc:
+                self.mcp3008.clear()
+            if changed_board or spi_identity(old, "max7219") != spi_identity(new, "max7219"):
+                self._cancel_matrix()
+                self.max7219 = self._matrix_sent = None
             def identity(config, key, field):
                 part = config.get(key) or {}
                 return part.get("pin"), part.get(field)
@@ -387,7 +403,7 @@ class Runner:
                     getattr(self, name)[index] = value
             self._input_board = board
             self._input_wiring = deepcopy(wiring)
-            return reset_bus or previous != cached()
+            return reset_adc or reset_bus or previous != cached()
 
     async def set_status(self, state: str, message: str) -> None:
         self.state, self.message = state, message
@@ -402,6 +418,7 @@ class Runner:
             self.lcd = None
             self.outputs.clear()
             self._emulator = emulator
+            await self._begin_spi()
             self._cancel_ws2812()
             self._ws_sent = None
             self._ws_last = self._ws_warning = float("-inf")
@@ -497,6 +514,8 @@ class Runner:
                                   for i, axes in sorted(self.joysticks.items()))
                     replay.extend({"type": kind, **values}
                                   for kind, values in self.i2c_sensors.items() if values)
+                    if self.mcp3008:
+                        replay.append({"type": "mcp3008", **self.mcp3008})
                     replay.extend({"type": "ds18b20", "id": i, "temp": value}
                                   for i, value in enumerate(self.ds18b20))
                     if self.temp_mc is not None:
@@ -515,6 +534,13 @@ class Runner:
                         replay.extend(self.link_inputs())
                     await self._write(process, [*replay, {"type": "sync"}])
                     self._ready.set()
+            if event.get("type") in ("max7219", "spi_log"):
+                if not self._stopping:
+                    if event["type"] == "max7219":
+                        await self._receive_max7219(event)
+                    else:
+                        await self._receive_spi_log(event)
+                continue
             if event.get("type") == "ws2812":
                 if not self._stopping:
                     await self._receive_ws2812(event)
@@ -560,6 +586,7 @@ class Runner:
                     await self.set_status("error", f"Firmware exited ({code}). {self.stderr}".strip())
         finally:
             self._cancel_ws2812()
+            self._cancel_matrix()
             watchdog.cancel()
             await asyncio.gather(watchdog, return_exceptions=True)
             process.stdin.close()
@@ -597,6 +624,10 @@ class Runner:
             return False
         received = self._monotonic() if event["type"] == "rtc" else None
         async with self._input_lock:
+            if event["type"] == "mcp3008":
+                if validate_input(event, self._input_wiring or {}) is None:
+                    return False
+                self.mcp3008.update({k: v for k, v in event.items() if k != "type"})
             if event["type"] == "ds18b20":
                 if validate_input(event, self._input_wiring or {}) is None:
                     return False
@@ -691,6 +722,7 @@ class Runner:
     async def _stop(self) -> None:
         self._stopping = True
         self._cancel_ws2812()
+        self._cancel_matrix()
         self._ready.clear()
         process = self.process
         if process is not None:

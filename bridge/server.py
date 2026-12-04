@@ -168,7 +168,7 @@ def create_app(root: Path = ROOT, compiler=compile_code, *, emulator_backend=Non
                 if not runners[node]._emulator or event.get("type") == "status":
                     await router.handle(node, event)
                 await broadcast(dict(event, node=node))
-            runners[node] = Runner(node_broadcast)
+            runners[node] = Runner(node_broadcast, node=node)
             runners[node].link_inputs = lambda: router.startup_inputs(node)
         return runners[node]
 
@@ -692,11 +692,13 @@ def create_app(root: Path = ROOT, compiler=compile_code, *, emulator_backend=Non
             client.enqueue(dict(runner.status(), node=node, input_state=runner.input_state()))
             if runner.ws2812 is not None:
                 client.enqueue(dict(runner.ws2812, node=node))
+            if runner.max7219 is not None:
+                client.enqueue(dict(runner.max7219, node=node))
         for node, runner in runners.items():
             if runner.lcd is not None:
                 client.enqueue(dict(runner.lcd, node=node))
             for event in runner.output_events():
-                if event.get("type") != "ws2812":
+                if event.get("type") not in ("ws2812", "max7219"):
                     client.enqueue(dict(event, node=node))
             if node in power.runs and power.runs[node]['active'] and power.runs[node]['seen']:
                 client.enqueue(power.snapshot(node))
@@ -733,7 +735,7 @@ def create_app(root: Path = ROOT, compiler=compile_code, *, emulator_backend=Non
                     sent = await runner.send(event)
                     if sent and event.get('type') == 'uart_rx' and event.get('text'):
                         await uart_activity.emit(node, 'rx')
-                    if event.get("type") in ("weight", "rtc", "joystick", "ds18b20", *I2C_SENSOR_FIELDS) and validate_input(event, runner._input_wiring or {}) is not None:
+                    if event.get("type") in ("weight", "rtc", "joystick", "ds18b20", "mcp3008", *I2C_SENSOR_FIELDS) and validate_input(event, runner._input_wiring or {}) is not None:
                         await broadcast(dict(type="input_state", node=node, **runner.input_state()))
         except (WebSocketDisconnect, RuntimeError):
             pass

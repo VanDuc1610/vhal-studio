@@ -56,7 +56,7 @@ def test_offline_edit_survives_board_change_only_for_edited_slot(event, field, i
             await runner.configure_inputs("nucleo_f411re", {})
             assert runner.input_state() == {"buttons": [0] * slot_limit("buttons"), "adcs": [0] * slot_limit("adc"),
                 "temp_mc": None, "dht": None, "distance": None, "rtc": None, "joysticks": {},
-                "bme280": {}, "bh1750": {}, "ads1115": {}, "ina219": {}, "ds18b20": [],
+                "bme280": {}, "bh1750": {}, "ads1115": {}, "ina219": {}, "ds18b20": [], "mcp3008": {},
                 "weight": {"0": 0, "1": 0}}
         finally:
             await runner.stop()

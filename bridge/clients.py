@@ -29,12 +29,12 @@ class Client:
             return
         kind = event.get("type")
         # Update in place only within the current control-event boundary.
-        if kind in ("oled", "gpio", "pwm", "ws2812"):
+        if kind in ("oled", "gpio", "pwm", "ws2812", "max7219"):
             for index in range(len(self.pending) - 1, -1, -1):
                 previous = self.pending[index]
                 if self.critical(previous):
                     break
-                if previous.get("node", "main") == event.get("node", "main") and previous.get("type") == kind and (kind in ("oled", "ws2812") or previous.get("pin") == event.get("pin")):
+                if previous.get("node", "main") == event.get("node", "main") and previous.get("type") == kind and (kind in ("oled", "ws2812", "max7219") or previous.get("pin") == event.get("pin")):
                     del self.pending[index]
                     break
         if kind == "uart_tx" and isinstance(event.get("text"), str):

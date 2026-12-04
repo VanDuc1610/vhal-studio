@@ -26,6 +26,7 @@ from .process_control import ProcessTree, spawn_options, stop_sync
 from .grading_control import GradeControl, GradeCancelled, CANCELLED, current_control
 from .sensors import parse_rtc_time
 from .runner import I2C_SENSOR_FIELDS, OUTPUT_SLOTS, part_count, validate_input, validate_ws2812
+from .spi import matrix_count, validate_max7219
 from .projects import prepare, runtime as project_runtime, slot_limit
 
 W, H = 128, 64
@@ -135,6 +136,13 @@ def validate_ds18b20(value, where, wiring=None):
     return event
 
 
+def validate_mcp3008(value, where, wiring=None):
+    event = validate_input(dict(value, type="mcp3008"), wiring) if isinstance(value, dict) else None
+    if event is None:
+        raise ScenarioError(f"{where}: mcp3008 cần ít nhất một kênh ch0..ch7 nguyên 0..5500 mV và part đã lắp")
+    return event
+
+
 def validate_cond(c, where, in_hold=False):
     if not isinstance(c, dict) or not c:
         raise ScenarioError(f"{where}: điều kiện phải là object")
@@ -145,6 +153,15 @@ def validate_cond(c, where, in_hold=False):
             raise ScenarioError(f"{where}: '{k}' phải là mảng không rỗng")
         for i, sub in enumerate(c[k]):
             validate_cond(sub, f"{where}.{k}[{i}]", in_hold)
+    elif "max7219" in c:
+        _keys(c, ["max7219"], where)
+        value = c["max7219"]
+        if not isinstance(value, dict):
+            raise ScenarioError(f"{where}: max7219 cần mod và rows")
+        _keys(value, ["mod", "rows"], where)
+        _idx(value.get("mod"), 4, "max7219.mod", where)
+        if not isinstance(value.get("rows"), str) or re.fullmatch(r"[0-9a-fA-F]{16}", value["rows"]) is None:
+            raise ScenarioError(f"{where}: max7219.rows cần 16 ký tự hex")
     elif "ws2812" in c:
         _keys(c, ["ws2812", "rgb", "tol"], where)
         _idx(c["ws2812"], 64, "ws2812", where)
@@ -246,7 +263,7 @@ def validate_cond(c, where, in_hold=False):
         raise ScenarioError(f"{where}: điều kiện không rõ {sorted(c)}")
 
 
-ACTIONS = (*I2C_SENSOR_FIELDS, "ds18b20", "joystick", "encoder", "encoder_sw", "key", "wait", "btn", "press", "adc", "temp", "dht", "distance", "weight", "rtc", "uart", "expect", "hold", "period")
+ACTIONS = (*I2C_SENSOR_FIELDS, "mcp3008", "ds18b20", "joystick", "encoder", "encoder_sw", "key", "wait", "btn", "press", "adc", "temp", "dht", "distance", "weight", "rtc", "uart", "expect", "hold", "period")
 
 
 def validate_step(s, where):
@@ -258,7 +275,10 @@ def validate_step(s, where):
     a = acts[0]
     if "desc" in s and not isinstance(s["desc"], str):
         raise ScenarioError(f"{where}: desc phải là chuỗi")
-    if a == "ds18b20":
+    if a == "mcp3008":
+        _keys(s, [a, "desc"], where)
+        validate_mcp3008(s[a], where)
+    elif a == "ds18b20":
         _keys(s, [a, "desc"], where)
         validate_ds18b20(s[a], where)
     elif a in I2C_SENSOR_FIELDS:
@@ -362,7 +382,9 @@ def validate_scenario(sc):
         ini = t.get("initial", {})
         if not isinstance(ini, dict):
             raise ScenarioError(f"{where}: initial phải là object")
-        _keys(ini, ["btn", "adc", "temp", "dht", "distance", "weight", "rtc", "keypad", "ds18b20"], where + ".initial")
+        _keys(ini, ["btn", "adc", "temp", "dht", "distance", "weight", "rtc", "keypad", "ds18b20", "mcp3008"], where + ".initial")
+        if "mcp3008" in ini:
+            validate_mcp3008(ini["mcp3008"], where + ".initial.mcp3008")
         if "ds18b20" in ini:
             values = ini["ds18b20"]
             if not isinstance(values, dict):
@@ -460,6 +482,7 @@ class VFirmware:
         self.servo = [None] * slot_limit("servo")
         self.rgb = None
         self.ws2812 = None  # No runtime frame is different from black.
+        self.max7219 = None
         self.wiring = wiring
         self.oled = None
         self.tone = 0
@@ -496,6 +519,8 @@ class VFirmware:
         for index in range(part_count(wiring, "onewire", "sensors", 4)):
             self.send({"type": "ds18b20", "id": index,
                        "temp": initial.get("ds18b20", {}).get(str(index), 25000)})
+        if "mcp3008" in initial:
+            self.send(validate_mcp3008(initial["mcp3008"], "initial.mcp3008", wiring))
         self.send({"type": "sync"})
 
     def _out(self):
@@ -540,7 +565,11 @@ class VFirmware:
 
     def _apply(self, ev):
         t = ev.get("type")
-        if t == "ws2812":
+        if t == "max7219":
+            event = validate_max7219(ev, matrix_count(self.wiring))
+            if event is not None:
+                self.max7219 = event["mods"]
+        elif t == "ws2812":
             event = validate_ws2812(ev, part_count(self.wiring, "ws2812", "count", 64))
             if event is not None:
                 self.ws2812 = event["pixels"].split(" ")
@@ -648,6 +677,12 @@ def check(fw, c, consume=True):
             else:
                 ok = event["q"] == c["is"]
             return ok, f"{kind}{c[kind]} = {event}"
+    if "max7219" in c:
+        mods, value = getattr(fw, "max7219", None), c["max7219"]
+        if mods is None or value["mod"] >= len(mods):
+            return False, "MAX7219 chưa có khung hợp lệ"
+        actual = mods[value["mod"]]["rows"]
+        return bytes.fromhex(actual) == bytes.fromhex(value["rows"]), f"MAX7219[{value['mod']}] = {actual}"
     if "ws2812" in c:
         pixels = getattr(fw, "ws2812", None)
         index = c["ws2812"]
@@ -772,7 +807,9 @@ def describe(s):
 
 def run_step(fw, s):
     """Trả về None nếu đạt, hoặc thông điệp lỗi."""
-    if "ds18b20" in s:
+    if "mcp3008" in s:
+        fw.send(validate_mcp3008(s["mcp3008"], "bước mcp3008", getattr(fw, "wiring", None)))
+    elif "ds18b20" in s:
         fw.send(validate_ds18b20(s["ds18b20"], "bước ds18b20", getattr(fw, "wiring", None)))
     elif any(kind in s for kind in I2C_SENSOR_FIELDS):
         kind = next(kind for kind in I2C_SENSOR_FIELDS if kind in s)
@@ -962,6 +999,32 @@ def validate_p3_test(test, wiring):
     return needs_ws
 
 
+def p4_conditions(condition):
+    if "max7219" in condition:
+        yield condition["max7219"]
+    for key in ("all", "any"):
+        for sub in condition.get(key, []):
+            yield from p4_conditions(sub)
+
+
+def p4_features(test, wiring=None):
+    needed = set()
+    initial = test.get("initial", {})
+    if "mcp3008" in initial:
+        validate_mcp3008(initial["mcp3008"], "initial.mcp3008", wiring)
+        needed.add("mcp3008")
+    for step in test["steps"]:
+        if "mcp3008" in step:
+            validate_mcp3008(step["mcp3008"], "bước mcp3008", wiring)
+            needed.add("mcp3008")
+        for key in ("expect", "hold"):
+            for value in p4_conditions(step.get(key, {})):
+                needed.add("max7219")
+                if wiring is not None:
+                    _idx(value["mod"], matrix_count(wiring), "max7219.mod", "wiring bài")
+    return needed
+
+
 def grade_code(code: str | None = None, *, control=None, **kwargs) -> dict:
     if control is None:
         return _grade_code(code, **kwargs)
@@ -987,12 +1050,14 @@ def _grade_code(code: str | None = None, *, files=None, plan=None, board: str = 
     engine_info = backend.validate(board, engine, grading=True)
     wiring = None
     required_ws = False
+    required_spi = set()
     if lab is not None:
         _, metadata, scenario = load_lab(lab, root=root)
         wiring = project_runtime().lab_wiring(metadata, board)
         required_ws = "ws2812" in metadata.get("requires", [])
+        required_spi = set(metadata.get("requires", [])) & {"max7219", "mcp3008"}
         if engine == "emulator":
-            missing = sorted(set(metadata.get("requires", [])) - set(engine_info.get("features", [])) - {"ws2812"})
+            missing = sorted(set(metadata.get("requires", [])) - set(engine_info.get("features", [])) - {"ws2812", "max7219", "mcp3008"})
             if missing:
                 raise ScenarioError("Emulator thiếu tính năng cần cho bài: " + ", ".join(missing))
         if board not in metadata["solutions"]:
@@ -1016,10 +1081,12 @@ def _grade_code(code: str | None = None, *, files=None, plan=None, board: str = 
             for step in test["steps"]) for test in tests)
         # Resolve through runtime policy, including when grade_code is called
         # directly rather than through the HTTP prepared-plan path.
-        if uses_p3 and plan is None:
+        uses_p4 = bool(required_spi) or any(p4_features(test) for test in tests)
+        if (uses_p3 or uses_p4) and plan is None:
             plan = prepare(board, code, files, engine=engine, wiring=wiring)
         resolved_wiring = plan.get("wiring", {}) if plan is not None else {}
         needs_ws = {id(test): validate_p3_test(test, resolved_wiring) for test in tests} if uses_p3 else {}
+        needs_spi = {id(test): required_spi | p4_features(test, resolved_wiring) for test in tests} if uses_p4 else {}
         if plan is not None:
             source_args["plan"] = plan
         if profile.get('family') == 'avr' and engine == 'native':
@@ -1054,11 +1121,16 @@ def _grade_code(code: str | None = None, *, files=None, plan=None, board: str = 
                                      test=test["name"], passed=result["passed"])
                 return result
             def execute(test):
+                missing_spi = needs_spi.get(id(test), set()) - set((engine_info or {}).get("features", [])) if engine == "emulator" else set()
+                if missing_spi:
+                    return {"name": test["name"], "points": test.get("points", 1), "passed": False,
+                            "earned": 0, "t_end": 0, "uart": "", "warnings": [], "unsupported": True,
+                            "failure": {"step": 1, "desc": "SPI", "message": "Engine không hỗ trợ " + ", ".join(sorted(missing_spi)), "t": 0}}
                 if engine == "emulator" and (required_ws or needs_ws.get(id(test))) and "ws2812" not in engine_info.get("features", []):
                     return {"name": test["name"], "points": test.get("points", 1), "passed": False,
                             "earned": 0, "t_end": 0, "uart": "", "warnings": [], "unsupported": True,
                             "failure": {"step": 1, "desc": "WS2812", "message": "Engine không hỗ trợ ws2812", "t": 0}}
-                p3_args = {"wiring": resolved_wiring} if uses_p3 else {}
+                p3_args = {"wiring": resolved_wiring} if uses_p3 or uses_p4 else {}
                 if engine == "emulator":
                     return run_test(program.command, program.env, test, timeout, emulator=True, **p3_args)
                 return run_test(program.executable, program.env, test, timeout, **p3_args)
