@@ -20,7 +20,7 @@ namespace Antmicro.Renode.Peripherals.Sensors
         public int M72Count { get; set; } = 0;        // 0 = không lắp MAX7219
         public int M38Vref { get; set; } = 0;         // 0 = không lắp MCP3008; mV
         public long Cr1Address { get; set; } = 0x40013000;
-        public long Pclk { get; set; } = 90000000;
+        public long Pclk { get; set; } = 16000000;     // Python đặt lại theo RCC (lúc gắn dây và mỗi lần drain)
         public string BusName { get; set; } = "SPI1";
         public int BusNumber { get; set; } = 1;
         public string M72Name { get; set; } = "";
@@ -37,9 +37,44 @@ namespace Antmicro.Renode.Peripherals.Sensors
 
         public void SetMv(int ch, int v) { if (ch >= 0 && ch < 8) mv[ch] = v; }
 
+        // SPI của platform (Python gán). STM32SPI của Renode giữ hàng đợi RX không giới hạn, còn chip thật chỉ có một
+        // thanh ghi DR (tràn -> byte mới mất, HAL đọc DR để xóa OVR). Sau HAL_SPI_Transmit (MAX7219) hàng đợi còn byte cũ
+        // -> HAL_SPI_TransmitReceive kế tiếp nhận lệch 1 byte. Bù: xóa hàng đợi RX ở mỗi cạnh CS.
+        public object Host
+        {
+            get { return host; }
+            set
+            {
+                host = value;
+                hostQueues.Clear();
+                if (host == null) return;
+                for (var t = host.GetType(); t != null; t = t.BaseType)
+                    foreach (var f in t.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public))
+                    {
+                        var ft = f.FieldType;
+                        // Renode 1.17: STM32SPI.receiveBuffer là CircularBuffer<byte>; bản khác có thể là Queue<>
+                        if (ft.IsGenericType && (ft.GetGenericTypeDefinition() == typeof(Queue<>) || ft.Name.StartsWith("CircularBuffer"))
+                            && ft.GetMethod("Clear", Type.EmptyTypes) != null)
+                            hostQueues.Add(f);
+                    }
+            }
+        }
+
+        public int HostQueueCount { get { return hostQueues.Count; } }
+
+        private void ClearHostRx()
+        {
+            foreach (var f in hostQueues)
+            {
+                var q = f.GetValue(host);
+                if (q != null) q.GetType().GetMethod("Clear", Type.EmptyTypes).Invoke(q, null);
+            }
+        }
+
         public void Cs(int dev, bool low)
         {
             if (dev < 0 || dev > 1 || csLow[dev] == low) return;
+            ClearHostRx();
             CloseItem();
             csLow[dev] = low;
             if (dev == 1 && low) m38State = 0;
@@ -248,6 +283,8 @@ namespace Antmicro.Renode.Peripherals.Sensors
             public StringBuilder Tx = new StringBuilder(), Rx = new StringBuilder();
         }
 
+        private object host;
+        private readonly List<System.Reflection.FieldInfo> hostQueues = new List<System.Reflection.FieldInfo>();
         private static readonly string[] Names = { "max7219", "mcp3008" };
         private readonly IMachine machine;
         private ushort[] shift;

@@ -1043,6 +1043,10 @@ def vhal_spi(path, apb, m72cs, m38cs):
     """path: "sysbus.spi1.spidev"; apb: 1/2 (PCLK của bus SPI); m72cs/m38cs: (port, pin) hoặc None."""
     _spi["dev"] = _m[path]
     _spi["apb"] = apb
+    _spi["dev"].Host = _m[path.rsplit(".", 1)[0]]       # SPI của platform: xóa hàng đợi RX ở cạnh CS (vhal_spi.cs)
+    _clock_sync()
+    key = "apb%d" % apb
+    _spi["dev"].Pclk = _clk.get(key) or _clk.get(key + "t") or 16000000
     for d, cs in ((0, m72cs), (1, m38cs)):
         if cs:
             _m["sysbus.gpioPort" + cs[0]].Connections[cs[1]].AddStateChangedHook(_make_cs_hook(d, cs[0], cs[1]))
