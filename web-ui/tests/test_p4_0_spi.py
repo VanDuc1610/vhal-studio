@@ -17,6 +17,8 @@ in U1a layout at 1366x768 using real CDP mouse and keyboard interactions:
   P4-5: Shared CS error (spi_cs_shared) highlights both spi.max7219 and spi.mcp3008 CS selects in red.
   P4-6: F7 Part Info cards, save/reopen ZIP preserves count=4 & SPI wiring, project without SPI parts
         omits "spi" key (v8 byte-for-byte identity), 1366x768 no overflow & 0 JS errors.
+  P4-7: MCP3008 CH1 keyboard ArrowRight 60x / 33ms hold with stale input_state echoes & live SPI bus_log:
+        reaches 600 mV without rollback, throttled <=1/100ms with final ch1=600, JS response < 0.5s.
 """
 import asyncio
 import json
@@ -688,6 +690,101 @@ async def run_suite():
                 record("P4-5: spi_cs_shared highlights both spi.max7219 and spi.mcp3008 CS selects", True)
             except Exception as exc:
                 record("P4-5: spi_cs_shared highlights both spi.max7219 and spi.mcp3008 CS selects", False, f"{exc} | {await fail_diag(p)}")
+
+            # -----------------------------------------------------------------
+            # P4-7: MCP3008 CH1 keyboard ArrowRight hold (60x / 33ms) under stale input_state & SPI bus_log
+            # -----------------------------------------------------------------
+            try:
+                await reset_overlays(p)
+                await select_part_2d_mouse(p, ids["mcp3008"])
+                await p.wait_for('Boolean(document.querySelector(\'input[type="range"][data-adc-ch="1"]\'))', timeout=6.0)
+
+                # Open Bus tab on spi-main-SPI1 to mirror running k7 workload
+                await p.js("window.__vhalStudio.openDockTab?.('bus', true)")
+                await p.wait_for("document.getElementById('dock-pane-bus')?.hidden === false", timeout=6.0)
+                await p.js("""(() => {
+                    const sel = document.getElementById('bus-select');
+                    if (sel && Array.from(sel.options).some(o => o.value === 'spi-main-SPI1')) {
+                        sel.value = 'spi-main-SPI1';
+                        sel.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                    const df = document.getElementById('bus-filter-device');
+                    if (df) {
+                        df.value = '__all__';
+                        df.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                })()""")
+
+                await p.js("window.__vhalStudio.dispatchWsMessage({ type: 'input_state', mcp3008: {} })")
+                await asyncio.sleep(0.12)
+
+                r1 = await p.rect('input[type="range"][data-adc-ch="1"]')
+                assert r1 is not None, "CH1 slider not visible"
+                await p.click_xy(r1["x"] + 6, r1["cy"])
+                start_val = await p.js('Number(document.querySelector(\'input[type="range"][data-adc-ch="1"]\').value)')
+                if start_val != 0:
+                    await p.press_key("Home", code="Home", key_code=36)
+                    await asyncio.sleep(0.15)
+                    await p.js("window.__vhalStudio.dispatchWsMessage({ type: 'input_state', mcp3008: { ch1: 0 } })")
+                await asyncio.sleep(0.12)
+                p.clear_ws_sent()
+
+                for step_idx in range(60):
+                    await p.press_key("ArrowRight", code="ArrowRight", key_code=39)
+                    if step_idx >= 4 and step_idx % 4 == 0:
+                        stale_mv = (step_idx - 3) * 10
+                        await p.js(f"""(() => {{
+                            window.__vhalStudio.dispatchWsMessage({{ type: 'input_state', mcp3008: {{ ch1: {stale_mv} }} }});
+                            window.__vhalStudio.dispatchWsMessage({{
+                                type: 'bus_log',
+                                bus: 'spi-main-SPI1',
+                                items: [
+                                    {{ t: {1000 + step_idx * 33}, from: 'main', to: 'mcp3008', cs: 'PB5', hex: '019000', rx: 'ff0050', mode: 0, hz: 1000000 }},
+                                    {{ t: {1005 + step_idx * 33}, from: 'main', to: 'max7219', cs: 'PB6', hex: '0a02', rx: 'ffff', mode: 0, hz: 1000000 }}
+                                ],
+                                dropped: 0
+                            }});
+                        }})()""")
+                    await asyncio.sleep(0.033)
+
+                t_js = time.monotonic()
+                await p.js("1")
+                js_lag = time.monotonic() - t_js
+                assert js_lag < 0.5, f"Page JS response too slow after ArrowRight hold: {js_lag:.3f}s"
+
+                await asyncio.sleep(0.25)
+                await p.pump_events(0.15)
+
+                ch1_state = await p.js(f"""(() => {{
+                    const sl = document.querySelector('input[type="range"][data-adc-ch="1"]');
+                    const sv = window.__vhalScene3d.sensorValues({json.dumps(ids["mcp3008"])});
+                    return {{ value: sl ? Number(sl.value) : null, sv }};
+                }})()""")
+                assert ch1_state["value"] == 600, f"Expected CH1=600 after 60x ArrowRight, got: {ch1_state}"
+                assert ch1_state["sv"] and ch1_state["sv"].get("ch1") == 600, f"Expected sensorValues ch1=600: {ch1_state}"
+
+                ch1_msgs = [(ts, d) for ts, d in p.ws_sent if d.get("type") == "mcp3008" and "ch1" in d]
+                assert len(ch1_msgs) >= 1, f"No mcp3008 WS messages sent during ArrowRight hold: {p.ws_sent[-8:]}"
+                assert ch1_msgs[-1][1]["ch1"] == 600, f"Final mcp3008 WS message must be ch1=600, got: {ch1_msgs[-1]}"
+                assert len(ch1_msgs) <= 30, f"ArrowRight hold sent too many unthrottled WS msgs ({len(ch1_msgs)})"
+                if len(ch1_msgs) >= 2:
+                    gaps = [ch1_msgs[k][0] - ch1_msgs[k - 1][0] for k in range(1, len(ch1_msgs))]
+                    assert all(g >= 70.0 for g in gaps), f"ArrowRight hold exceeded 1/100ms throttle: gaps={[round(g, 1) for g in gaps]}"
+
+                # Matching bridge echo releases channel lock so subsequent external updates apply
+                await p.js("window.__vhalStudio.dispatchWsMessage({ type: 'input_state', mcp3008: { ch1: 600 } })")
+                await asyncio.sleep(0.08)
+                assert await p.js('Number(document.querySelector(\'input[type="range"][data-adc-ch="1"]\').value)') == 600
+                await p.js("window.__vhalStudio.dispatchWsMessage({ type: 'input_state', mcp3008: { ch1: 250 } })")
+                await asyncio.sleep(0.08)
+                assert await p.js('Number(document.querySelector(\'input[type="range"][data-adc-ch="1"]\').value)') == 250
+                await p.js("window.__vhalStudio.dispatchWsMessage({ type: 'input_state', mcp3008: {} })")
+                await asyncio.sleep(0.08)
+                assert await p.js('Number(document.querySelector(\'input[type="range"][data-adc-ch="1"]\').value)') == 0
+
+                record("P4-7: MCP3008 CH1 ArrowRight 60x/33ms hold = 600 mV, throttled final ch1=600 & JS lag < 0.5s", True, f"lag={js_lag:.3f}s msgs={len(ch1_msgs)}")
+            except Exception as exc:
+                record("P4-7: MCP3008 CH1 ArrowRight 60x/33ms hold = 600 mV, throttled final ch1=600 & JS lag < 0.5s", False, f"{exc} | {await fail_diag(p)}")
 
             # -----------------------------------------------------------------
             # P4-6: F7 Part Info, ZIP roundtrip, omit "spi" key when absent (v8 identity) & 0 JS errors

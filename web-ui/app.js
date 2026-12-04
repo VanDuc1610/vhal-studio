@@ -1770,12 +1770,17 @@ int main(void)
 
     /* ---------- Phase G3 (§25.4 & §25.5): Bus Monitor (I2C / CAN) ---------- */
     const MAX_BUS_ITEMS = 2000;
-    const busLogsByBus = new Map(); // busId -> { items: Array<object>, serverDropped: number, localDropped: number }
+    const MAX_BUS_RENDER_ROWS = 250;
+    const busLogsByBus = new Map(); // busId -> { items: Array<object>, serverDropped: number, localDropped: number, nodeIds: Set<string> }
     let selectedBusId = "";
     let busPaused = false;
     let busFilterNode = "__all__";
     let busFilterDevice = "__all__";
     let busFilterAddr = "";
+    let busRenderTimerId = null;
+    let busRenderRafId = null;
+    let busRenderDirty = false;
+    let busRenderLastMs = 0;
 
     function isSpiBusId(busId) {
       return String(busId || "").startsWith("spi-");
@@ -1808,7 +1813,7 @@ int main(void)
       if (!key) return null;
       let rec = busLogsByBus.get(key);
       if (!rec) {
-        rec = { items: [], serverDropped: 0, localDropped: 0 };
+        rec = { items: [], serverDropped: 0, localDropped: 0, nodeIds: new Set() };
         busLogsByBus.set(key, rec);
       }
       return rec;
@@ -1942,20 +1947,26 @@ int main(void)
         selectedBusId = busIds[0] || "";
       }
       if (busSelect) {
-        busSelect.textContent = "";
-        if (busIds.length === 0) {
-          const opt = document.createElement("option");
-          opt.value = "";
-          opt.textContent = "(Chưa có bus)";
-          busSelect.appendChild(opt);
-        } else {
-          for (const bid of busIds) {
+        const busSig = busIds.join("|");
+        if (busSelect.dataset.sig !== busSig) {
+          busSelect.dataset.sig = busSig;
+          busSelect.textContent = "";
+          if (busIds.length === 0) {
             const opt = document.createElement("option");
-            opt.value = bid;
-            opt.textContent = bid;
-            if (bid === selectedBusId) opt.selected = true;
+            opt.value = "";
+            opt.textContent = "(Chưa có bus)";
             busSelect.appendChild(opt);
+          } else {
+            for (const bid of busIds) {
+              const opt = document.createElement("option");
+              opt.value = bid;
+              opt.textContent = bid;
+              busSelect.appendChild(opt);
+            }
           }
+        }
+        if (busSelect.value !== selectedBusId) {
+          busSelect.value = selectedBusId;
         }
       }
 
@@ -1976,27 +1987,24 @@ int main(void)
           }
         }
         const rec = selectedBusId ? busLogsByBus.get(selectedBusId) : null;
-        if (rec) {
-          for (const it of rec.items) {
-            if (it?.from) nodeIds.add(String(it.from));
-            if (Array.isArray(it?.to)) {
-              for (const t of it.to) if (t) nodeIds.add(String(t));
-            } else if (it?.to) {
-              nodeIds.add(String(it.to));
-            }
-          }
+        if (rec?.nodeIds) {
+          for (const nid of rec.nodeIds) nodeIds.add(nid);
         }
         const prev = busFilterNode;
-        busFilterNodeSelect.textContent = "";
-        const allOpt = document.createElement("option");
-        allOpt.value = "__all__";
-        allOpt.textContent = "Tất cả node";
-        busFilterNodeSelect.appendChild(allOpt);
-        for (const nid of nodeIds) {
-          const opt = document.createElement("option");
-          opt.value = nid;
-          opt.textContent = nid;
-          busFilterNodeSelect.appendChild(opt);
+        const nodeSig = Array.from(nodeIds).join("|");
+        if (busFilterNodeSelect.dataset.sig !== nodeSig) {
+          busFilterNodeSelect.dataset.sig = nodeSig;
+          busFilterNodeSelect.textContent = "";
+          const allOpt = document.createElement("option");
+          allOpt.value = "__all__";
+          allOpt.textContent = "Tất cả node";
+          busFilterNodeSelect.appendChild(allOpt);
+          for (const nid of nodeIds) {
+            const opt = document.createElement("option");
+            opt.value = nid;
+            opt.textContent = nid;
+            busFilterNodeSelect.appendChild(opt);
+          }
         }
         if (prev !== "__all__" && nodeIds.has(prev)) {
           busFilterNodeSelect.value = prev;
@@ -2088,8 +2096,55 @@ int main(void)
       }
     }
 
+    function cancelScheduledBusLogRender() {
+      if (busRenderTimerId !== null) {
+        clearTimeout(busRenderTimerId);
+        busRenderTimerId = null;
+      }
+      if (busRenderRafId !== null) {
+        cancelAnimationFrame(busRenderRafId);
+        busRenderRafId = null;
+      }
+      busRenderDirty = false;
+    }
+
+    function scheduleBusLogRender() {
+      if (busPaused) return;
+      if (!busLogList || busLogList.offsetParent === null) {
+        const rec = selectedBusId ? busLogsByBus.get(selectedBusId) : null;
+        const totalDropped = rec ? rec.serverDropped + rec.localDropped : 0;
+        if (busDroppedBadge) {
+          busDroppedBadge.hidden = totalDropped <= 0;
+          const nextDropText = `Bỏ qua: ${totalDropped}`;
+          if (busDroppedBadge.textContent !== nextDropText) busDroppedBadge.textContent = nextDropText;
+        }
+        return;
+      }
+      busRenderDirty = true;
+      if (busRenderRafId !== null || busRenderTimerId !== null) return;
+      const now = performance.now();
+      const elapsed = now - busRenderLastMs;
+      const runRaf = () => {
+        busRenderTimerId = null;
+        busRenderRafId = requestAnimationFrame(() => {
+          busRenderRafId = null;
+          if (!busRenderDirty) return;
+          busRenderDirty = false;
+          renderBusLog();
+        });
+      };
+      if (elapsed >= 100) {
+        runRaf();
+      } else {
+        busRenderTimerId = setTimeout(runRaf, Math.max(1, Math.ceil(100 - elapsed)));
+      }
+    }
+
     function renderBusLog({ force = false } = {}) {
       if (!busLogList) return;
+      if (force) cancelScheduledBusLogRender();
+      busRenderLastMs = performance.now();
+      busRenderDirty = false;
       const isSpi = isSpiBusId(selectedBusId);
       updateBusHeaderMode(isSpi);
       if (busFilterDeviceSelect) busFilterDeviceSelect.hidden = !isSpi;
@@ -2132,9 +2187,11 @@ int main(void)
         return;
       }
 
+      const visibleRows =
+        filtered.length > MAX_BUS_RENDER_ROWS ? filtered.slice(-MAX_BUS_RENDER_ROWS) : filtered;
       const frag = document.createDocumentFragment();
       if (isSpi) {
-        for (const it of filtered) {
+        for (const it of visibleRows) {
           const hasConflict = Array.isArray(it.selected) && it.selected.length > 1;
           const row = document.createElement("div");
           row.className = `bus-log-row is-spi-mode${hasConflict ? " is-nack" : ""}`;
@@ -2199,7 +2256,7 @@ int main(void)
         return;
       }
 
-      for (const it of filtered) {
+      for (const it of visibleRows) {
         const row = document.createElement("div");
         const isEspnowItem = selectedBusId === "espnow" || typeof it.dst === "string";
         const hasAckField = typeof it.ack === "boolean";
@@ -2290,6 +2347,12 @@ int main(void)
       for (const item of incoming) {
         if (item && typeof item === "object") {
           rec.items.push(item);
+          if (item.from) rec.nodeIds.add(String(item.from));
+          if (Array.isArray(item.to)) {
+            for (const t of item.to) if (t) rec.nodeIds.add(String(t));
+          } else if (item.to) {
+            rec.nodeIds.add(String(item.to));
+          }
         }
       }
       if (rec.items.length > MAX_BUS_ITEMS) {
@@ -2305,7 +2368,7 @@ int main(void)
       if (!selectedBusId) selectedBusId = busId;
       syncBusControlsOptions();
       if (busId === selectedBusId) {
-        renderBusLog();
+        scheduleBusLogRender();
       }
     }
 
@@ -2317,11 +2380,14 @@ int main(void)
         rec.items.length = 0;
         rec.serverDropped = 0;
         rec.localDropped = 0;
+        rec.nodeIds?.clear();
       }
+      cancelScheduledBusLogRender();
       renderBusLog({ force: true });
     }
 
     function resetBusLogs() {
+      cancelScheduledBusLogRender();
       busLogsByBus.clear();
       selectedBusId = "";
       busPaused = false;
@@ -2901,7 +2967,9 @@ int main(void)
               workbench2d?.onHardwareState?.({ type: "ds18b20", temps: msg.input_state.ds18b20, node: msgNode });
             }
             if (msg.input_state.mcp3008 && typeof msg.input_state.mcp3008 === "object") {
-              const fullMcp = { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0, ...msg.input_state.mcp3008 };
+              const fullMcp = forActiveBoard
+                ? { ...board.mcp3008State }
+                : { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0, ...msg.input_state.mcp3008 };
               scene3d?.onHardwareState?.({ type: "mcp3008", ...fullMcp, node: msgNode });
             }
           }
@@ -3078,10 +3146,12 @@ int main(void)
           scene3d?.onHardwareState?.({ type: "max7219", mods: msg.mods, ts: msg.ts, node: msgNode });
           workbench2d?.onHardwareState?.({ type: "max7219", mods: msg.mods, ts: msg.ts, node: msgNode });
           break;
-        case "mcp3008":
+        case "mcp3008": {
           if (forActiveBoard) board.setMcp3008Input(msg);
-          scene3d?.onHardwareState?.({ type: "mcp3008", ...msg, node: msgNode });
+          const mcpSnap = forActiveBoard ? board.mcp3008State : msg;
+          scene3d?.onHardwareState?.({ type: "mcp3008", ...mcpSnap, node: msgNode });
           break;
+        }
         case "inputs":
         case "input_state":
         case "state": {
@@ -3123,7 +3193,9 @@ int main(void)
             workbench2d?.onHardwareState?.({ type: "ds18b20", temps: msg.ds18b20, node: msgNode });
           }
           if (msg.mcp3008 && typeof msg.mcp3008 === "object") {
-            const fullMcp = { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0, ...msg.mcp3008 };
+            const fullMcp = forActiveBoard
+              ? { ...board.mcp3008State }
+              : { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0, ...msg.mcp3008 };
             scene3d?.onHardwareState?.({ type: "mcp3008", ...fullMcp, node: msgNode });
           }
           break;

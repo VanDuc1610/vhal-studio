@@ -6795,12 +6795,18 @@ class Scene3DWorkbench {
       }
       case "mcp3008": {
         if (!hs.mcp3008) hs.mcp3008 = { ch0: 0, ch1: 0, ch2: 0, ch3: 0, ch4: 0, ch5: 0, ch6: 0, ch7: 0 };
+        let changed = false;
         for (let ch = 0; ch < 8; ch++) {
           const k = `ch${ch}`;
           if (ev[k] !== undefined && Number.isFinite(Number(ev[k]))) {
-            hs.mcp3008[k] = Math.max(0, Math.min(5500, Math.round(Number(ev[k]))));
+            const v = Math.max(0, Math.min(5500, Math.round(Number(ev[k]))));
+            if (hs.mcp3008[k] !== v) {
+              hs.mcp3008[k] = v;
+              changed = true;
+            }
           }
         }
+        if (!changed) return;
         break;
       }
       case "uart_activity": {

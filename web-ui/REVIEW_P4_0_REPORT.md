@@ -69,3 +69,37 @@
 ## 4. Lỗi thấy ở phần của agent khác (runtime / bridge)
 
 - Đã đọc kiểm tra `c-runtime/project/project.py` (danh mục `max7219`/`mcp3008`, `_resolve_spi`, `issues[].code`, cảnh báo H1 `mcp3008_vref_gt_vdd`) và `bridge/spi.py` (`validate_max7219`, `validate_spi_item`, `SPIState` chuyển `spi_log` → `bus_log` với bus `"spi-<node>-<port>"`): **không phát hiện lỗi hay mâu thuẫn hợp đồng** giữa runtime/bridge và UI.
+
+---
+
+## Vòng R1
+
+- **Đối chiếu:** `coordination/P4_0_FAILS_GEMINI_R1.md` (lỗi `k7`: thanh trượt MCP3008 dùng bàn phím mất bước — đạt 470 thay vì 600 — và trang bận ~1,9 s).
+
+### Nguyên nhân gốc đã xác định
+1. **Sự kiện `change` phá giới hạn 100 ms khi dùng bàn phím:** Trong Chromium, mỗi lần nhấn phím mũi tên (`ArrowRight`/`ArrowLeft`/…) trên `<input type="range">` phát tuần tự `keydown` → `input` → **`change`** → `keyup`. Handler `change` trước đây gọi `_scheduleMcp3008Send({ immediate: true })` và xóa `_mcp3008ActiveDragCh`, khiến 60 lần nhấn phím trong ~2 s gửi tới 60 tin WS `mcp3008` liên tiếp (mỗi 33 ms) thay vì ≤ 1 tin/100 ms.
+2. **`input_state` cũ kéo lùi thanh trượt giữa chừng:** Bridge phát lại `input_state` sau mỗi tin `mcp3008`. Do `_mcp3008ActiveDragCh` chỉ đặt ở `pointerdown` (và bị xóa ở `change`), các gói `input_state` đến trễ ghi đè giá trị cũ lên `mcp3008State`, thanh trượt và `scene3d`, làm mất bước (470 thay vì 600).
+3. **Trang bận / nghẽn luồng chính (~1,9 s):**
+   - Mỗi lần `input`/`change` đều cập nhật toàn bộ 8 kênh DOM (`_renderMcp3008Display`) và gọi `_notifyVisual` trực tiếp (không gộp khung hình).
+   - Đồng thời, ở `app.js`, mỗi gói `bus_log` SPI trong lúc chạy firmware đều gọi `syncBusControlsOptions()` (duyệt lại toàn bộ `rec.items` tối đa 2000 mục + dựng lại `<select>`) và `renderBusLog()` đồng bộ (xóa trắng và dựng lại tối đa 2000 dòng × 7 cột DOM + cưỡng bức layout `scrollHeight` ngay cả khi luồng `bus_log` tới dồn dập hoặc tab Bus đang ẩn).
+
+### Tệp đã sửa
+1. **`web-ui/board.js`**
+   - Theo dõi điều khiển phím (`keydown`/`keyup`/`blur` với các phím điều hướng `Arrow*`/`Home`/`End`/`PageUp`/`PageDown`) kết hợp `_mcp3008ActiveDragCh`, `_mcp3008PointerDragCh`, `_mcp3008KeyNavCh` và `_mcp3008PendingAck[0..7]`.
+   - Khi `change` phát sinh từ phím điều hướng đang focus, giữ nguyên giới hạn gửi ≤ 1 tin/100 ms (`immediate: false`) và giữ khóa kênh cho đến khi tin cuối đã gửi và bridge báo lại đúng giá trị đó (đảm bảo vẫn tự mở khóa khi offline, khi `force: true`, hoặc khi nhận reset rỗng `input_state.mcp3008 = {}` ở trạng thái rảnh).
+   - Sửa `_scheduleMcp3008Send` kiểm tra lại `elapsed >= 100` trong callback hẹn giờ để chống lệch hẹn giờ sớm; tách `_renderMcp3008Channel(ch)` chỉ cập nhật nhãn đúng kênh đang đổi và `_scheduleMcp3008Visual()` gộp `_notifyVisual` theo `requestAnimationFrame`.
+2. **`web-ui/app.js`**
+   - Bảo vệ kênh MCP3008 đang thao tác khi đồng bộ `status.input_state`, `mcp3008`, và `input_state` sang `scene3d` (dùng `board.mcp3008State` cho board đang hoạt động để `input_state` cũ không ghi đè `scene3d`).
+   - Tối ưu `ingestBusLog` / `syncBusControlsOptions` / `renderBusLog`: lưu tập `rec.nodeIds` tăng dần + đệm chữ ký `dataset.sig` cho `#bus-select`/`#bus-filter-node`, gộp dựng lại bảng Tab Bus qua `scheduleBusLogRender()` (rAF giới hạn 100 ms, bỏ qua dựng DOM dòng khi tab Bus ẩn), và giới hạn hiển thị tối đa `MAX_BUS_RENDER_ROWS = 250` dòng gần nhất trong DOM (vẫn giữ đủ 2000 mục trong `window.__vhalBus.items(id)` và bộ lọc).
+3. **`web-ui/scene3d.js`**
+   - Bỏ qua cập nhật 3D / `requestRender()` trong `case "mcp3008"` nếu giá trị 8 kênh không đổi.
+4. **`web-ui/tests/test_p4_0_spi.py`**
+   - Thêm ca **`P4-7`** (giữ nguyên toàn bộ 6 ca `P4-1`..`P4-6`): chọn MCP3008, mở Tab Bus `spi-main-SPI1`, click đầu trái thanh `CH1`, nhấn `ArrowRight` 60 lần cách nhau 33 ms trong lúc chèn các gói `input_state` cũ và `bus_log` SPI xen kẽ; kiểm tra giá trị cuối = `600`, `sensorValues.ch1 == 600`, tin WS cuối có `ch1: 600`, giới hạn tốc độ ≤ 1 tin/100 ms, thời gian phản hồi JS `< 0,5 s`, và sau khi nhận echo khớp `600` thì mở khóa cho cập nhật ngoài bình thường.
+
+### Kiểm tra đã chạy và kết quả
+- **`node --check`:** `web-ui/board.js`, `web-ui/app.js`, `web-ui/scene3d.js` → **ĐẠT** (`ALL_JS_OK`, 0 lỗi cú pháp).
+- **Test UI / CDP (`web-ui/tests/test_p4_0_spi.py` và `coordination/p4_0_accept_final.py`):** **Chưa chạy — cần Claude chạy** (theo đúng chỉ dẫn vòng R1 và `AGENTS.md` mục 5).
+
+### Điểm lệch / lỗi ở phần agent khác
+- Không có điểm lệch so với brief hay hợp đồng `PROJECT_SPEC.md` §42.
+- Không phát hiện lỗi mới ở phần runtime/bridge.
