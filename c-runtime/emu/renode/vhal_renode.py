@@ -379,6 +379,7 @@ def _clock_sync_l4():
     d2 = 1 if pp2 < 4 else 2 ** (pp2 - 3)
     _clk["apb1t"] = hclk // d1 * (1 if d1 == 1 else 2)
     _clk["apb2t"] = hclk // d2 * (1 if d2 == 1 else 2)
+    _clk["apb1"], _clk["apb2"] = hclk // d1, hclk // d2       # P4.0: PCLK cho tốc độ SPI (BR)
     _set_freq("nvic", hclk)
     for t in _L4_APB1_TIMERS:
         _set_freq("timer%d" % t, _clk["apb1t"])
@@ -409,6 +410,7 @@ def _clock_sync_f1():
     d2 = 1 if pp2 < 4 else 2 ** (pp2 - 3)
     _clk["apb1t"] = hclk // d1 * (1 if d1 == 1 else 2)
     _clk["apb2t"] = hclk // d2 * (1 if d2 == 1 else 2)
+    _clk["apb1"], _clk["apb2"] = hclk // d1, hclk // d2       # P4.0: PCLK cho tốc độ SPI (BR)
     _set_freq("nvic", hclk)
     for t in _F1_APB1_TIMERS:
         _set_freq("timer%d" % t, _clk["apb1t"])
@@ -479,6 +481,7 @@ def _clock_sync_g4():
     d2 = 1 if pp2 < 4 else 2 ** (pp2 - 3)
     _clk["apb1t"] = hclk // d1 * (1 if d1 == 1 else 2)
     _clk["apb2t"] = hclk // d2 * (1 if d2 == 1 else 2)
+    _clk["apb1"], _clk["apb2"] = hclk // d1, hclk // d2       # P4.0: PCLK cho tốc độ SPI (BR)
     _set_freq("nvic", hclk)
     for t in _L4_APB1_TIMERS:
         _set_freq("timer%d" % t, _clk["apb1t"])
@@ -572,6 +575,7 @@ def _clock_sync():
     d2 = 1 if pp2 < 4 else 2 ** (pp2 - 3)
     _clk["apb1t"] = hclk // d1 * (1 if d1 == 1 else 2)
     _clk["apb2t"] = hclk // d2 * (1 if d2 == 1 else 2)
+    _clk["apb1"], _clk["apb2"] = hclk // d1, hclk // d2       # P4.0: PCLK cho tốc độ SPI (BR)
     _set_freq("nvic", hclk)
     for t in _APB1_TIMERS:
         _set_freq("timer%d" % t, _clk["apb1t"])
@@ -644,6 +648,8 @@ def vhal_drain():
     _poll_pwm()
     _adc_dma()
     _ds3231_drain()
+    if _spi["dev"] is not None:
+        _spi_drain()
     if _hx:
         _anchor()
     if _cfg.get("lcd") is not None:
@@ -1016,3 +1022,52 @@ def _ds3231_drain():
     if ev:                                           # firmware vừa ghi giờ: UI hiện theo (như vhal_rtc_emit)
         t, us = ev.split("|")
         _emit('{"type":"rtc","time":"%s","us":%s}' % (t, us))
+
+
+# ---------------- P4.0 (42): SPI — MAX7219 + MCP3008 (VhalSPI, vhal_spi.cs) ----------------
+# CS là GPIO thường (STM32SPI của Renode không có NSS): hook đổi mức chân -> VhalSPI.Cs(dev, thấp).
+# spi_log gom tối đa 10 tin/giây ảo (như vhal__spi_log); cảnh báo [spi_*] đi qua sự kiện _warn -> stderr.
+_spi = {"dev": None, "apb": 2, "last": -1e9}
+
+
+def _make_cs_hook(d, port, pin):
+    dev = _spi["dev"]
+
+    def hook(state):
+        if _mode(port, pin) == 1:
+            dev.Cs(d, not state)
+    return Action[bool](hook)
+
+
+def vhal_spi(path, apb, m72cs, m38cs):
+    """path: "sysbus.spi1.spidev"; apb: 1/2 (PCLK của bus SPI); m72cs/m38cs: (port, pin) hoặc None."""
+    _spi["dev"] = _m[path]
+    _spi["apb"] = apb
+    for d, cs in ((0, m72cs), (1, m38cs)):
+        if cs:
+            _m["sysbus.gpioPort" + cs[0]].Connections[cs[1]].AddStateChangedHook(_make_cs_hook(d, cs[0], cs[1]))
+    print("VHE_OK")
+
+
+def vhal_mcp3008_set(ch, mv):
+    if _spi["dev"] is not None:
+        _spi["dev"].SetMv(ch, mv)
+
+
+def _spi_drain():
+    dev = _spi["dev"]
+    key = "apb%d" % _spi["apb"]
+    dev.Pclk = _clk.get(key) or _clk.get(key + "t") or 16000000
+    now = _now_us()
+    fr = dev.TakeFrame()
+    if fr:
+        _emit('{"type":"max7219","mods":[%s],"us":%d}' % (fr, now))
+    w = dev.TakeWarn()
+    if w:
+        for ln in w.split(chr(10)):
+            _emit('{"type":"_warn","text":"%s","us":%d}' % (ln.replace('"', "'"), now))
+    if now - _spi["last"] >= 100000:
+        lg = dev.TakeLog(True)
+        if lg:
+            _spi["last"] = now
+            _emit('{"type":"spi_log",%s,"us":%d}' % (lg, now))

@@ -708,9 +708,9 @@ def run_p3(work, env, boards=("nucleo_f446re", "esp32_arduino", "esp32_idf")):
         stm32_case(board, os.environ.get("P3EX", "18_p3_onewire_neopixel"), steps, lambda fw, b=board: ok(fw, b), work, env)
 
 
-def run_p4_0(work, env, boards=("esp32_arduino", "esp32_idf")):
+def run_p4_0(work, env, boards=("nucleo_f446re", "esp32_arduino", "esp32_idf")):
     """P4.0 (PROJECT_SPEC 42): 17_p4_spi_matrix_adc — MCP3008 đọc CH0/CH1 qua SPI, vẽ thanh lên MAX7219,
-    log spi_log (QEMU ESP32 Arduino + IDF)."""
+    log spi_log (Renode F446, QEMU ESP32 Arduino + IDF)."""
     steps = [{"type": "run", "until": 600}, {"type": "mcp3008", "ch0": 1650, "ch1": 3300},
              {"type": "run", "until": 1500}]
 
