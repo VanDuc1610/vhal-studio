@@ -30,7 +30,8 @@ Runtime nằm trên `main` trước khi bạn chạy.
 - **Ví dụ** `c-runtime/examples/{nucleo_f446re,esp32_arduino,esp32_idf,uno_r3,pico_sdk}/17_p4_spi_matrix_adc`:
   - in `CH0=512 (1.65V)` khi `ch0=1650` (Uno: Vref 5 V, in `CH0=338 (1.65V)`);
   - `ch0=1650` → ảnh module 0 `f0f0f0f0f0f0f0f0`.
-- **`features`:** `"max7219"`, `"mcp3008"`, `"spi_log"` ở native. Renode/QEMU Claude đang làm; engine thiếu thì không có feature.
+- **`features`:** `"max7219"`, `"mcp3008"`, `"spi_log"` có ở native, QEMU (ESP32/S3/C3) và Renode (STM32 trừ H743). Engine nào thiếu thì không có feature (xem 42.10).
+- **Emulator:** runner phát cùng tin `max7219` / `spi_log` như native; tin `mcp3008` đi vào runner như native. Gợi ý thêm (không bắt buộc): `/api/run` với engine emulator nên build ngoài event loop. Hiện build ESP32 > 20 s làm ping WS hết hạn khi máy tải (test e13 lúc hồi quy M6).
 
 ## Việc
 1. **Tin vào `mcp3008`** (42.5):
