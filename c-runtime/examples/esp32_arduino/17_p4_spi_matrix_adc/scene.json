@@ -1,0 +1,14 @@
+{
+ "schema_version": 1,
+ "instances": [
+  {"id": "matrix", "type": "max7219", "name": "Ma trận 8×8", "slot": "spi.max7219", "pos": [-80, -70]},
+  {"id": "adc", "type": "mcp3008", "name": "MCP3008", "slot": "spi.mcp3008", "pos": [70, -70]}
+ ],
+ "wires": [
+  {"inst": "matrix", "role": "vcc", "to": "5V"},
+  {"inst": "matrix", "role": "gnd", "to": "GND"},
+  {"inst": "adc", "role": "vcc", "to": "3V3"},
+  {"inst": "adc", "role": "vref", "to": "3V3"},
+  {"inst": "adc", "role": "gnd", "to": "GND"}
+ ]
+}

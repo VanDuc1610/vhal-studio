@@ -633,10 +633,13 @@ void vhal_delay_us(uint32_t us)
 
 static void tx_flush(void);
 
+static void spi_out_flush(int force);
+
 void vhal_delay_ms(uint32_t ms)
 {
     uint32_t start;
     vhal_warn_flush();              /* chương trình đã vào vòng chạy: in cảnh báo hoãn */
+    spi_out_flush(1);               /* P4.0: spi_log / ảnh MAX7219 đang hoãn */
     tx_flush();                     /* chữ đang chờ (VD prompt không có '\n') hiện trước khi ngủ */
     if (g_vclock && t_vslot != NULL) {
         vhal_sleep_ms(ms);
@@ -909,6 +912,7 @@ static uint16_t g_adc[VHAL_ADC_SLOTS] = { 0, 0, 0, 0, 2048, 2048, 2048, 2048 }; 
 static int32_t  g_temp_mc = 25000;    /* cảm biến nhiệt độ ảo (m°C), mặc định 25 °C */
 static int32_t  g_env[4] = { 25000, 50000, 101325, 100 };   /* P2a (32.4): BME280 T m°C, H m%RH, P Pa; BH1750 lux */
 static int32_t  g_meas[6] = { 0, 0, 0, 0, 5000, 0 };        /* P2b (33.4): ADS1115 A0..A3 mV; INA219 bus mV, dòng mA */
+static int32_t  g_spi_adc[8];                                /* P4.0 (42.5): MCP3008 ch0..ch7 mV */
 static int32_t  g_ds_temp[4] = { 25000, 25000, 25000, 25000 };   /* P3 (35.3): DS18B20 id 0..3, m°C */
 static int32_t  g_dht_temp = 25000;   /* DHT ảo: m°C */
 static int32_t  g_dht_hum = 60000;    /* DHT ảo: m%RH */
@@ -957,6 +961,7 @@ void vhal__reset_state(void)
     { unsigned j; for (j = VHAL_ADC_COUNT; j < VHAL_ADC_SLOTS; j++) g_adc[j] = 2048; }
     g_env[0] = 25000; g_env[1] = 50000; g_env[2] = 101325; g_env[3] = 100;
     memset(g_meas, 0, sizeof g_meas); g_meas[4] = 5000;
+    memset(g_spi_adc, 0, sizeof g_spi_adc);
     { int j; for (j = 0; j < 4; j++) g_ds_temp[j] = 25000; }
     g_rx_head = 0;
     g_rx_count = 0;
@@ -1429,6 +1434,8 @@ typedef struct {
     long   press, lux;
     int    has_a[4], has_bus, has_cur;     /* P2b (33.4): ADS1115 / INA219 */
     long   a[4], bus, cur;
+    int    has_sch[8];                     /* P4.0 (42.5): MCP3008 ch0..ch7 */
+    long   sch[8];
     char   key[8];
     int    has_pin, has_port, has_hex;       /* G2 (24.3): pin / link_rx */
     char   pin[12], port[12];
@@ -1616,6 +1623,7 @@ static int parse_message(const char *line, size_t len, msg_t *m)
     m->has_jx = m->has_jy = 0;
     m->has_press = m->has_lux = 0;
     m->has_a[0] = m->has_a[1] = m->has_a[2] = m->has_a[3] = m->has_bus = m->has_cur = 0;
+    memset(m->has_sch, 0, sizeof m->has_sch);
     m->has_pin = m->has_port = m->has_hex = 0;
     m->pin[0] = m->port[0] = '\0';
     m->has_addr = m->has_rd = m->has_dlc = m->has_ack = m->has_ext = m->has_rtr = m->has_what = 0;
@@ -1696,6 +1704,8 @@ static int parse_message(const char *line, size_t len, msg_t *m)
                 if (!read_num_field(&c, &m->sw, &m->has_sw)) return 0;
             } else if (klen == 2 && k[0] == 'a' && k[1] >= '0' && k[1] <= '3') {    /* P2b: a0..a3 */
                 if (!read_num_field(&c, &m->a[k[1] - '0'], &m->has_a[k[1] - '0'])) return 0;
+            } else if (klen == 3 && k[0] == 'c' && k[1] == 'h' && k[2] >= '0' && k[2] <= '7') {   /* P4.0: ch0..ch7 */
+                if (!read_num_field(&c, &m->sch[k[2] - '0'], &m->has_sch[k[2] - '0'])) return 0;
             } else if (key_is(k, klen, "bus_mv")) {
                 if (!read_num_field(&c, &m->bus, &m->has_bus)) return 0;
             } else if (key_is(k, klen, "current_ma")) {
@@ -2806,6 +2816,14 @@ void vhal__process_line(const char *line, size_t len)
             for (j = 0; j < 4; j++) if (m.has_a[j]) g_meas[j] = (int32_t)m.a[j];
             UNLOCK();
         }
+    } else if (strcmp(m.type, "mcp3008") == 0) {        /* P4.0 (42.5): 0..5500 mV, một trường sai -> bỏ cả tin */
+        int j, any = 0, okv = !m.bad;
+        for (j = 0; j < 8; j++) if (m.has_sch[j]) { any = 1; if (m.sch[j] < 0 || m.sch[j] > 5500) okv = 0; }
+        if (okv && any) {
+            LOCK();
+            for (j = 0; j < 8; j++) if (m.has_sch[j]) g_spi_adc[j] = (int32_t)m.sch[j];
+            UNLOCK();
+        }
     } else if (strcmp(m.type, "ina219") == 0) {
         int okv = !m.bad && (m.has_bus || m.has_cur)
                   && (!m.has_bus || (m.bus >= 0 && m.bus <= 26000L))
@@ -3588,6 +3606,14 @@ void vhal_meas_read(int32_t out[6])
     UNLOCK();
 }
 
+void vhal_spi_adc_read(int32_t out[8])
+{
+    lock_init_once();
+    LOCK();
+    memcpy(out, g_spi_adc, sizeof g_spi_adc);
+    UNLOCK();
+}
+
 void vhal_ds18b20_temps(int32_t out[4])
 {
     lock_init_once();
@@ -3727,6 +3753,124 @@ void vhal_ws2812_show(const uint8_t *grb, int n)
         memcpy(sent, cur, (size_t)count * 3u);
         sent_valid = 1;
     }
+    OUT_UNLOCK();
+}
+
+/* P4.0 (42.4/42.5): ảnh MAX7219 phát mỗi lần đổi (không giới hạn, như ws2812 35.3); spi_log gom theo thời
+ * gian thực monotonic (≤ 10 tin/giây, ≤ 200 mục/giây, tx/rx cắt ở 64 byte), đợt cuối phát ở lần delay kế. */
+#define SPL_MAX 24
+#define SPL_BYTES 64
+static struct {
+    uint8_t sent_rows[4 * 8], sent_inten[4];
+    int sent_count;
+    struct { unsigned long t; char dev[8], cs[8]; uint8_t tx[SPL_BYTES], rx[SPL_BYTES]; size_t n; int mode, lsb, conflict;
+             char dev2[8], cs2[8]; uint32_t hz; } it[SPL_MAX];
+    int nit, bus;
+    unsigned long dropped, win_items;
+    uint64_t last_flush, win_start;      /* real_micros */
+} g_spo;
+
+void vhal__max7219_emit(const uint8_t *rows, const uint8_t *intensity, int count)
+{
+    char buf[64 + 4 * 48];
+    int k, n, i;
+    if (count < 1 || count > 4) return;
+    lock_init_once();
+    OUT_LOCK();
+    if (count != g_spo.sent_count || memcmp(rows, g_spo.sent_rows, (size_t)count * 8u) != 0
+        || memcmp(intensity, g_spo.sent_inten, (size_t)count) != 0) {
+        n = snprintf(buf, sizeof buf, "{\"type\":\"max7219\",\"mods\":[");
+        for (k = 0; k < count; k++) {
+            n += snprintf(buf + n, sizeof buf - (size_t)n, "%s{\"rows\":\"", k ? "," : "");
+            for (i = 0; i < 8; i++) n += snprintf(buf + n, sizeof buf - (size_t)n, "%02x", rows[k * 8 + i]);
+            n += snprintf(buf + n, sizeof buf - (size_t)n, "\",\"intensity\":%u}", (unsigned)intensity[k]);
+        }
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "],\"ts\":%lu}\n", ts_now());
+        emit_locked(buf, (size_t)n);
+        memcpy(g_spo.sent_rows, rows, (size_t)count * 8u);
+        memcpy(g_spo.sent_inten, intensity, (size_t)count);
+        g_spo.sent_count = count;
+    }
+    OUT_UNLOCK();
+}
+
+static int spl_str(char *dst, size_t cap, const char *v)
+{
+    return v[0] ? snprintf(dst, cap, "\"%s\"", v) : snprintf(dst, cap, "null");
+}
+
+static void spl_flush_locked(void)
+{
+    static char buf[256 + SPL_MAX * (160 + 4 * SPL_BYTES)];
+    const vhal_wiring_t *w = vhal_wiring();
+    int n, i;
+    if (g_spo.nit == 0 && g_spo.dropped == 0) return;
+    if (w->spi_name[0] && g_spo.bus == w->spi_bus)
+        n = snprintf(buf, sizeof buf, "{\"type\":\"spi_log\",\"bus\":\"%s\",\"items\":[", w->spi_name);
+    else n = snprintf(buf, sizeof buf, "{\"type\":\"spi_log\",\"bus\":\"SPI%d\",\"items\":[", g_spo.bus < 0 ? 0 : g_spo.bus);
+    for (i = 0; i < g_spo.nit; i++) {
+        size_t m = g_spo.it[i].n > SPL_BYTES ? SPL_BYTES : g_spo.it[i].n;
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "%s{\"t\":%lu,\"dev\":", i ? "," : "", g_spo.it[i].t);
+        n += spl_str(buf + n, sizeof buf - (size_t)n, g_spo.it[i].dev);
+        n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"cs\":");
+        n += spl_str(buf + n, sizeof buf - (size_t)n, g_spo.it[i].cs);
+        n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"tx\":\"");
+        n += hex_put(buf + n, g_spo.it[i].tx, m);
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "\",\"rx\":\"");
+        n += hex_put(buf + n, g_spo.it[i].rx, m);
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "\",\"mode\":%d,\"hz\":%lu", g_spo.it[i].mode,
+                      (unsigned long)g_spo.it[i].hz);
+        if (g_spo.it[i].n > SPL_BYTES) n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"len\":%lu", (unsigned long)g_spo.it[i].n);
+        if (g_spo.it[i].lsb) n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"lsb\":true");
+        if (g_spo.it[i].conflict)
+            n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"selected\":[{\"dev\":\"%s\",\"cs\":\"%s\"},{\"dev\":\"%s\",\"cs\":\"%s\"}]",
+                          g_spo.it[i].dev, g_spo.it[i].cs, g_spo.it[i].dev2, g_spo.it[i].cs2);
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "}");
+    }
+    n += snprintf(buf + n, sizeof buf - (size_t)n, "],\"dropped\":%lu,\"ts\":%lu}\n", g_spo.dropped, ts_now());
+    emit_locked(buf, (size_t)n);
+    g_spo.nit = 0;
+    g_spo.dropped = 0;
+    g_spo.last_flush = real_micros();
+}
+
+static void spi_out_flush(int force)
+{
+    if (g_spo.nit == 0 && g_spo.dropped == 0) return;    /* đọc không khóa: chỉ để thoát nhanh */
+    lock_init_once();
+    OUT_LOCK();
+    if (force || real_micros() - g_spo.last_flush >= 100000u) spl_flush_locked();
+    OUT_UNLOCK();
+}
+
+void vhal__spi_log(int bus, const char *dev, const char *cs, const char *dev2, const char *cs2,
+                   const uint8_t *tx, const uint8_t *rx, size_t n, int mode, int lsb, uint32_t hz)
+{
+    uint64_t now = real_micros();
+    size_t m = n > SPL_BYTES ? SPL_BYTES : n;
+    lock_init_once();
+    OUT_LOCK();
+    if (g_spo.nit && bus != g_spo.bus) spl_flush_locked();
+    g_spo.bus = bus;
+    if (now - g_spo.win_start >= 1000000u) { g_spo.win_start = now; g_spo.win_items = 0; }
+    if (g_spo.win_items >= 200u || g_spo.nit >= SPL_MAX) g_spo.dropped++;
+    else {
+        int i = g_spo.nit++;
+        g_spo.win_items++;
+        g_spo.it[i].t = ts_now();
+        snprintf(g_spo.it[i].dev, sizeof g_spo.it[i].dev, "%s", dev ? dev : "");
+        snprintf(g_spo.it[i].cs, sizeof g_spo.it[i].cs, "%s", cs ? cs : "");
+        g_spo.it[i].conflict = dev2 != NULL;
+        snprintf(g_spo.it[i].dev2, sizeof g_spo.it[i].dev2, "%s", dev2 ? dev2 : "");
+        snprintf(g_spo.it[i].cs2, sizeof g_spo.it[i].cs2, "%s", cs2 ? cs2 : "");
+        if (tx) memcpy(g_spo.it[i].tx, tx, m); else memset(g_spo.it[i].tx, 0xFF, m);
+        if (rx) memcpy(g_spo.it[i].rx, rx, m); else memset(g_spo.it[i].rx, 0xFF, m);
+        g_spo.it[i].n = n;
+        g_spo.it[i].mode = mode;
+        g_spo.it[i].lsb = lsb;
+        g_spo.it[i].hz = hz;
+    }
+    if (now - g_spo.last_flush >= 100000u) spl_flush_locked();
     OUT_UNLOCK();
 }
 

@@ -676,6 +676,125 @@ static void rgb_update_locked(void)
     vhal_rgb_write(c[0], c[1], c[2]);
 }
 
+/* ======================================================================= */
+/* P4.0 (42.4): nền SPI — CS do firmware lái bằng GPIO, byte tới thiết bị đang chọn                */
+/* ======================================================================= */
+
+static struct {
+    vhal_mutex_t *m;
+    int ready, cs_low[2];
+    vd_max7219_t m72;
+    vd_mcp3008_t m38;
+} g_spi;
+
+static void spi_lock(void)
+{
+    if (g_spi.m == NULL) g_spi.m = vhal_mutex_create();
+    vhal_mutex_lock(g_spi.m);
+    if (!g_spi.ready) {
+        vd_max7219_init(&g_spi.m72, vhal_wiring()->m72_count);
+        vd_mcp3008_select(&g_spi.m38);
+        g_spi.ready = 1;
+    }
+}
+
+static void m72_publish_unlocked(void)
+{
+    uint8_t rows[VD_MAX7219_MAX * 8], inten[VD_MAX7219_MAX];
+    int k, count;
+    spi_lock();
+    count = g_spi.m72.count;
+    for (k = 0; k < count; k++) {
+        vd_max7219_rows(&g_spi.m72, k, rows + k * 8);
+        inten[k] = g_spi.m72.m[k].intensity;
+    }
+    vhal_mutex_unlock(g_spi.m);
+    vhal__max7219_emit(rows, inten, count);
+}
+
+static void spi_cs_edge(int dev, int low)
+{
+    int pub = 0;
+    spi_lock();
+    if (low != g_spi.cs_low[dev]) {
+        g_spi.cs_low[dev] = low;
+        if (dev == 1 && low) vd_mcp3008_select(&g_spi.m38);
+        if (dev == 0 && !low) { vd_max7219_latch(&g_spi.m72); pub = 1; }   /* MAX7219 chốt ở cạnh lên CS */
+    }
+    vhal_mutex_unlock(g_spi.m);
+    if (pub) m72_publish_unlocked();
+}
+
+static uint32_t mcp_max_hz(int32_t vdd_mv)       /* 3,6 MHz @5 V, 1,35 MHz @2,7 V, nội suy tuyến tính */
+{
+    if (vdd_mv >= 5000) return 3600000u;
+    if (vdd_mv <= 2700) return 1350000u;
+    return (uint32_t)(1350000 + (int64_t)(vdd_mv - 2700) * 2250000 / 2300);
+}
+
+int vhal_spi_xfer(int bus, const uint8_t *tx, uint8_t *rx, size_t n, int mode, int lsb_first, uint32_t hz)
+{
+    static const char *names[2] = { "max7219", "mcp3008" };
+    const vhal_wiring_t *w = vhal_wiring();
+    uint8_t logrx[64];
+    int32_t mv[8];
+    int sel[2], d, nsel = 0;
+    const char *dev = NULL, *cs = NULL, *dev2 = NULL, *cs2 = NULL;
+    size_t i;
+    if (n == 0) return 0;
+    if (hz == 0) hz = 1000000u;
+    vhal__api_cost_us((uint32_t)(((uint64_t)n * 8u * 1000000u + hz - 1u) / hz) + 1u);   /* n × 8 / hz */
+    vhal_spi_adc_read(mv);
+    spi_lock();
+    for (d = 0; d < 2; d++) {
+        int csp = d == 0 ? w->m72_cs : w->m38_cs;
+        sel[d] = csp >= 0 && g_spi.cs_low[d];
+        if (sel[d] && bus != w->spi_bus) {
+            sel[d] = 0;
+            vhal_warn_once("spi_bus", "[spi_bus] code truyen tren SPI bus %d nhung %s noi o %s (vhal.json): thiet bi khong nhan",
+                           bus, names[d], w->spi_name[0] ? w->spi_name : "bus khac");
+        }
+        if (!sel[d]) continue;
+        /* log: thiết bị CS đang chọn (kể cả khi khung bị bỏ do mode/thứ tự bit, 42.5) */
+        if (nsel++ == 0) { dev = names[d]; cs = d == 0 ? w->m72_name : w->m38_name; }
+        else { dev2 = names[d]; cs2 = d == 0 ? w->m72_name : w->m38_name; }
+        if (mode == 1 || mode == 2) {
+            char key[24];
+            snprintf(key, sizeof key, "spi_mode:%d", d);
+            vhal_warn_once(key, "[spi_mode] SPI mode %d: %s lay mau o canh len SCK, can mode 0 (hoac 3) - khung bi bo qua",
+                           mode, names[d]);
+            sel[d] = 0;
+            continue;
+        }
+        if (lsb_first) {
+            char key[24];
+            snprintf(key, sizeof key, "spi_bit_order:%d", d);
+            vhal_warn_once(key, "[spi_bit_order] %s nhan MSB truoc, code dat LSB first - khung bi bo qua", names[d]);
+            sel[d] = 0;
+            continue;
+        }
+        if (hz > (d == 0 ? 10000000u : mcp_max_hz(w->m38_vref))) {
+            char key[24];
+            snprintf(key, sizeof key, "spi_speed:%d", d);
+            vhal_warn_once(key, "[spi_speed] SCK %lu Hz vuot toi da cua %s (%lu Hz): mach that co the doc/ghi sai",
+                           (unsigned long)hz, names[d], (unsigned long)(d == 0 ? 10000000u : mcp_max_hz(w->m38_vref)));
+        }
+    }
+    if (nsel == 2)
+        vhal_warn_once("spi_cs_conflict", "[spi_cs_conflict] MAX7219 va MCP3008 cung duoc chon (CS cung thap): tren mach that "
+                       "hai chip tranh duong MISO");
+    for (i = 0; i < n; i++) {
+        uint8_t b = tx ? tx[i] : 0xFFu, r = 0xFFu;
+        if (sel[0]) vd_max7219_byte(&g_spi.m72, b);           /* DOUT của MAX7219 không nối MISO */
+        if (sel[1]) r &= vd_mcp3008_byte(&g_spi.m38, b, mv, w->m38_vref);
+        if (rx) rx[i] = r;
+        if (i < sizeof logrx) logrx[i] = r;
+    }
+    vhal_mutex_unlock(g_spi.m);
+    vhal__spi_log(bus, dev, cs, dev2, cs2, tx, logrx, n, mode, lsb_first, hz);
+    return 0;
+}
+
 static int f6_pin_out(int pin, int is_output, int level);    /* F6: cuối file */
 static int f6_pin_in(int pin, int *level);
 static int f6_pwm(int pin, uint32_t duty255);
@@ -686,6 +805,10 @@ void vhal_periph_pin_out(int pin, int is_output, int level)
     int ch;
     if (pin < 0) return;
     vhal_link_pin_state(pin, is_output, level);         /* G2: chân có dây sang board khác */
+    if ((ch = vhal_wiring_spi_cs(pin)) >= 0) {             /* P4.0: CS thiết bị SPI (thấp = chọn) */
+        spi_cs_edge(ch, is_output && !level);
+        return;
+    }
     if (f6_pin_out(pin, is_output, level)) return;
     if ((ch = vhal_wiring_hx_sck(pin)) >= 0) {             /* E4: SCK của HX711 (chân output do MCU lái) */
         int32_t v = vd_hx711_value(w->hx[ch].offset, w->hx[ch].scale, vhal_weight_mg(ch));

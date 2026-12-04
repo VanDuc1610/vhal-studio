@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include "driver/i2c.h"
 #include "driver/i2c_master.h"
+#include "driver/spi_master.h"
 #include "esp32_pins.h"
 #include "vhal.h"
 #include "vhal_port.h"
@@ -706,4 +707,184 @@ esp_err_t i2c_master_probe(i2c_master_bus_handle_t b, uint16_t a, int to)
     if (b == NULL) return ESP_ERR_INVALID_ARG;
     if (!esp32_i2c_route(b->port, b->sda, b->scl, &lok)) return ESP_ERR_NOT_FOUND;
     return vhal_i2c_bus_xfer(esp32_i2c_port(b->port), lok, (uint8_t)(a & 0x7Fu), NULL, 0, NULL, 0) == 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+/* ======================================================================= */
+/* P4.0 (42.4): driver/spi_master — driver kéo spics_io_num quanh giao dịch */
+/* ======================================================================= */
+
+struct spi_device_t {
+    spi_host_device_t host;
+    spi_device_interface_config_t cfg;
+    int hz, cs_held, used;
+    spi_transaction_t *queued[8];
+    int qhead, qcount;
+};
+static struct spi_device_t s_spidev[6];
+static int s_spi_bus_up[SPI_HOST_MAX];
+
+static int spi_wiring_bus(spi_host_device_t host)
+{
+#if defined(VHAL_ESP32_S3) || defined(VHAL_ESP32_C3)
+    return host == SPI2_HOST ? 1 : host == SPI3_HOST ? 2 : 0;    /* FSPI / HSPI */
+#else
+    return host == SPI2_HOST ? 2 : host == SPI3_HOST ? 3 : 1;    /* HSPI / VSPI */
+#endif
+}
+
+esp_err_t spi_bus_initialize(spi_host_device_t host_id, const spi_bus_config_t *bus_config, spi_dma_chan_t dma_chan)
+{
+    (void)dma_chan;
+    if (host_id <= SPI1_HOST || host_id >= SPI_HOST_MAX || bus_config == NULL) return ESP_ERR_INVALID_ARG;
+#if defined(VHAL_ESP32_C3)
+    if (host_id == SPI3_HOST) return ESP_ERR_INVALID_ARG;          /* C3 chỉ có SPI2 cho người dùng */
+#endif
+    if (s_spi_bus_up[host_id]) return ESP_ERR_INVALID_STATE;
+    s_spi_bus_up[host_id] = 1;
+    return ESP_OK;
+}
+
+esp_err_t spi_bus_free(spi_host_device_t host_id)
+{
+    if (host_id >= SPI_HOST_MAX || !s_spi_bus_up[host_id]) return ESP_ERR_INVALID_STATE;
+    s_spi_bus_up[host_id] = 0;
+    return ESP_OK;
+}
+
+esp_err_t spi_bus_add_device(spi_host_device_t host_id, const spi_device_interface_config_t *dev_config,
+                             spi_device_handle_t *handle)
+{
+    size_t i;
+    if (host_id >= SPI_HOST_MAX || dev_config == NULL || handle == NULL) return ESP_ERR_INVALID_ARG;
+    if (!s_spi_bus_up[host_id]) return ESP_ERR_INVALID_STATE;
+    if (dev_config->clock_speed_hz <= 0) return ESP_ERR_INVALID_ARG;
+    for (i = 0; i < sizeof s_spidev / sizeof s_spidev[0]; i++) {
+        struct spi_device_t *d = &s_spidev[i];
+        if (d->used) continue;
+        memset(d, 0, sizeof *d);
+        d->used = 1;
+        d->host = host_id;
+        d->cfg = *dev_config;
+        {   /* APB 80 MHz chia nguyên: tần số thật <= yêu cầu */
+            int div = (80000000 + dev_config->clock_speed_hz - 1) / dev_config->clock_speed_hz;
+            d->hz = 80000000 / (div < 1 ? 1 : div);
+        }
+        if (dev_config->flags & SPI_DEVICE_HALFDUPLEX)
+            vhal_warn_once("idf:spi_halfduplex", "spi_master: SPI_DEVICE_HALFDUPLEX mo phong nhu full-duplex");
+        if (dev_config->spics_io_num >= 0) vhal_periph_pin_out(dev_config->spics_io_num, 1,
+                                                               (dev_config->flags & SPI_DEVICE_POSITIVE_CS) ? 0 : 1);
+        *handle = d;
+        return ESP_OK;
+    }
+    return ESP_ERR_NO_MEM;
+}
+
+esp_err_t spi_bus_remove_device(spi_device_handle_t handle)
+{
+    if (handle == NULL || !handle->used) return ESP_ERR_INVALID_ARG;
+    handle->used = 0;
+    return ESP_OK;
+}
+
+static void spi_cs(struct spi_device_t *d, int active)
+{
+    int pos = (d->cfg.flags & SPI_DEVICE_POSITIVE_CS) != 0;
+    if (d->cfg.spics_io_num < 0) return;
+    vhal_periph_pin_out(d->cfg.spics_io_num, 1, active ? pos : !pos);
+}
+
+static void spi_send_bits(struct spi_device_t *d, uint64_t v, unsigned bits, const char *what)
+{
+    uint8_t b[8], r[8];
+    unsigned i, n;
+    if (bits == 0) return;
+    if (bits % 8u) {
+        char key[32];
+        snprintf(key, sizeof key, "idf:spi_bits:%s", what);
+        vhal_warn_once(key, "spi_master: pha %s %u bit khong la boi so 8 - lam tron len byte", what, bits);
+    }
+    n = (bits + 7u) / 8u;
+    if (n > 8u) n = 8u;
+    for (i = 0; i < n; i++) b[i] = (uint8_t)(v >> (8u * (n - 1u - i)));
+    vhal_spi_xfer(spi_wiring_bus(d->host), b, r, n, d->cfg.mode & 3, (d->cfg.flags & SPI_DEVICE_TXBIT_LSBFIRST) != 0, (uint32_t)d->hz);
+}
+
+static esp_err_t spi_run(struct spi_device_t *d, spi_transaction_t *t)
+{
+    size_t nbytes, rbytes, off = 0;
+    const uint8_t *tx;
+    uint8_t *rx;
+    if (d == NULL || !d->used || t == NULL) return ESP_ERR_INVALID_ARG;
+    if (t->length % 8u)
+        vhal_warn_once("idf:spi_len", "spi_master: length %u bit khong la boi so 8 - lam tron len byte", (unsigned)t->length);
+    nbytes = (t->length + 7u) / 8u;
+    rbytes = t->rxlength ? (t->rxlength + 7u) / 8u : nbytes;
+    tx = (t->flags & SPI_TRANS_USE_TXDATA) ? t->tx_data : (const uint8_t *)t->tx_buffer;
+    rx = (t->flags & SPI_TRANS_USE_RXDATA) ? t->rx_data : (uint8_t *)t->rx_buffer;
+    if (((t->flags & SPI_TRANS_USE_TXDATA) && nbytes > 4) || ((t->flags & SPI_TRANS_USE_RXDATA) && rbytes > 4))
+        return ESP_ERR_INVALID_ARG;
+    if (d->cfg.pre_cb) d->cfg.pre_cb(t);
+    if (!d->cs_held) spi_cs(d, 1);
+    spi_send_bits(d, t->cmd, d->cfg.command_bits, "cmd");
+    spi_send_bits(d, t->addr, d->cfg.address_bits, "addr");
+    if (!(d->cfg.flags & SPI_DEVICE_NO_DUMMY)) spi_send_bits(d, 0, d->cfg.dummy_bits, "dummy");
+    while (off < nbytes || off < rbytes) {
+        uint8_t tb[64], rb[64];
+        size_t k, total = nbytes > rbytes ? nbytes : rbytes, m = total - off > sizeof tb ? sizeof tb : total - off;
+        for (k = 0; k < m; k++) tb[k] = (tx && off + k < nbytes) ? tx[off + k] : 0x00;
+        vhal_spi_xfer(spi_wiring_bus(d->host), tb, rb, m, d->cfg.mode & 3,
+                      (d->cfg.flags & SPI_DEVICE_TXBIT_LSBFIRST) != 0, (uint32_t)d->hz);
+        if (rx) for (k = 0; k < m && off + k < rbytes; k++) rx[off + k] = rb[k];
+        off += m;
+    }
+    d->cs_held = (t->flags & SPI_TRANS_CS_KEEP_ACTIVE) != 0;
+    if (!d->cs_held) spi_cs(d, 0);
+    if (d->cfg.post_cb) d->cfg.post_cb(t);
+    return ESP_OK;
+}
+
+esp_err_t spi_device_transmit(spi_device_handle_t handle, spi_transaction_t *trans_desc) { return spi_run(handle, trans_desc); }
+esp_err_t spi_device_polling_transmit(spi_device_handle_t handle, spi_transaction_t *trans_desc) { return spi_run(handle, trans_desc); }
+esp_err_t spi_device_polling_start(spi_device_handle_t handle, spi_transaction_t *trans_desc, uint32_t ticks_to_wait)
+{
+    (void)ticks_to_wait;
+    return spi_run(handle, trans_desc);
+}
+esp_err_t spi_device_polling_end(spi_device_handle_t handle, uint32_t ticks_to_wait)
+{
+    (void)ticks_to_wait;
+    return handle ? ESP_OK : ESP_ERR_INVALID_ARG;
+}
+
+esp_err_t spi_device_queue_trans(spi_device_handle_t handle, spi_transaction_t *trans_desc, uint32_t ticks_to_wait)
+{
+    esp_err_t r;
+    (void)ticks_to_wait;
+    if (handle == NULL || trans_desc == NULL) return ESP_ERR_INVALID_ARG;
+    if (handle->qcount >= 8) return ESP_ERR_TIMEOUT;
+    r = spi_run(handle, trans_desc);                                /* chạy ngay; kết quả lấy bằng get_trans_result */
+    if (r != ESP_OK) return r;
+    handle->queued[(handle->qhead + handle->qcount) % 8] = trans_desc;
+    handle->qcount++;
+    return ESP_OK;
+}
+
+esp_err_t spi_device_get_trans_result(spi_device_handle_t handle, spi_transaction_t **trans_desc, uint32_t ticks_to_wait)
+{
+    (void)ticks_to_wait;
+    if (handle == NULL || trans_desc == NULL) return ESP_ERR_INVALID_ARG;
+    if (handle->qcount == 0) return ESP_ERR_TIMEOUT;
+    *trans_desc = handle->queued[handle->qhead];
+    handle->qhead = (handle->qhead + 1) % 8;
+    handle->qcount--;
+    return ESP_OK;
+}
+
+esp_err_t spi_device_acquire_bus(spi_device_handle_t device, uint32_t wait) { (void)wait; return device ? ESP_OK : ESP_ERR_INVALID_ARG; }
+void spi_device_release_bus(spi_device_handle_t dev) { (void)dev; }
+esp_err_t spi_device_get_actual_freq(spi_device_handle_t handle, int *freq_khz)
+{
+    if (handle == NULL || freq_khz == NULL) return ESP_ERR_INVALID_ARG;
+    *freq_khz = handle->hz / 1000;
+    return ESP_OK;
 }

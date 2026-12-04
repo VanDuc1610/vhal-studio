@@ -1102,6 +1102,83 @@ static void test_stepper(void)
     (void)n;
 }
 
+/* P4.0 (42.4) */
+static void m72_word(vd_max7219_t *d, int addr, int v) { vd_max7219_byte(d, (uint8_t)addr); vd_max7219_byte(d, (uint8_t)v); }
+
+static void test_max7219_mcp3008(void)
+{
+    vd_max7219_t d;
+    vd_mcp3008_t a;
+    uint8_t rows[8];
+    int32_t mv[8] = { 1650, 3300, 0, 5000, 1000, 400, 0, 0 };
+    uint8_t r1, r2, r3;
+    vd_max7219_init(&d, 1);
+    m72_word(&d, 1, 0x81); vd_max7219_latch(&d);
+    vd_max7219_rows(&d, 0, rows);
+    CHECK_EQ_INT(rows[0], 0);                         /* bật nguồn: shutdown */
+    m72_word(&d, 0x0C, 1); vd_max7219_latch(&d);
+    vd_max7219_rows(&d, 0, rows);
+    CHECK_EQ_INT(rows[0], 0x81);                      /* scan limit 0: chỉ hàng 0 */
+    CHECK_EQ_INT(rows[1], 0);
+    m72_word(&d, 2, 0x18); m72_word(&d, 0x0B, 7); vd_max7219_latch(&d);   /* khung 32 bit, 1 module: chỉ từ cuối có hiệu lực */
+    vd_max7219_rows(&d, 0, rows);
+    CHECK_EQ_INT(rows[1], 0);
+    vd_max7219_latch(&d);
+    m72_word(&d, 2, 0x18); vd_max7219_latch(&d);
+    m72_word(&d, 0x0B, 7); vd_max7219_latch(&d);
+    vd_max7219_rows(&d, 0, rows);
+    CHECK_EQ_INT(rows[1], 0x18);
+    m72_word(&d, 0x09, 0x04); m72_word(&d, 3, 0x85); vd_max7219_latch(&d);   /* chỉ từ cuối: digit 2 */
+    m72_word(&d, 0x09, 0x04); vd_max7219_latch(&d);
+    vd_max7219_rows(&d, 0, rows);
+    CHECK_EQ_INT(rows[2], 0x80 | 0x5B);               /* Code B '5' + DP */
+    m72_word(&d, 0x0F, 1); vd_max7219_latch(&d);
+    vd_max7219_rows(&d, 0, rows);
+    CHECK_EQ_INT(rows[7], 0xFF);
+    /* chuỗi 4 module: từ đầu tiên tới module xa nhất (3), từ cuối ở module 0 */
+    vd_max7219_init(&d, 4);
+    m72_word(&d, 1, 0x11); m72_word(&d, 1, 0x22); m72_word(&d, 1, 0x33); m72_word(&d, 1, 0x44);
+    vd_max7219_latch(&d);
+    CHECK_EQ_INT(d.m[3].digit[0], 0x11);
+    CHECK_EQ_INT(d.m[0].digit[0], 0x44);
+    m72_word(&d, 1, 0x55); vd_max7219_latch(&d);       /* khung ngắn: module 1..3 chốt lại dữ liệu cũ đã dịch */
+    CHECK_EQ_INT(d.m[0].digit[0], 0x55);
+    CHECK_EQ_INT(d.m[1].digit[0], 0x44);
+    CHECK_EQ_INT(d.m[3].digit[0], 0x22);
+    /* MCP3008: kiểu 3 byte 0x01, 0x80|ch<<4, 0x00 */
+    vd_mcp3008_select(&a);
+    r1 = vd_mcp3008_byte(&a, 0x01, mv, 3300);
+    r2 = vd_mcp3008_byte(&a, 0x80, mv, 3300);
+    r3 = vd_mcp3008_byte(&a, 0x00, mv, 3300);
+    (void)r1;
+    CHECK_EQ_INT(((r2 & 3) << 8) | r3, 512);
+    vd_mcp3008_select(&a);
+    vd_mcp3008_byte(&a, 0x01, mv, 3300);
+    r2 = vd_mcp3008_byte(&a, 0x90, mv, 3300);
+    r3 = vd_mcp3008_byte(&a, 0x00, mv, 3300);
+    CHECK_EQ_INT(((r2 & 3) << 8) | r3, 1023);          /* CH1 = Vref -> kẹp 1023 */
+    vd_mcp3008_select(&a);                              /* kiểu lệch: start ở bit 2 của byte 1 */
+    vd_mcp3008_byte(&a, 0x06 | (4 >> 2), mv, 3300);
+    r2 = vd_mcp3008_byte(&a, (uint8_t)((4 & 3) << 6), mv, 3300);
+    r3 = vd_mcp3008_byte(&a, 0x00, mv, 3300);
+    CHECK_EQ_INT(((r2 & 0x0F) << 6) | (r3 >> 2), 310);   /* 1000 mV * 1024 / 3300 = 310,3 (10 bit lệch 2) */
+    vd_mcp3008_select(&a);                              /* vi sai CH0-CH1 âm -> 0; CH4-CH5 = 600 mV */
+    vd_mcp3008_byte(&a, 0x01, mv, 3300);
+    r2 = vd_mcp3008_byte(&a, 0x00, mv, 3300);
+    r3 = vd_mcp3008_byte(&a, 0x00, mv, 3300);
+    CHECK_EQ_INT(((r2 & 3) << 8) | r3, 0);
+    vd_mcp3008_select(&a);
+    vd_mcp3008_byte(&a, 0x01, mv, 3300);
+    r2 = vd_mcp3008_byte(&a, 0x40, mv, 3300);
+    r3 = vd_mcp3008_byte(&a, 0x00, mv, 3300);
+    CHECK_EQ_INT(((r2 & 3) << 8) | r3, 186);
+    vd_mcp3008_select(&a);                              /* thiếu start bit: đọc 0 ở 10 bit (DOUT Hi-Z = 1 cả khung) */
+    r2 = vd_mcp3008_byte(&a, 0x00, mv, 3300);
+    r3 = vd_mcp3008_byte(&a, 0x00, mv, 3300);
+    CHECK_EQ_INT(r2, 0xFF);
+    CHECK_EQ_INT(r3, 0xFF);
+}
+
 int main(void)
 {
     struct { const char *name; void (*fn)(void); } tests[] = {
@@ -1123,6 +1200,7 @@ int main(void)
         { "tm1637_tone",       test_tm1637_tone },
         { "hx711_ds3231",      test_hx711_ds3231 },
         { "stepper",           test_stepper },
+        { "max7219_mcp3008",   test_max7219_mcp3008 },
     };
     size_t i;
     for (i = 0; i < sizeof tests / sizeof tests[0]; i++) {

@@ -51,6 +51,11 @@ typedef struct {
     int ow_pin, ow_sensors, ow_pullup; /* P3 (35.2): DS18B20 1-Wire (ow=pin:sensors:pullup) */
     int ws_pin, ws_count;            /* P3: dải WS2812 (ws=pin:count) */
     int serial;                      /* STM32: UART nối Serial Monitor (1 = USART1 ... 5 = UART5), 0 = mặc định board */
+    /* P4.0 (42.3): bus SPI có thiết bị (spi=bus:sck,miso,mosi), MAX7219 (m72=cs:count), MCP3008 (m38=cs:vref_mv) */
+    int spi_bus, spi_sck, spi_miso, spi_mosi;   /* spi_bus: STM32 1..6, ESP32 2 = HSPI / 3 = VSPI, AVR 0, Pico 0..1; -1 = không */
+    int m72_cs, m72_count;
+    int m38_cs, m38_vref;
+    char m72_name[8], m38_name[8], spi_name[8];   /* spi_name: "SPI1" | "VSPI" ... (trường thứ 3 của spi=) */  /* tên chân CS cho spi_log ("PB6"), từ trường thứ 3 */
 } vhal_wiring_t;
 
 /* Đấu dây hiện hành (đọc VHAL_WIRING ở lần gọi đầu, an toàn đa luồng sau khi vhal_init()). */
@@ -72,6 +77,8 @@ int vhal_wiring_f6_in(int pin);      /* encoder / cột keypad (chân mô hình 
 int vhal_wiring_used(int pin);
 /* Tên thiết bị I2C ở địa chỉ 7 bit: "oled" | "lm75" | "lcd" | "ds3231" | "bme280" | "bh1750" | NULL. */
 const char *vhal_wiring_i2c_dev(int addr7);
+/* P4.0: thiết bị SPI có CS ở chân này: 0 = max7219, 1 = mcp3008, -1 = không. */
+int vhal_wiring_spi_cs(int pin);
 
 /* Kiểm thử: phân tích một chuỗi (NULL = mặc định của board). Trả 0 nếu hợp lệ. */
 int vhal_wiring__load(const char *spec);

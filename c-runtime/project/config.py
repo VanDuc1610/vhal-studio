@@ -8,9 +8,9 @@ import re
 
 P = None  # module project, gán bởi project.py khi nạp (tránh import vòng)
 
-FUNCS = ("gpio_out", "gpio_in", "exti", "adc", "pwm", "uart", "i2c", "can")
+FUNCS = ("gpio_out", "gpio_in", "exti", "adc", "pwm", "uart", "i2c", "can", "spi")
 FUNC_VI = {"gpio_out": "ngõ ra", "gpio_in": "ngõ vào", "exti": "ngắt ngoài (EXTI)", "adc": "ADC", "pwm": "PWM",
-           "uart": "UART", "i2c": "I2C", "can": "CAN", "af": "chức năng thay thế"}
+           "uart": "UART", "i2c": "I2C", "can": "CAN", "spi": "SPI", "af": "chức năng thay thế"}
 LABEL_RX = re.compile(r"[A-Za-z0-9_]{1,24}")
 MHZ = 1_000_000
 
@@ -153,9 +153,9 @@ def _near(pin, cands, k=3):
 
 # --------------------------------------------------------------------------- pin_choices (29.3)
 def _bus_roles(profile, pin):
-    """[(func, signal)] UART/I2C/CAN mà chân là TX/RX/SDA/SCL theo bảng board."""
+    """[(func, signal)] UART/I2C/CAN/SPI mà chân là TX/RX/SDA/SCL/SCK/MISO/MOSI theo bảng board."""
     out = []
-    for key, func in (("uarts", "uart"), ("i2cs", "i2c"), ("cans", "can")):
+    for key, func in (("uarts", "uart"), ("i2cs", "i2c"), ("cans", "can"), ("spis", "spi")):
         for name, roles in (profile.get(key) or {}).items():
             for role, pins in roles.items():
                 if pin in (pins or []):
@@ -212,7 +212,7 @@ def _why_not(profile, pin, func):
         alt = _near(pin, [(p, s) for p in allp for f, s in _pin_signals(profile, p) if f == "pwm"], 2)
         head = f"{pin} chỉ vào, không xuất PWM" if "input_only" in caps else f"{pin} không nối timer nào"
         return head + ("; chân PWM gần nhất: " + ", ".join(f"{p} ({s})" for p, s in alt) if alt else "")
-    name = {"uart": "UART", "i2c": "I2C", "can": "CAN"}[func]
+    name = {"uart": "UART", "i2c": "I2C", "can": "CAN", "spi": "SPI"}[func]
     alt = _near(pin, [(p, s) for p in allp for f, s in _bus_roles(profile, p) if f == func], 2)
     return f"{pin} không phải chân {name} nào" + ("; gần nhất: " + ", ".join(f"{p} ({s})" for p, s in alt)
                                                     if alt else "")
@@ -260,7 +260,7 @@ def _func_ok(profile, pin, func, signal=None):
     for f, s in _pin_signals(profile, pin):
         if f == func and (signal is None or s == signal or func in ("gpio_out", "gpio_in", "exti")):
             return True
-    if _family(profile) == "esp32" and func in ("uart", "i2c"):
+    if _family(profile) == "esp32" and func in ("uart", "i2c", "spi"):
         caps = (_pins(profile).get(pin) or {}).get("caps") or []
         return "gpio" in caps and "input_only" not in caps   # ma trận GPIO: định tuyến tới chân bất kỳ
     return False

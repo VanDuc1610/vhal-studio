@@ -309,6 +309,7 @@ int spi_write_blocking(spi_inst_t *spi, const uint8_t *src, size_t len);
 int spi_read_blocking(spi_inst_t *spi, uint8_t repeated_tx_data, uint8_t *dst, size_t len);
 int spi_write_read_blocking(spi_inst_t *spi, const uint8_t *src, uint8_t *dst, size_t len);
 int spi_write16_blocking(spi_inst_t *spi, const uint16_t *src, size_t len);
+uint spi_get_baudrate(const spi_inst_t *spi);
 
 /* ---- Clock (hardware/clocks.h) ----------------------------------------- */
 enum clock_index { clk_gpout0 = 0, clk_gpout1, clk_gpout2, clk_gpout3, clk_ref, clk_sys, clk_peri,
