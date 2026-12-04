@@ -32,7 +32,8 @@ FEATURES = {
                "bme280", "bh1750",                                   # P2a (32.3): vhal_i2c.cs
                "ads1115", "ina219",                                  # P2b (33.3): vhal_i2c.cs
                "mcp23017", "pca9685",                                # P2c (34.5): vhal_i2c.cs
-               "ds18b20"],                                           # P3 (35.4): VhalOneWire; chưa có ws2812
+               "ds18b20",                                            # P3 (35.4): VhalOneWire; chưa có ws2812
+               "max7219", "mcp3008", "spi_log"],                     # P4.0 (42): VhalSPI (vhal_spi.cs), không H7
     # E1.3: I2C (OLED/LM75/LCD) + chân mô hình (TM1637, DHT, HC-SR04) trong agent; servo/RGB từ LEDC.
     # E3: virtual_clock = QEMU -icount + dừng qua gdbstub (qemu_runner.py), chấm bài được.
     "qemu": ["gpio", "pwm", "uart", "btn", "adc", "tone", "i2c", "oled", "temp", "seg7", "lcd", "servo", "rgb",
@@ -43,8 +44,10 @@ FEATURES = {
              "bme280", "bh1750",                                   # P2a (32.3): mailbox v6
              "ads1115", "ina219",                                  # P2b (33.3): mailbox v7
              "mcp23017", "pca9685",                                # P2c (34.5): mailbox v8
-             "ds18b20", "ws2812"],                                 # P3 (35.4): mailbox v9
+             "ds18b20", "ws2812",                                  # P3 (35.4): mailbox v9
+             "max7219", "mcp3008", "spi_log"],                     # P4.0 (42): mailbox v10
 }
+SPI_FEATURES = ("max7219", "mcp3008", "spi_log")
 
 
 def engines():
@@ -52,8 +55,10 @@ def engines():
     out = {}
     import build_stm32
     for b in STM32:   # mỗi dòng chip cần HAL/CMSIS của nó (E4.2: STM32L4 tải riêng)
-        out[b] = {"emulator": "renode", "available": st["stm32"] and build_stm32.available(b),
-                  "features": FEATURES["renode"]}
+        feats = FEATURES["renode"]
+        if wiring.project.board_profile(b).get("family") == "stm32h7":   # P4.0: SPI v2 của H7 chưa có VhalSPI
+            feats = [f for f in feats if f not in SPI_FEATURES]
+        out[b] = {"emulator": "renode", "available": st["stm32"] and build_stm32.available(b), "features": feats}
     for b in ESP32:   # M2 (37.1): khả dụng + tính năng theo chip
         chip = wiring.project.board_profile(b).get("chip") or "esp32"
         feats = [f for f in FEATURES["qemu"] if f != "virtual_clock" or chip in VCLOCK_CHIPS]

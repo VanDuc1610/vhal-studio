@@ -906,13 +906,8 @@ void __wrap_spiWriteNL(spi_t *p, const void *in, uint32_t n) { spa_xfer(p, in, N
 void __wrap_spiWritePixelsNL(spi_t *p, const void *in, uint32_t n) { spa_xfer(p, in, NULL, n); }
 void __wrap_spiWrite(spi_t *p, const uint32_t *in, uint8_t len) { spa_xfer(p, (const uint8_t *)in, NULL, 4u * len); }
 void __wrap_spiTransfer(spi_t *p, uint32_t *io, uint8_t len) { spa_xfer(p, (const uint8_t *)io, (uint8_t *)io, 4u * len); }
-static void spa_bits(spi_t *p, uint32_t d, uint32_t *out, uint8_t bits)
-{
-  uint32_t v = spa_word(p, d, bits > 24 ? 4 : bits > 16 ? 3 : bits > 8 ? 2 : 1);
-  if (out) *out = v;
-}
-void __wrap_spiTransferBits(spi_t *p, uint32_t d, uint32_t *out, uint8_t bits) { spa_bits(p, d, out, bits); }
-void __wrap_spiTransferBitsNL(spi_t *p, uint32_t d, uint32_t *out, uint8_t bits) { spa_bits(p, d, out, bits); }
+/* spiTransferBits / spiTransferBitsNL KHÔNG bọc: thêm -Wl,--wrap cho hai ký hiệu này làm ld của esp-x32 2512 treo
+   (collect2 đứng yên, 0 % CPU; chia đôi danh sách wrap 04/12/2026). SPI.transferBits() hiếm dùng -> không log. */
 
 /* ---- IDF spi_master: thiết bị ảo trên host SPI2/SPI3, driver tự kéo spics_io_num như IDF thật ---- */
 struct spi_device_t {

@@ -64,7 +64,7 @@ WRAPS = ["gpio_set_level", "gpio_get_level", "gpio_set_intr_type", "gpio_config"
          "spiSetDataMode", "spiSetBitOrder", "spiAttachSS", "spiTransferByte", "spiTransferByteNL", "spiTransferWord",
          "spiTransferShortNL", "spiTransferLong", "spiTransferLongNL", "spiWriteByte", "spiWriteByteNL", "spiWriteWord",
          "spiWriteShortNL", "spiWriteLong", "spiWriteLongNL", "spiTransferBytes", "spiTransferBytesNL", "spiWriteNL",
-         "spiWritePixelsNL", "spiWrite", "spiTransfer", "spiTransferBits", "spiTransferBitsNL",
+         "spiWritePixelsNL", "spiWrite", "spiTransfer",   # không spiTransferBits*: ld treo (xem agent)
          "spi_bus_initialize", "spi_bus_free", "spi_bus_add_device", "spi_bus_remove_device", "spi_device_transmit",
          "spi_device_polling_transmit", "spi_device_polling_start", "spi_device_polling_end", "spi_device_queue_trans",
          "spi_device_get_trans_result", "spi_device_acquire_bus", "spi_device_release_bus", "spi_device_get_actual_freq",
