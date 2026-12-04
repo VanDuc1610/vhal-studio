@@ -267,4 +267,7 @@ def test_lab_wiring_in_api_and_direct_grading_preserves_project(tmp_path, monkey
         assert hx["sck"] == ("PC2" if project else "PC0")
         assert hx["scale"] == (100 if project else 420)
         configuration = json.loads(plan["files"]["vhal.json"])
-        assert configuration == {"wiring": custom if project else wiring}
+        # Runtime M6 may add the optional "board" key (spec 41.10); wiring must be preserved.
+        assert configuration["wiring"] == (custom if project else wiring)
+        assert set(configuration) <= {"wiring", "board"}
+        assert configuration.get("board", "nucleo_f446re") == "nucleo_f446re"
