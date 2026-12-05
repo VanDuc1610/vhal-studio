@@ -4749,3 +4749,199 @@ UI không rẽ nhánh theo `family`: đọc `emulator.available` / `reason`.
   - Code dùng bus SPI khác bus đã nối: thiết bị không nhận, không có cảnh báo `[spi_bus]`.
   - **H743** (SPI v2: CFG1/CFG2) chưa hỗ trợ: `features` Renode của H7 không có `max7219` / `mcp3008` / `spi_log`.
 - **Kiểm:** `check_emu --only p4_0` 3/3 (Renode F446, QEMU ESP32 Arduino + IDF): `CH0=0` → `CH0=512`, ảnh `0000…` → `f0f0…`, có `spi_log`.
+
+## 43. Giai đoạn P4a — Màn TFT SPI (ST7735, ST7789, ILI9341) và cảm ứng XPT2046 (DỰ THẢO 05/12/2026; nền: mục 42 P4.0, 13.7 thư viện, 25 Tab Bus, 26 điện, 35 WS2812)
+
+> **Trạng thái:** DỰ THẢO v1 05/12/2026, chờ góp ý `bridge/REVIEW_P4A_CONTRACT.md` (Codex) và `web-ui/REVIEW_P4A_CONTRACT.md` (Gemini). Các mục đánh dấu **[hỏi]** cần chủ dự án hoặc agent trả lời trước khi chốt.
+
+### 43.1 Tổng quan
+- Dựng trên nền SPI P4.0 (`vhal_spi_xfer`, CS do firmware lái, `spi_log`, Renode `VhalSPI`, QEMU mailbox).
+- **Thêm 4 part:**
+  - `st7735`: 1,8 inch, 128 × 160;
+  - `st7789`: thuộc tính `variant` là `240x240` (1,3 inch, mặc định), `135x240` (1,14 inch) hoặc `240x320` (2,0 inch);
+  - `ili9341`: 2,4–2,8 inch, 240 × 320;
+  - `xpt2046`: bộ cảm ứng điện trở. Thường nằm cùng module ILI9341, nhưng là part riêng vì có CS/IRQ riêng.
+- **Mở rộng nền P4.0:**
+  - một bus SPI được có **nhiều thiết bị** (mỗi thiết bị một CS riêng);
+  - mỗi node tối đa **một màn TFT** (gộp cả 3 loại) và một XPT2046;
+  - MAX7219 và MCP3008 giữ `max: 1` như cũ.
+- **Không làm ở P4a:**
+  - đọc GRAM (`RAMRD` 0x2E): trả `0x00`, cảnh báo một lần `[tft_read]`;
+  - chế độ song song 8/16 bit (module shield UNO kiểu MCUFRIEND);
+  - DMA2D/LTDC;
+  - thư viện TFT_eSPI và LVGL (cấu hình nặng, để sau);
+  - bus 3 dây (9 bit, không có chân DC);
+  - cuộn dọc phần cứng (`VSCRDEF`/`VSCRSADD`): bỏ qua, cảnh báo `[tft_scroll]`.
+
+### 43.2 Danh mục `version` 10 và đấu dây
+
+| type | Chân (vai trò) | Thuộc tính | `feature` |
+| --- | --- | --- | --- |
+| `st7735` / `st7789` / `ili9341` | `vcc`, `gnd` (nguồn); `sck`, `mosi` (bus); `miso` (tùy chọn, chỉ ILI9341, dùng đọc ID); `cs`, `dc` (GPIO, bắt buộc); `rst` (GPIO, tùy chọn; không nối thì coi như kéo lên); `bl` (đèn nền: nối GPIO thì đọc mức/PWM, nối lưới `3V3`/`5V` thì luôn sáng) | `st7789.variant` (enum) | `"tft"` |
+| `xpt2046` | `vcc`, `gnd`; `sck`, `mosi`, `miso` (bus, nhãn `T_CLK`/`T_DIN`/`T_DO`); `cs` (GPIO); `irq` (GPIO vào, tùy chọn, mức thấp khi đang chạm) | `swap_xy`, `invert_x`, `invert_y` (bool, mặc định theo module ILI9341 2,8 inch phổ biến) **[hỏi Gemini: cần không, hay để code tự hiệu chỉnh?]** | `"xpt2046"` |
+
+- **Trường chung:** `category` `"display"` cho TFT, `"input"` cho XPT2046; `shape: "spi"`; key `spi.tft` / `spi.xpt2046`; `max: 1`.
+- **`vhal.json`:** mở rộng khối `spi` của 42.3, không đổi khóa cũ:
+  ```json
+  "spi": {"sck": "PA5", "miso": "PA6", "mosi": "PA7",
+          "tft": {"type": "ili9341", "cs": "PB6", "dc": "PA8", "rst": "PA9", "bl": "PC7"},
+          "xpt2046": {"cs": "PB5", "irq": "PB4"}}
+  ```
+  - `tft.type` bắt buộc.
+  - `tft.variant` chỉ có với `st7789`.
+  - `rst`, `bl`, `irq`: vắng thì không nối (`bl` vắng = nối lưới nguồn, luôn sáng).
+  - Dự án không có các part này **không ghi** `tft`/`xpt2046`. Dự án v9 mở/lưu lại giống hệt từng byte.
+- **Wiring đã resolve:** thêm `"tft": {...} | null`, `"xpt2046": {...} | null` vào `spi`. `bl_mode` là `"gpio"`, `"rail"` hoặc `"none"`.
+- **Lỗi đấu dây** (có `code`, như 42.3):
+  - `spi_pin_role`, `spi_bus_mismatch`, `spi_cs_shared` dùng như cũ, áp cho mọi thiết bị trên bus;
+  - mới `tft_dc_missing`: chưa nối DC;
+  - mới `tft_pin_shared`: DC/RST/BL trùng chân bus hoặc CS.
+- **`elec`:**
+  - **TFT:** VCC 3,3–5 V (module có LDO), mức logic 3,3 V.
+    - Board AVR (chân ra 5 V) lái thẳng SCK/MOSI/CS/DC → cảnh báo H1 `tft_5v_logic` (module thật thường chạy được nhưng vượt định mức; khuyên dùng điện trở chia áp hoặc module có bộ chuyển mức) **[hỏi: chặn hay chỉ cảnh báo]**.
+    - Dòng ≈ 5 mA logic + đèn nền 20–60 mA. Đèn nền lái thẳng từ GPIO → luật có sẵn `pin_ma`.
+  - **XPT2046:** 2,7–5,25 V, ≈ 0,3 mA. DOUT ra mức VCC → luật `overvolt_pin` như MCP3008.
+
+### 43.3 Mô hình bộ điều khiển (Claude)
+- **Chung cho 3 chip** (datasheet Sitronix ST7735S, ST7789VW, Ilitek ILI9341):
+  - **DC:** DC thấp = byte lệnh, DC cao = tham số/dữ liệu. Mức DC đọc tại thời điểm từng byte đi qua (lấy từ mức GPIO, như CS).
+  - **Lệnh hỗ trợ:**
+
+    | Lệnh | Tên | Ghi chú |
+    | --- | --- | --- |
+    | `0x01` | SWRESET | |
+    | `0x11` / `0x10` | SLPOUT / SLPIN | |
+    | `0x29` / `0x28` | DISPON / DISPOFF | |
+    | `0x21` / `0x20` | INVON / INVOFF | |
+    | `0x2A` | CASET | |
+    | `0x2B` | RASET | |
+    | `0x2C` | RAMWR | ghi tiếp, tự xuống dòng trong cửa sổ |
+    | `0x3C` | RAMWRC | |
+    | `0x36` | MADCTL | MY, MX, MV, ML, BGR, MH |
+    | `0x3A` | COLMOD | 16 bit 565; 18 bit 666 (3 byte/điểm) |
+    | `0x04` / `0x09` / `0xD3` | đọc ID / trạng thái | `0xD3` chỉ ILI9341; trả ID thật của chip qua MISO |
+    | `0x13` / `0x12` | NORON / PTLON | |
+    | `0x26` | GAMSET | |
+
+  - Lệnh khác (gamma `0xE0`/`0xE1`, nguồn `0xC0`–`0xC5`, khung `0xB1`–`0xB4`, ...): nhận tham số rồi bỏ qua, không cảnh báo (thư viện gửi rất nhiều).
+- **Trạng thái bật nguồn / RST:** sleep in, display off, MADCTL 0, COLMOD theo chip, GRAM ngẫu nhiên → mô hình dùng **đen**.
+  - Cạnh xuống RST (≥ 10 µs) = reset phần cứng.
+  - Gửi RAMWR khi đang sleep → dữ liệu vẫn vào GRAM, ảnh hiện ra khi SLPOUT + DISPON (đúng chip).
+- **Ảnh hiển thị:**
+  - khung ảnh RGB565 kích thước tấm nền (`w × h` theo chiều dọc gốc của panel), suy từ GRAM qua MADCTL;
+  - DISPOFF/sleep → hiện đen;
+  - INVON → đảo bit;
+  - BGR → đổi R/B;
+  - đèn nền tắt → UI làm tối (runtime báo `bl` 0..255).
+- **Offset cửa sổ theo `variant`:** GRAM ST7789 là 240 × 320. Nếu thư viện quên offset thì ảnh lệch, đúng như phần cứng thật.
+  - `240x240`: hàng 0..239, cột 0..239.
+  - `135x240`: cột 52..186, hàng 40..279.
+  - ST7735 1,8 inch "tab đen/đỏ": offset 0 (khớp `INITR_BLACKTAB` của Adafruit) **[hỏi: hỗ trợ tab xanh offset 2/1/3?]**.
+- **Tốc độ:**
+  - Không cảnh báo `[spi_speed]` cho TFT dưới 80 MHz. Datasheet ghi chu kỳ ghi 66 ns (ST7789) / 100 ns (ILI9341), nhưng module chạy 40 MHz là phổ biến.
+  - Thời gian truyền vẫn tính theo `hz` (42.4). Vì thế `fillScreen` 320 × 240 ở 8 MHz mất ≈ 154 ms giờ ảo, giống máy thật.
+- **XPT2046** (datasheet TI SBAS125):
+  - Khung điều khiển 8 bit: S (start, bit 7), A2–A0, MODE (12/8 bit), SER/DFR, PD1–PD0. Đọc 12 bit MSB trước, bắt đầu ở cạnh SCK thứ 9 (lệch 1 bit như MCP3008). Mô hình làm theo bit như 42.4.
+  - Kênh: X+ (`0xD0`), Y+ (`0x90`), Z1 (`0xB0`), Z2 (`0xC0`), nhiệt độ/pin trả giá trị cố định hợp lý.
+  - **Ánh xạ chạm → số thô:**
+    - `raw_x = 200 + x × 3700 / (w − 1)`, `raw_y = 200 + y × 3700 / (h − 1)` theo **tọa độ panel gốc** (chưa xoay);
+    - không chạm → X/Y trả 0, Z1 = 0;
+    - chạm → Z1 ≈ 400, Z2 ≈ 3500 (áp lực ≈ ngưỡng mặc định của `XPT2046_Touchscreen`).
+    - Ghi rõ hằng số trong thẻ thông tin để học viên tự hiệu chỉnh `map()`.
+  - IRQ = 0 khi đang chạm và PD bật ngắt (PD1:PD0 = 00), theo datasheet.
+
+### 43.4 Tin ra / tin vào và giới hạn băng thông
+- **Tin ra (runtime → bridge → UI):**
+  ```json
+  {"type": "tft", "w": 240, "h": 320, "fmt": "rgb565",
+   "rects": [{"x": 0, "y": 0, "w": 240, "h": 40, "data": "<base64, little-endian u16>"}],
+   "on": true, "bl": 255, "ts": 1200}
+  ```
+  - Runtime giữ khung ảnh (sau MADCTL), đánh dấu vùng bẩn và phát **gộp**: tối đa 30 tin/giây theo **giờ thật** (khác `max7219` không giới hạn).
+    - Vùng bẩn > 50 % khung → gửi cả khung (`rects` một phần tử phủ toàn màn).
+    - Đổi `on`/`bl`/INV/MADCTL mà không đổi pixel → tin có `rects: []`.
+  - Kích thước tối đa: 240 × 320 × 2 = 150 KB thô ≈ 200 KB base64 mỗi khung đầy. Giới hạn bảo vệ ở bridge (43.5).
+  - **Bước chấm:** runtime giữ khung mới nhất để `expect.tft` đọc, không qua giới hạn.
+- **Tin vào (UI → bridge → runtime):** `{"type": "touch", "node"?, "x": 0..w−1, "y": 0..h−1, "pressed": true|false}` theo tọa độ panel gốc.
+  - UI tự đổi từ chỗ click trên ảnh đã xoay.
+  - Kiểm như 32.4: số nguyên thật, ngoài miền → bỏ cả tin.
+  - Không có XPT2046 → bỏ tin (như DS18B20 35.3).
+  - Không cache khi Stop: chạm là sự kiện tức thời. Run mới → thả chạm.
+- **Bus log:** dùng nguyên `spi_log` P4.0. Một lần ghi pixel lớn = một mục, `tx` cắt 64 byte + `len`.
+  - Thêm trường tùy chọn `"dc": "cmd" | "data" | "mixed"` cho mục của TFT. UI hiện thêm vào cột Thiết bị (ví dụ `ili9341 · cmd 2A`) **[hỏi Gemini: cột riêng hay ghép]**.
+
+### 43.5 Bridge (Codex)
+- Allowlist `touch` + validator, chuyển theo `node`. Run mới → gửi `pressed: false`.
+- **Đường `tft`:**
+  - kiểm schema (`w`/`h` khớp wiring, rect nằm trong khung, độ dài base64 đúng `w × h × 2`);
+  - giữ **bản sao khung ảnh** phía bridge, áp từng rect;
+  - giới hạn ra browser **20 khung/giây**: gộp các rect trong khoảng chờ thành hình chữ nhật bao (lấy từ bản sao);
+  - snapshot cả khung khi kết nối lại;
+  - Stop giữ ảnh cuối, Run mới → đen (như MAX7219 42.5).
+- **Bước chấm:**
+  - `expect.tft`: `{"px": [[x, y, "f800"], ...]}` so pixel RGB565 chính xác, hoặc `{"region": [x, y, w, h], "color": "001f"}` mọi pixel vùng đó đúng một màu;
+  - `steps` có `{"touch": {"x": 100, "y": 150, "pressed": true}}`;
+  - chưa có khung → chưa đạt.
+
+### 43.6 Engine
+- **Mô phỏng nhanh:** mọi họ board.
+  - Khung ảnh giữ trong runtime (≤ 150 KB/node).
+  - Hiệu năng: `vhal_spi_xfer` nhận cả bộ đệm, đi một lần qua mô hình. Mục tiêu `fillScreen` 240 × 320 ≤ 5 ms giờ thật trên máy dev.
+- **Renode (STM32 có platform):** mô hình C# giữ GRAM; host lấy vùng bẩn qua hàm `TakeRects()` mỗi lần drain (như `TakeFrame()` của 42.10).
+  - H7 vẫn loại (SPI v2).
+- **QEMU (ESP32) [hỏi chủ dự án]:**
+  - Giữ GRAM 150 KB trong RAM ESP32 của agent thì chiếm chỗ heap của sketch. ESP32-C3/S3 không có PSRAM trên QEMU.
+  - **Đề xuất P4a:** QEMU chỉ hỗ trợ ST7735 (40 KB) và XPT2046; ILI9341/ST7789 trên QEMU công bố `reason` "để P4a.1". Phương án khác: chuyển luồng byte SPI về host qua vòng `spl` và dựng ảnh ở host, nhưng tốn băng thông gdbstub.
+- **features:** thêm `"tft"`, `"xpt2046"` (danh sách loại TFT hỗ trợ theo engine nằm trong `reason` nếu thiếu).
+
+### 43.7 Thư viện Arduino **[hỏi chủ dự án: cần tải]**
+- **Đã có offline:**
+  - Adafruit GFX (gồm `Adafruit_SPITFT`) + BusIO trong `C:\vhal-tools\arduino-libs`.
+- **Cần tải** (nhỏ, giấy phép BSD/MIT, cài vào `C:\vhal-tools\arduino-libs`):
+  - `Adafruit_ST7735_and_ST7789_Library`;
+  - `Adafruit_ILI9341`;
+  - `XPT2046_Touchscreen` (Paul Stoffregen).
+- **Chưa duyệt tải thì:**
+  - P4a chỉ có ví dụ HAL / IDF / Pico SDK / Arduino `SPI.h` gửi lệnh thô;
+  - thẻ thông tin ghi "thư viện Adafruit chưa có trong bản offline".
+- **Rủi ro:** `Adafruit_SPITFT` có đường ghi nhanh chạm thẳng thanh ghi (AVR `SPDR`, ESP32 `spiWriteBytes`...). Shim phải đi đúng đường `SPI.transfer`/`transferBytes`, hoặc định nghĩa macro chọn đường chung. Claude kiểm khi có thư viện.
+
+### 43.8 Ví dụ, bài sai và kiểm (Claude)
+- **Ví dụ `18_p4a_tft_touch`** (ILI9341 + XPT2046; F446 HAL, ESP32 Arduino, Pico SDK, Uno R3 dùng ST7735 vì RAM 2 KB):
+  - xóa nền xanh dương;
+  - vẽ 4 ô màu;
+  - chạm vào ô nào thì ô đó đổi trắng và Serial in `TOUCH x=… y=… box=2`.
+- **Bài sai:**
+  - quên SLPOUT/DISPON (màn đen);
+  - đảo DC (ảnh rác, log cho thấy byte lệnh có `dc: data`);
+  - quên offset ST7789 `135x240` (ảnh lệch);
+  - đọc XPT2046 thiếu start bit (đọc 0).
+- **Kiểm:**
+  - `test_vhal.c` (`tft_xpt2046`): MADCTL 8 hướng, COLMOD 16/18 bit, cửa sổ + tự xuống dòng, offset variant, INV/BGR, sleep/display;
+  - `check_project`: `t_p4a`, `t_p4a_native`;
+  - `check_emu --only p4a`.
+
+### 43.9 UI (Gemini)
+- **2D:** thẻ module đúng tỷ lệ, màn vẽ bằng `<canvas>` (`ImageData` từ RGB565). Áp rect từng phần, không vẽ lại cả khung. Đèn nền tắt → lớp tối 85 %.
+- **3D:** `CanvasTexture` dùng chung canvas, `needsUpdate` khi có rect.
+- **Chạm:** nhấn/kéo/nhả chuột trên màn 2D hoặc 3D (raycast lên mặt màn) → tin `touch`, kéo ≤ 1 tin/30 ms; nhả hoặc rời màn → `pressed: false`. Hiện chấm vị trí chạm.
+- **Inspector:**
+  - `variant` của ST7789;
+  - chân DC/RST/BL;
+  - nhãn `PA8 · DC · ili9341`.
+- **Hook:**
+  - `window.__vhalScene3d.tftPixel(instId, x, y)` → `"rrggbb"` (từ RGB565);
+  - `tftInfo(instId)` → `{w, h, on, bl, frames}`;
+  - DOM `canvas[data-tft-inst]`.
+- **Thẻ thông tin:**
+  - DC, MADCTL/xoay, RGB565, offset variant;
+  - XPT2046: lệnh `0xD0`/`0x90`, hằng số hiệu chỉnh 200..3900, IRQ.
+- **Test** `web-ui/tests/test_p4a_tft.py`.
+
+### 43.10 Tiêu chí đóng P4a
+1. Ví dụ 18 chạy đúng ở Mô phỏng nhanh mọi họ board có ví dụ, Renode F446, QEMU (theo phương án 43.6 được duyệt).
+2. Mô hình đúng MADCTL/COLMOD/cửa sổ/offset/sleep/INV; XPT2046 đọc đúng tọa độ và IRQ; bài sai báo đúng.
+3. Chạm bằng chuột thật trên 2D và 3D ra đúng ô.
+4. Tab Bus hiện lệnh TFT. Lưu/mở giữ đấu dây. Dự án v9 giống hệt từng byte.
+5. `p4a_accept_final.py` đạt; hồi quy toàn bộ xanh.
+6. Băng thông: Run ví dụ vẽ liên tục 60 s không làm UI trễ quá 100 ms khi click. Bridge không giữ quá 2 khung trong hàng đợi mỗi client.
