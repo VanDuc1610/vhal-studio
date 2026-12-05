@@ -4752,7 +4752,7 @@ UI không rẽ nhánh theo `family`: đọc `emulator.available` / `reason`.
 
 ## 43. Giai đoạn P4a — Màn TFT SPI (ST7735, ST7789, ILI9341) và cảm ứng XPT2046 (DỰ THẢO 05/12/2026; nền: mục 42 P4.0, 13.7 thư viện, 25 Tab Bus, 26 điện, 35 WS2812)
 
-> **Trạng thái:** DỰ THẢO v1 05/12/2026, chờ góp ý `bridge/REVIEW_P4A_CONTRACT.md` (Codex) và `web-ui/REVIEW_P4A_CONTRACT.md` (Gemini). Các mục đánh dấu **[hỏi]** cần chủ dự án hoặc agent trả lời trước khi chốt.
+> **Trạng thái:** DỰ THẢO v2 05/12/2026 (v1 cùng ngày; góp ý đã gộp ở 43.11, chờ chủ dự án duyệt tải thư viện 43.7 và phạm vi QEMU 43.6). Bản v1, chờ góp ý `bridge/REVIEW_P4A_CONTRACT.md` (Codex) và `web-ui/REVIEW_P4A_CONTRACT.md` (Gemini). Các mục đánh dấu **[hỏi]** cần chủ dự án hoặc agent trả lời trước khi chốt.
 
 ### 43.1 Tổng quan
 - Dựng trên nền SPI P4.0 (`vhal_spi_xfer`, CS do firmware lái, `spi_log`, Renode `VhalSPI`, QEMU mailbox).
@@ -4945,3 +4945,65 @@ UI không rẽ nhánh theo `family`: đọc `emulator.available` / `reason`.
 4. Tab Bus hiện lệnh TFT. Lưu/mở giữ đấu dây. Dự án v9 giống hệt từng byte.
 5. `p4a_accept_final.py` đạt; hồi quy toàn bộ xanh.
 6. Băng thông: Run ví dụ vẽ liên tục 60 s không làm UI trễ quá 100 ms khi click. Bridge không giữ quá 2 khung trong hàng đợi mỗi client.
+
+### 43.11 Bản v2 sau góp ý (05/12/2026) — mục này **thắng** các mục 43.1–43.10 khi khác nhau
+Góp ý: `bridge/REVIEW_P4A_CONTRACT.md` (Codex), `web-ui/REVIEW_P4A_CONTRACT.md` (Gemini).
+
+**Còn chờ chủ dự án** (chưa chốt v2):
+- tải 3 thư viện ở 43.7;
+- phạm vi QEMU ở 43.6.
+
+**Danh mục:**
+- `feature` **riêng từng chip**: `"st7735"`, `"st7789"`, `"ili9341"`, `"xpt2046"`, thay cho `"tft"` chung. Lý do: engine hỗ trợ một phần (ví dụ QEMU chỉ ST7735) thì UI/bộ chấm đọc thẳng `features`, không cần `reason` dạng chữ.
+- Ba part TFT dùng chung slot `spi.tft` và giới hạn `max: 1` theo nhóm. Danh mục thêm trường `"slot_key": "tft"` (UI đếm theo `slot_key` nếu có, nếu không theo `type`). MAX7219/MCP3008/XPT2046 không có trường này.
+- **`bl`:** một ô chọn duy nhất. `vhal.json` `tft.bl` nhận tên chân GPIO **hoặc** `"3V3"`/`"5V"`.
+  - Vắng → coi như nối nguồn, luôn sáng (`bl` 255), để người mới không gặp màn đen khó hiểu.
+  - Wiring đã resolve: `bl_mode` chỉ còn `"gpio"` hoặc `"rail"`.
+- **XPT2046:** không có thuộc tính `swap_xy`/`invert_*`; code tự hiệu chỉnh bằng `map()`. Chỉ nhận tin `touch` khi cùng node có một TFT (kích thước lấy từ TFT). XPT2046 đứng riêng → cảnh báo đấu dây `xpt2046_no_tft`.
+- **ST7735:** chỉ "tab đen/đỏ" offset 0 ở P4a; ghi rõ trong thẻ thông tin.
+- **Lỗi đấu dây mới:** `tft_dc_missing` (`slot: "spi.tft"`, `role: "dc"`), `tft_pin_shared` (`slot: "spi.tft"`, `role` = chân bị trùng).
+- **AVR 5 V lái TFT** (`tft_5v_logic`): **chỉ cảnh báo H1** (Codex + Gemini cùng đề xuất; ví dụ 18 chạy trên Uno). Chủ dự án có thể đổi.
+
+**Tin `tft`:**
+- Pixel là **ảnh panel sau biến đổi** (MADCTL/BGR/INV/sleep/DISPOFF đã áp); bridge/UI chỉ chép rect.
+  - Đổi INV/BGR/MADCTL/SLPIN/SLPOUT/DISPON/DISPOFF → runtime gửi **rect toàn màn**.
+  - `rects: []` chỉ hợp lệ khi riêng `bl` đổi.
+  - `bl` không nhân vào pixel và không ảnh hưởng `expect.tft`.
+- **Schema chặt:**
+  - `w`/`h` khớp wiring; `fmt: "rgb565"`; `on` bool; `bl` 0..255; `ts` ms mô phỏng (không dùng để giới hạn hay phân biệt Run);
+  - rect nằm trong khung, `w`/`h` > 0;
+  - `data` base64 chuẩn có padding, giải mã đúng `rect.w × rect.h × 2` byte, little-endian (`0xf800` → `00 f8`), theo hàng từ trên xuống;
+  - tối đa 64 rect/tin, tổng byte pixel ≤ `w × h × 2`, dòng JSON ≤ 256 KiB;
+  - rect chồng nhau thì rect sau thắng;
+  - kiểm cả tin trước khi áp: sai → bỏ cả tin.
+- Bridge thêm `node` (như mọi tin theo node).
+- **Đầu mỗi Run** runtime gửi một khung đầy đủ.
+- **Mất đồng bộ:** bridge bỏ một tin sai → đánh dấu node mất đồng bộ, bỏ mọi delta, gửi runtime tin vào nội bộ `{"type": "tft_resync"}`. Runtime trả khung đầy đủ ngay ở lần drain kế. UI không thấy tin này.
+- **Hàng đợi client:** **không** gộp `tft` theo kiểu "giữ tin mới nhất". Mỗi `(client, node)` tối đa một tin đang gửi + một tin chờ; khi phải thay tin chờ thì thay bằng **snapshot đầy đủ bất biến** chụp từ bản sao. Batch gửi không được giữ tin TFT cũ quá một vòng.
+- **Kết nối lại:** `status` của node → một tin `tft` toàn màn → delta tiếp theo. Chụp snapshot và đăng ký client không có `await` xen giữa.
+- **Stop:** áp xong mọi tin đã nhận, phát đợt cuối còn chờ trước `status: stopped`, rồi giữ ảnh.
+- **UI:** RGB565 → RGB888 bằng lặp bit (`r8 = (r5 << 3) | (r5 >> 2)`, tương tự G6/B5); độ sáng hiển thị `0.15 + 0.85 × bl/255`.
+
+**Chấm `expect.tft`:**
+- Ở mỗi điểm đồng bộ của bước chấm, runtime/host emulator **phát khung toàn màn mới nhất trước phản hồi đồng bộ** (không qua giới hạn 30 tin/giây). Bộ chấm áp khung đó rồi mới so.
+- Cùng ngữ nghĩa cho native, Renode, QEMU. Khung đen do bridge tự dựng không tính là bằng chứng.
+- Chưa hỗ trợ `initial.touch`.
+- Mỗi test bắt đầu ở trạng thái thả.
+
+**Tin `touch`:**
+- `pressed: true` (lúc nhấn) và mọi `pressed: false` gửi **ngay**, không qua giới hạn 30 ms. Chỉ tin di chuyển khi kéo bị giới hạn.
+- **Một người chạm/node.** Bridge nhớ client đang giữ chạm; client đó mất kết nối thì bridge tự gửi `pressed: false`.
+- UI quy đổi tọa độ chạm theo góc xoay của thẻ (`inst.rot`) hoặc UV 3D về tọa độ panel gốc. **Không** đảo theo MADCTL: tấm cảm ứng gắn cố định với kính, không đổi theo hướng vẽ.
+- Chạm chỉ khi node có XPT2046 và đang chạy. Kéo viền PCB vẫn là kéo thẻ / xoay camera như cũ.
+
+**Tab Bus:** trường `dc` ghép vào cột Thiết bị (ví dụ `ili9341 · CMD 2A` / `DATA` / `MIX`), giữ nguyên 7 cột của P4.0. `to` là tên chip cụ thể.
+
+**Hook:**
+- thêm `window.__vhalScene3d.tftScreenPos(instId, x, y)` → `{x, y, visible}` tọa độ viewport của pixel `(x, y)`, chạy cả 2D và 3D, dùng cho test chuột thật;
+- `tftPixel` trả màu chưa áp `bl`;
+- `canvas[data-tft-inst]` (kèm `data-tft-w`/`-h`/`-type`) luôn có trong DOM.
+
+**Tiêu chí 43.10.6 (đo được):** 1 client, 1 node, ILI9341 240×320, Mô phỏng nhanh, firmware vẽ toàn màn liên tục 60 s.
+- Từ click chuột đến tin `touch` tới runtime ≤ 100 ms (đo bằng `ts` của dòng Serial).
+- Hàng đợi client không tăng theo thời gian.
+- Stop trong lúc tải: ảnh cuối của client đang mở khớp snapshot khi mở lại.
