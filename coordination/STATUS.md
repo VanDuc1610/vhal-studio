@@ -210,6 +210,12 @@
   - **Hồi quy toàn bộ (04–05/12):** `check_project` 759/759; `pytest bridge/tests` 1843 đạt + 1 skip (2 ca đếm ví dụ đã sửa, chạy lại 146 đạt); mọi `*_accept_final` đạt; mọi test `web-ui/` đạt (P3-3, M3-3 trượt một lần, chạy lại đạt).
     - Còn lại: F4 fps SwiftShader 19–22, lỗi chập chờn đã biết.
   - **P4.0 ĐÓNG 2026-12-05.** Tag git `phase-p4.0`. Gói kế: P4a (TFT ST7735/ST7789/ILI9341 + XPT2046), cần viết hợp đồng mới.
+- **P4a mở 2026-12-05** (TFT ST7735/ST7789/ILI9341 + cảm ứng XPT2046; PROJECT_SPEC 43 v2 CHỐT sau góp ý Codex/Gemini).
+  - Chủ dự án duyệt:
+    - tải `Adafruit-ST7735-Library` 1.12.0, `Adafruit_ILI9341` 1.7.1, `XPT2046_Touchscreen` v1.4 vào `C:hal-toolsrduino-libs` (git clone đúng tag, 05/12);
+    - QEMU làm cả ba màn.
+  - Brief `BRIEF_P4A_CODEX.md`, `BRIEF_P4A_GEMINI.md`. Giao sau khi runtime P4a lên `main`.
+  - Việc kế: runtime (Claude) — mô hình TFT/XPT2046 native, nhận thư viện 13.7, Renode, QEMU; ví dụ `18_p4a_tft_touch`.
   - Runtime trên nhánh `p4-runtime`:
     - native mọi họ board xong (`t_p4_0` 10/10, `t_p4_0_native` 12/12);
     - QEMU ESP32 (mailbox v10) và Renode F446 (`VhalSPI`, `vhal_spi.cs`) đã viết, đang kiểm.

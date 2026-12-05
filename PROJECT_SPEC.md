@@ -4750,9 +4750,9 @@ UI không rẽ nhánh theo `family`: đọc `emulator.available` / `reason`.
   - **H743** (SPI v2: CFG1/CFG2) chưa hỗ trợ: `features` Renode của H7 không có `max7219` / `mcp3008` / `spi_log`.
 - **Kiểm:** `check_emu --only p4_0` 3/3 (Renode F446, QEMU ESP32 Arduino + IDF): `CH0=0` → `CH0=512`, ảnh `0000…` → `f0f0…`, có `spi_log`.
 
-## 43. Giai đoạn P4a — Màn TFT SPI (ST7735, ST7789, ILI9341) và cảm ứng XPT2046 (DỰ THẢO 05/12/2026; nền: mục 42 P4.0, 13.7 thư viện, 25 Tab Bus, 26 điện, 35 WS2812)
+## 43. Giai đoạn P4a — Màn TFT SPI (ST7735, ST7789, ILI9341) và cảm ứng XPT2046 (CHỐT 05/12/2026, v2; nền: mục 42 P4.0, 13.7 thư viện, 25 Tab Bus, 26 điện, 35 WS2812)
 
-> **Trạng thái:** DỰ THẢO v2 05/12/2026 (v1 cùng ngày; góp ý đã gộp ở 43.11, chờ chủ dự án duyệt tải thư viện 43.7 và phạm vi QEMU 43.6). Bản v1, chờ góp ý `bridge/REVIEW_P4A_CONTRACT.md` (Codex) và `web-ui/REVIEW_P4A_CONTRACT.md` (Gemini). Các mục đánh dấu **[hỏi]** cần chủ dự án hoặc agent trả lời trước khi chốt.
+> **Trạng thái:** CHỐT 05/12/2026 (v2; góp ý gộp ở 43.11; chủ dự án duyệt tải 3 thư viện và QEMU làm cả ba màn). Bản v1, chờ góp ý `bridge/REVIEW_P4A_CONTRACT.md` (Codex) và `web-ui/REVIEW_P4A_CONTRACT.md` (Gemini). Các mục đánh dấu **[hỏi]** cần chủ dự án hoặc agent trả lời trước khi chốt.
 
 ### 43.1 Tổng quan
 - Dựng trên nền SPI P4.0 (`vhal_spi_xfer`, CS do firmware lái, `spi_log`, Renode `VhalSPI`, QEMU mailbox).
@@ -4949,9 +4949,11 @@ UI không rẽ nhánh theo `family`: đọc `emulator.available` / `reason`.
 ### 43.11 Bản v2 sau góp ý (05/12/2026) — mục này **thắng** các mục 43.1–43.10 khi khác nhau
 Góp ý: `bridge/REVIEW_P4A_CONTRACT.md` (Codex), `web-ui/REVIEW_P4A_CONTRACT.md` (Gemini).
 
-**Còn chờ chủ dự án** (chưa chốt v2):
-- tải 3 thư viện ở 43.7;
-- phạm vi QEMU ở 43.6.
+**Chủ dự án duyệt (05/12/2026):**
+- **Thư viện (43.7):** đã tải vào `C:hal-toolsrduino-libs` (git clone đúng tag): `Adafruit-ST7735-Library` 1.12.0 (ST7735 + ST7789), `Adafruit_ILI9341` 1.7.1, `XPT2046_Touchscreen` v1.4. Ví dụ Arduino dùng các thư viện này; HAL/IDF/Pico SDK dùng lệnh thô.
+- **QEMU (43.6): làm cả ba màn** (ST7735, ST7789, ILI9341) + XPT2046 trên ESP32 Arduino + IDF; bỏ phương án "P4a.1".
+  - Claude chọn cách hiện thực (giữ GRAM trong agent, hoặc chuyển luồng byte SPI về host và dựng ảnh ở host) và ghi vào ghi chú hiện thực.
+  - Board nào thật sự không đủ RAM (S3/C3) thì `features` của board đó thiếu chip tương ứng và có `reason`.
 
 **Danh mục:**
 - `feature` **riêng từng chip**: `"st7735"`, `"st7789"`, `"ili9341"`, `"xpt2046"`, thay cho `"tft"` chung. Lý do: engine hỗ trợ một phần (ví dụ QEMU chỉ ST7735) thì UI/bộ chấm đọc thẳng `features`, không cần `reason` dạng chữ.
